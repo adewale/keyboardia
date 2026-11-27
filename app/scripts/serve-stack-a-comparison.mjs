@@ -89,7 +89,7 @@ function harnessExistsAtBase(baseSha) {
 // dock, for retiring the full-app states and loading TrackRow.css before
 // Transport.css in the catalogue. Like the two below, it expires when main
 // moves.
-const catalogueReviewBaseSha = '90ecc152330cabc33060788f14c67795307d4bba';
+const catalogueReviewBaseSha = 'aa67598560f8eaf2509a3ad4bc73edee2f8bea8a';
 
 function harnessChangeAuthorised(baseSha) {
   return process.env.STACK_A_ALLOW_HARNESS_CHANGES === '1' || baseSha === catalogueReviewBaseSha;
