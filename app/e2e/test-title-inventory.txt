@@ -76,6 +76,8 @@ landscape-alignment.spec.ts › Landscape Mobile Alignment › the landscape con
 landscape-alignment.spec.ts › Modern Device Landscape Alignment › Samsung Galaxy S24: the control block is 216px and centred on the step grid
 landscape-alignment.spec.ts › Modern Device Landscape Alignment › iPhone 14: the control block is 216px and centred on the step grid
 landscape-alignment.spec.ts › Modern Device Landscape Alignment › iPhone 15 Pro Max: the control block is 216px and centred on the step grid
+lock-marks.spec.ts › Lock marks › CSS dimensions match JavaScript constants (CRITICAL regression test)
+lock-marks.spec.ts › Lock marks › cells paint their level, badge, tie, fold and kept lock, and nothing is drawn under the row
 mcp-sampled-instrument-lifecycle.spec.ts › MCP-created sampled tracks become audible when added during uninterrupted playback
 midi-export-download.spec.ts › exports a valid MIDI download through the real browser Worker
 mixer-layout.spec.ts › Mixer Panel Layout › VU meter stays within mixer channel bounds
@@ -200,8 +202,6 @@ piano-roll-dock.spec.ts › Piano roll dock: scale, key and range › keeps a no
 piano-roll-dock.spec.ts › Piano roll dock: scale, key and range › marks the root and fifth of the session key
 piano-roll-dock.spec.ts › Piano roll dock: scale, key and range › scale lock marks out-of-scale rows, keeps old notes, snaps new ones
 piano-roll-dock.spec.ts › Piano roll dock: scale, key and range › shows notes at any pitch, key intervals or not (guardrail #1)
-pitch-contour-alignment.spec.ts › Pitch contour alignment › CSS dimensions match JavaScript constants (CRITICAL regression test)
-pitch-contour-alignment.spec.ts › Pitch contour alignment › contour marks sit inside active melodic cells and nothing is drawn under the row
 playback.spec.ts › Playback stability › playhead position updates correctly during playback
 playback.spec.ts › Playback stability › should have smooth playhead movement with different step counts
 playback.spec.ts › Playback stability › should not flicker during playback - step changes are monotonic

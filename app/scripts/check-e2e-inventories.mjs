@@ -68,7 +68,7 @@ const realBackendGuards = allSpecs.filter(path =>
   /test\.skip\(\s*useMockAPI\b/.test(readFileSync(resolve(appRoot, path), 'utf8')),
 );
 const mandatoryWorkerSpecs = [
-  'e2e/pitch-contour-alignment.spec.ts',
+  'e2e/lock-marks.spec.ts',
   'e2e/session-api-contract.spec.ts',
   'e2e/track-reorder.spec.ts',
 ];
@@ -119,7 +119,7 @@ const laneDefinitions = {
     specs: [
       'e2e/track-reorder.spec.ts',
       'e2e/plock-editor.spec.ts',
-      'e2e/pitch-contour-alignment.spec.ts',
+      'e2e/lock-marks.spec.ts',
     ],
     project: 'chromium',
     env: { USE_MOCK_API: '', E2E_FUNCTIONAL_ONLY: '', CI: 'true', PLAYWRIGHT_BASE_URL: 'http://localhost:8787' },

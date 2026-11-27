@@ -171,6 +171,13 @@
   --color-state-on: #e6e6e6;
   --color-state-on-ink: #121212;
 
+  /* ===== NOTE LEVEL =====
+   * A note's volume is how full its cell or bar is: the accent up to the
+   * volume, this dim tint above it. The gradient itself is written on the
+   * cell and the bar, beside their own --note-velocity. */
+  --note-velocity-accent: var(--color-accent);
+  --note-velocity-dim: color-mix(in srgb, var(--color-accent) 32%, var(--color-surface-elevated));
+
   /* ===== INSTRUMENT CATEGORY COLORS ===== */
   /* Semantic aliases for instrument picker */
   --color-drums: var(--color-orange);

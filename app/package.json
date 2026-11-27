@@ -25,7 +25,7 @@
     "test:all": "npm run test:unit && npm run test:audio-render && npm run test:verification-tooling && npm run test:integration",
     "test:e2e": "npx playwright test",
     "test:e2e:serial": "npx playwright test --workers=1 --project=chromium",
-    "test:e2e:smoke": "npx playwright test --project=chromium e2e/track-reorder.spec.ts e2e/plock-editor.spec.ts e2e/pitch-contour-alignment.spec.ts",
+    "test:e2e:smoke": "npx playwright test --project=chromium e2e/track-reorder.spec.ts e2e/plock-editor.spec.ts e2e/lock-marks.spec.ts",
     "test:e2e:full": "npx playwright test --project=chromium --project=webkit",
     "test:e2e:mobile": "npx playwright test e2e/mobile-iphone.spec.ts --project=mobile-safari",
     "test:e2e:populated-visual": "USE_MOCK_API=1 npx playwright test e2e/populated-visual.spec.ts --project=chromium",

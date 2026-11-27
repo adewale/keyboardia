@@ -1,6 +1,7 @@
 import { memo, useCallback } from 'react';
 import type { ParameterLock } from '../types';
-import type { StepContour } from './step-contour';
+import { pitchBadgeText, type StepMark } from './step-marks';
+import { CELL_GAP, STEP_GEOMETRY } from './step-geometry';
 import { useLongPress } from '../hooks/useLongPress';
 import './StepCell.css';
 
@@ -18,7 +19,11 @@ interface StepCellProps {
   isPageEnd?: boolean; // True if this is the last step of a 16-step page
   flashColor?: string | null; // Phase 11: Remote change attribution color
   rangeWarning?: 'out-of-range' | 'suboptimal-range' | null; // Phase 31H: Range warning for pitch
-  contour?: StepContour | null; // Pitch contour mark: melodic tracks only, null on inactive steps
+  /**
+   * The lock marks this cell draws (step-marks.ts): its level, pitch badge,
+   * tie and envelope fold, or the kept lock of a step that is off.
+   */
+  mark: StepMark;
   onClick: () => void;
   onSelect: () => void;
   // Phase 31F: Multi-select support
@@ -29,22 +34,11 @@ interface StepCellProps {
   onPaintEnter?: () => void; // Called on pointer enter during painting
 }
 
-export const StepCell = memo(function StepCell({ active, playing, stepIndex, parameterLock, swing, selected, isAnchor, hasSelection, disabled = false, dimmed, isPageEnd, flashColor, rangeWarning, contour = null, onClick, onSelect, onSelectToggle, onSelectExtend, onPaintStart, onPaintEnter }: StepCellProps) {
+export const StepCell = memo(function StepCell({ active, playing, stepIndex, parameterLock, swing, selected, isAnchor, hasSelection, disabled = false, dimmed, isPageEnd, flashColor, rangeWarning, mark, onClick, onSelect, onSelectToggle, onSelectExtend, onPaintStart, onPaintEnter }: StepCellProps) {
   // Highlight every 4th step (beat boundaries)
   const isBeatStart = stepIndex % 4 === 0;
   const isSwungStep = stepIndex % 2 === 1; // Odd steps get swung
   const hasLock = parameterLock !== null;
-  const hasPitchLock = parameterLock?.pitch !== undefined && parameterLock.pitch !== 0;
-  const hasVolumeLock = parameterLock?.volume !== undefined && parameterLock.volume !== 1;
-  const hasTie = parameterLock?.tie === true; // Phase 29B: Tied notes
-  // The contour mark carries the pitch (its height) and the tie (its left
-  // extension), so on a cell that shows one the pitch and tie badges give way
-  // to it. The volume badge stays and the mark stops short of it.
-  const showContour = active && contour !== null;
-  const showTieBadge = hasTie && !showContour;
-  const showPitchBadge = hasPitchLock && !showContour;
-  const showBadges = showTieBadge || showPitchBadge || hasVolumeLock;
-
   // Build tooltip text for hover discovery
   const buildTooltip = (): string | undefined => {
     if (!active) return undefined;
@@ -61,10 +55,12 @@ export const StepCell = memo(function StepCell({ active, playing, stepIndex, par
   // Visual swing offset (translate right for swung steps)
   const swingOffset = isSwungStep && swing > 0 ? (swing / 100) * 8 : 0;
 
-  // Velocity fill height based on volume p-lock (default 100% if no lock)
-  const velocityPercent = parameterLock?.volume !== undefined
-    ? Math.round(parameterLock.volume * 100)
-    : 100;
+  // A tied cell bridges the gutter to the cell before it: the 3px gap, the
+  // 8px page gap when this cell starts a page, and whatever swing has put
+  // between the two (a swung cell sits further right than its neighbour).
+  const previousSwingOffset = !isSwungStep && swing > 0 && stepIndex > 0 ? (swing / 100) * 8 : 0;
+  const startsPage = stepIndex > 0 && stepIndex % STEP_GEOMETRY.stepsPerPage === 0;
+  const tieGap = Math.max(0, CELL_GAP + (startsPage ? STEP_GEOMETRY.pageGap : 0) + swingOffset - previousSwingOffset);
 
   // Long press handler for mobile P-Lock editing
   // Also handles Shift+Click for desktop backward compatibility
@@ -153,7 +149,9 @@ export const StepCell = memo(function StepCell({ active, playing, stepIndex, par
     playing && 'playing',
     isBeatStart && 'beat-start',
     hasLock && 'has-lock',
-    hasTie && 'has-tie', // Phase 29B: Visual tie indicator
+    mark.keptLock && 'kept-lock',
+    mark.tieFromPrevious && 'tie',
+    mark.tieToNext && 'tie-next',
     selected && 'selected',
     isAnchor && 'anchor', // Phase 31F: Selection anchor indicator
     dimmed && 'dimmed',
@@ -162,9 +160,12 @@ export const StepCell = memo(function StepCell({ active, playing, stepIndex, par
     rangeWarning, // Phase 31H: Range warning ('out-of-range' or 'suboptimal-range')
   ].filter(Boolean).join(' ');
 
-  // Combine styles: swing offset and optional flash color
+  // Combine styles: swing offset, the level an active cell draws, the tie
+  // bridge's width and the optional flash color
   const style: React.CSSProperties = {
     transform: `translateX(${swingOffset}px)`,
+    ...(mark.level !== null ? { '--note-velocity': mark.level } as React.CSSProperties : {}),
+    ...(mark.tieFromPrevious ? { '--tie-gap': `${tieGap}px` } as React.CSSProperties : {}),
     ...(flashColor ? { '--flash-color': flashColor } as React.CSSProperties : {}),
   };
 
@@ -185,48 +186,18 @@ export const StepCell = memo(function StepCell({ active, playing, stepIndex, par
     >
       {playing && <div className="playing-indicator" data-testid="playing-indicator" />}
 
-      {/* Velocity fill - visual indicator of volume */}
-      {active && velocityPercent < 100 && (
-        <div
-          className="velocity-fill"
-          style={{ height: `${velocityPercent}%` }}
-        />
+      {/* Tie: the bridge that fuses this cell with the one before it */}
+      {mark.tieFromPrevious && <span className="step-tie-bridge" data-testid="step-tie-bridge" aria-hidden="true" />}
+
+      {/* Pitch lock: arrow and semitones, on a note's first cell only */}
+      {mark.pitch !== null && (
+        <span className="step-pitch-badge" data-testid="step-pitch-badge" aria-hidden="true">
+          {pitchBadgeText(mark.pitch)}
+        </span>
       )}
 
-      {/* Pitch contour mark: height is the pitch within the track's range */}
-      {showContour && (
-        <span
-          className={[
-            'step-contour',
-            contour.tied && 'tied',
-            hasVolumeLock && 'beside-badges',
-          ].filter(Boolean).join(' ')}
-          data-testid="step-contour"
-          aria-hidden="true"
-          style={{ '--contour-fraction': contour.fraction } as React.CSSProperties}
-        />
-      )}
-
-      {/* Parameter lock badges - color coded */}
-      {showBadges && (
-        <div className="lock-badges">
-          {showTieBadge && (
-            <span className="lock-badge tie" title="Tied: continues from previous step">
-              ⌒
-            </span>
-          )}
-          {showPitchBadge && (
-            <span className="lock-badge pitch" title={`Pitch: ${parameterLock.pitch! > 0 ? '+' : ''}${parameterLock.pitch}`}>
-              {parameterLock.pitch! > 0 ? '↑' : '↓'}
-            </span>
-          )}
-          {hasVolumeLock && (
-            <span className="lock-badge volume" title={`Volume: ${Math.round((parameterLock.volume!) * 100)}%`}>
-              {parameterLock.volume! < 1 ? '−' : '+'}
-            </span>
-          )}
-        </div>
-      )}
+      {/* Envelope-only lock: a corner fold */}
+      {mark.envelopeOnly && <span className="step-envelope-fold" data-testid="step-envelope-fold" aria-hidden="true" />}
     </button>
   );
 });

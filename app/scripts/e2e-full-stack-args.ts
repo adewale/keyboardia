@@ -13,7 +13,7 @@ export function buildPlaywrightArgs(
   passthroughArgs: readonly string[] = [],
 ): string[] {
   const args = scope === 'smoke'
-    ? ['playwright', 'test', '--project=chromium', 'e2e/track-reorder.spec.ts', 'e2e/plock-editor.spec.ts', 'e2e/pitch-contour-alignment.spec.ts']
+    ? ['playwright', 'test', '--project=chromium', 'e2e/track-reorder.spec.ts', 'e2e/plock-editor.spec.ts', 'e2e/lock-marks.spec.ts']
     : scope === 'session-contract'
       ? ['playwright', 'test', '--project=chromium', 'e2e/session-api-contract.spec.ts']
       : scope === 'collaboration'

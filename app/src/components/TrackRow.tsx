@@ -2,7 +2,7 @@ import React, { useState, useCallback, useEffect, useRef, useMemo } from 'react'
 import type { Track, ParameterLock, ScaleState, LoopRegion } from '../types';
 import { STEPS_PER_PAGE, HIDE_PLAYHEAD_ON_SILENT_TRACKS } from '../types';
 import { StepCell } from './StepCell';
-import { computeStepContours } from './step-contour';
+import { computeStepMarks } from './step-marks';
 import { EDITOR_DOCK_ID, type DockPane } from './editor-dock-state';
 import { Clear, Copy, Delete, LaneView, NotesView, Paste, Tools } from '../icons';
 import { VelocityLane } from './VelocityLane';
@@ -208,13 +208,13 @@ export const TrackRow = React.memo(function TrackRow({
     });
   }, [isMelodicTrack, track.steps, track.parameterLocks, track.transpose, track.sampleId, track.stepCount]);
 
-  // Pitch contour marks: each active melodic step's pitch within the track's
-  // own active range. Drum tracks get none.
+  // Lock marks: each cell's level, pitch badge, tie and envelope fold, or the
+  // kept lock of a step that is off. Every track has them, drums included.
   const { steps, parameterLocks, transpose, stepCount } = track;
-  const stepContours = useMemo(() => {
-    if (!isMelodicTrack) return null;
-    return computeStepContours({ steps, parameterLocks, transpose, stepCount });
-  }, [isMelodicTrack, steps, parameterLocks, transpose, stepCount]);
+  const stepMarks = useMemo(
+    () => computeStepMarks({ steps, parameterLocks, transpose, stepCount }),
+    [steps, parameterLocks, transpose, stepCount],
+  );
 
   // Shift+click or long-press on an active cell asks for the dock's Step pane.
   const handleStepSelect = useCallback((step: number) => {
@@ -574,7 +574,7 @@ export const TrackRow = React.memo(function TrackRow({
                   parameterLock={track.parameterLocks[index]}
                   disabled={readOnly}
                   rangeWarning={rangeWarnings?.[index] ?? null}
-                  contour={stepContours?.[index] ?? null}
+                  mark={stepMarks[index]}
                   swing={swing}
                   selected={dockSelectedStep === index || (selectedSteps?.has(index) ?? false)}
                   isAnchor={selectionAnchor === index}
