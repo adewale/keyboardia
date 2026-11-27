@@ -13,6 +13,7 @@ import { useTrackInstrumentReconcile } from '../audio/useTrackInstrumentReconcil
 import { logger } from '../utils/logger';
 import { TrackRow } from './TrackRow';
 import { EditorDock, DOCK_TRANSITION_MS } from './EditorDock';
+import { CopyStatus, COPY_STATUS_RESULT_MS, type CopyStatusMessage } from './CopyStatus';
 import type { DockTrackActions } from './DockPanes';
 import {
   DOCK_CLOSED,
@@ -107,6 +108,24 @@ export function StepSequencer() {
   const playbackRestartQueuedRef = useRef(false);
   const [copySource, setCopySource] = useState<string | null>(null);
   const getCopySource = useStableGetter(copySource);
+  // What the copy status line says once copy mode has ended: a paste or a
+  // cancel, shown briefly. While a copy is pending the line names its source.
+  const [copyResult, setCopyResult] = useState<Exclude<CopyStatusMessage, { kind: 'copying' }> | null>(null);
+  const copyResultTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showCopyResult = useCallback((result: Exclude<CopyStatusMessage, { kind: 'copying' }> | null) => {
+    if (copyResultTimerRef.current) clearTimeout(copyResultTimerRef.current);
+    copyResultTimerRef.current = null;
+    setCopyResult(result);
+    if (result) {
+      copyResultTimerRef.current = setTimeout(() => {
+        copyResultTimerRef.current = null;
+        setCopyResult(null);
+      }, COPY_STATUS_RESULT_MS[result.kind]);
+    }
+  }, []);
+  useEffect(() => () => {
+    if (copyResultTimerRef.current) clearTimeout(copyResultTimerRef.current);
+  }, []);
 
   // Phase 11: Container ref for cursor tracking
   const containerRef = useRef<HTMLDivElement>(null);
@@ -536,15 +555,19 @@ export function StepSequencer() {
   // Copy flow: track initiates copy, becomes source, then selects destination
   // Copy on the source again cancels, as Escape does.
   const handleStartCopy = useCallback((trackId: string) => {
-    setCopySource(prev => (prev === trackId ? null : trackId));
-  }, []);
+    const cancelling = getCopySource() === trackId;
+    setCopySource(cancelling ? null : trackId);
+    showCopyResult(cancelling ? { kind: 'cancelled' } : null);
+  }, [getCopySource, showCopyResult]);
 
   const handleCopyTo = useCallback((toTrackId: string) => {
     if (copySource && toTrackId !== copySource) {
       dispatch({ type: 'COPY_SEQUENCE', fromTrackId: copySource, toTrackId });
+      const nameOf = (id: string) => getState().tracks.find(t => t.id === id)?.name ?? '';
+      showCopyResult({ kind: 'pasted', source: nameOf(copySource), target: nameOf(toTrackId) });
       setCopySource(null);
     }
-  }, [copySource, dispatch]);
+  }, [copySource, dispatch, getState, showCopyResult]);
 
   // Editor dock handlers. Reading the committed dock state (rather than a
   // functional update) keeps the "was it closed?" check out of the updater,
@@ -669,6 +692,7 @@ export function StepSequencer() {
         setIsShortcutsPanelOpen(false);
       } else if (getCopySource()) {
         setCopySource(null);
+        showCopyResult({ kind: 'cancelled' });
       } else if ((getState().selection?.steps.size ?? 0) > 0) {
         dispatch({ type: 'CLEAR_SELECTION' });
       } else if (getDock().open && getDock().pane === 'step') {
@@ -793,6 +817,10 @@ export function StepSequencer() {
   const copySourceName = copySource === null
     ? null
     : state.tracks.find(t => t.id === copySource)?.name ?? null;
+  // Deleting the source ends copy mode without a result: the line just clears.
+  const copyStatus: CopyStatusMessage | null = copySourceName !== null
+    ? { kind: 'copying', source: copySourceName }
+    : copyResult;
   const dockedTrack = reconciledDock.trackId
     ? state.tracks.find(t => t.id === reconciledDock.trackId) ?? null
     : null;
@@ -952,6 +980,9 @@ export function StepSequencer() {
         isPitchOpen={isPitchOpen}
         hasMelodicTracks={hasMelodicTracks}
       />}
+
+      {/* Copy status line: at the transport's lower edge, always on screen */}
+      {!isPortraitMode && <CopyStatus message={copyStatus} />}
 
       {/* Mobile transport bar - drag to adjust values (TE knob style) - landscape only */}
       {!isPortraitMode && <TransportBar

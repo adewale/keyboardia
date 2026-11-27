@@ -766,6 +766,43 @@ describe('StepSequencer editor dock panes', () => {
     expect(mocks.dispatch).toHaveBeenCalledWith({ type: 'DELETE_TRACK', trackId: 'kick' });
   });
 
+  it('says what copy mode is doing in the copy status line', () => {
+    render(<StepSequencer />);
+    const status = () => screen.getByTestId('copy-status').textContent;
+    expect(status()).toBe('');
+
+    fireEvent.click(screen.getByText('row copy Bass'));
+    expect(status()).toBe('Copying Bass. Press Paste on another row; Copy again or Esc cancels.');
+
+    // A paste confirms both names, then clears after four seconds.
+    fireEvent.click(screen.getByText('row paste Bass into Lead'));
+    expect(status()).toBe('Pasted Bass into Lead.');
+    act(() => { vi.advanceTimersByTime(3999); });
+    expect(status()).toBe('Pasted Bass into Lead.');
+    act(() => { vi.advanceTimersByTime(1); });
+    expect(status()).toBe('');
+
+    // Copy pressed again on the source cancels, and says so for 2.5 seconds.
+    fireEvent.click(screen.getByText('row copy Kick'));
+    fireEvent.click(screen.getByText('row copy Kick'));
+    expect(status()).toBe('Copy cancelled.');
+    act(() => { vi.advanceTimersByTime(2500); });
+    expect(status()).toBe('');
+
+    // A new copy replaces a result that is still showing, and its timer.
+    fireEvent.click(screen.getByText('row copy Kick'));
+    fireEvent.click(screen.getByText('row copy Kick'));
+    expect(status()).toBe('Copy cancelled.');
+    fireEvent.click(screen.getByText('row copy Lead'));
+    expect(status()).toBe('Copying Lead. Press Paste on another row; Copy again or Esc cancels.');
+    act(() => { vi.advanceTimersByTime(5000); });
+    expect(status()).toBe('Copying Lead. Press Paste on another row; Copy again or Esc cancels.');
+
+    // Deleting the source clears the line without a result.
+    fireEvent.click(screen.getByText('row delete Lead'));
+    expect(status()).toBe('');
+  });
+
   it('ends copy mode when the source row is deleted from the row', () => {
     render(<StepSequencer />);
     fireEvent.click(screen.getByText('row copy Bass'));

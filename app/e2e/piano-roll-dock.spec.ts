@@ -381,15 +381,26 @@ test.describe('Piano roll dock', () => {
     const active = (name: string) => row(page, name).locator('.step-cell.active')
       .evaluateAll(cells => cells.map(cell => cell.getAttribute('data-step-index')));
     expect(await active('Kick')).toEqual(['0', '8']);
+    // The copy status line is a live region that shows nothing at rest.
+    const status = page.getByTestId('copy-status');
+    await expect(status).toHaveAttribute('role', 'status');
+    await expect(status).toBeHidden();
+    const gridTop = () => page.locator('.tracks').evaluate(el => el.getBoundingClientRect().top);
+    const restingTop = await gridTop();
 
     await row(page, 'Bass').getByRole('button', { name: 'Copy Bass' }).click();
     await expect(row(page, 'Bass').getByRole('button', { name: 'Copying Bass' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(status).toHaveText('Copying Bass. Press Paste on another row; Copy again or Esc cancels.');
+    // It appears without moving the grid, and inside the sequencer's width.
+    expect(await gridTop()).toBe(restingTop);
+    await expect(status).toBeInViewport({ ratio: 1 });
     // Every other row now offers Paste in Copy's place.
     await expect(row(page, 'Lead').getByRole('button', { name: 'Paste into Lead' })).toBeVisible();
     await expect(row(page, 'Lead').getByRole('button', { name: 'Copy Lead' })).toHaveCount(0);
     await row(page, 'Kick').getByRole('button', { name: 'Paste into Kick' }).click();
 
     await expect.poll(() => active('Kick')).toEqual(['2', '6']);
+    await expect(status).toHaveText('Pasted Bass into Kick.');
     // The paste ended copy mode and never opened the dock.
     await expect(row(page, 'Kick').getByRole('button', { name: 'Copy Kick' })).toBeVisible();
     await expect(row(page, 'Bass').getByRole('button', { name: 'Copy Bass' })).toHaveAttribute('aria-pressed', 'false');
@@ -399,6 +410,14 @@ test.describe('Piano roll dock', () => {
     await row(page, 'Lead').getByRole('button', { name: 'Copy Lead' }).click();
     await row(page, 'Lead').getByRole('button', { name: 'Copying Lead' }).click();
     await expect(row(page, 'Kick').getByRole('button', { name: 'Copy Kick' })).toBeVisible();
+    await expect(status).toHaveText('Copy cancelled.');
+    // Escape cancels a pending copy the same way.
+    await row(page, 'Lead').getByRole('button', { name: 'Copy Lead' }).click();
+    await expect(status).toHaveText(/^Copying Lead\./);
+    await page.keyboard.press('Escape');
+    await expect(status).toHaveText('Copy cancelled.');
+    await expect(row(page, 'Lead').getByRole('button', { name: 'Copy Lead' })).toHaveAttribute('aria-pressed', 'false');
+    expect(await gridTop()).toBe(restingTop);
     await row(page, 'Lead').getByRole('button', { name: 'Clear Lead pattern' }).click();
     await expect(row(page, 'Lead').locator('.step-cell.active')).toHaveCount(0);
     await expect(row(page, 'Lead').getByRole('button', { name: 'Copy Lead' })).toBeDisabled();
