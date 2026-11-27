@@ -13,7 +13,8 @@ import { useTrackInstrumentReconcile } from '../audio/useTrackInstrumentReconcil
 import { logger } from '../utils/logger';
 import { TrackRow } from './TrackRow';
 import { EditorDock, DOCK_TRANSITION_MS } from './EditorDock';
-import { CopyStatus, COPY_STATUS_RESULT_MS, type CopyStatusMessage } from './CopyStatus';
+import { CopyStatus } from './CopyStatus';
+import { COPY_STATUS_RESULT_MS, type CopyResultMessage, type CopyStatusMessage } from './copy-status-message';
 import type { DockTrackActions } from './DockPanes';
 import {
   DOCK_CLOSED,
@@ -110,9 +111,9 @@ export function StepSequencer() {
   const getCopySource = useStableGetter(copySource);
   // What the copy status line says once copy mode has ended: a paste or a
   // cancel, shown briefly. While a copy is pending the line names its source.
-  const [copyResult, setCopyResult] = useState<Exclude<CopyStatusMessage, { kind: 'copying' }> | null>(null);
+  const [copyResult, setCopyResult] = useState<CopyResultMessage | null>(null);
   const copyResultTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const showCopyResult = useCallback((result: Exclude<CopyStatusMessage, { kind: 'copying' }> | null) => {
+  const showCopyResult = useCallback((result: CopyResultMessage | null) => {
     if (copyResultTimerRef.current) clearTimeout(copyResultTimerRef.current);
     copyResultTimerRef.current = null;
     setCopyResult(result);

@@ -9,18 +9,8 @@
  * announced; empty, it shows nothing and takes no space.
  */
 import { Copy, Paste } from '../icons';
+import type { CopyStatusMessage } from './copy-status-message';
 import './CopyStatus.css';
-
-export type CopyStatusMessage =
-  | { kind: 'copying'; source: string }
-  | { kind: 'pasted'; source: string; target: string }
-  | { kind: 'cancelled' };
-
-/** How long a result stays up before the line clears, in ms. */
-export const COPY_STATUS_RESULT_MS: Record<'pasted' | 'cancelled', number> = {
-  pasted: 4000,
-  cancelled: 2500,
-};
 
 export function CopyStatus({ message }: { message: CopyStatusMessage | null }) {
   return (

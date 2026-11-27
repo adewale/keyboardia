@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
-import { CopyStatus, COPY_STATUS_RESULT_MS } from './CopyStatus';
+import { CopyStatus } from './CopyStatus';
 
 afterEach(cleanup);
 
@@ -44,9 +44,5 @@ describe('CopyStatus', () => {
   it('never moves the grid: the line hangs from an anchor with no height', () => {
     expect(css).toMatch(/\.copy-status-anchor\s*\{[^}]*height:\s*0;/);
     expect(css).toMatch(/\.copy-status\s*\{[^}]*position:\s*absolute;[^}]*bottom:\s*0;/);
-  });
-
-  it('keeps a paste up longer than a cancel', () => {
-    expect(COPY_STATUS_RESULT_MS).toEqual({ pasted: 4000, cancelled: 2500 });
   });
 });
