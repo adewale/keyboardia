@@ -15,6 +15,7 @@
  */
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react';
+import { createPortal } from 'react-dom';
 import type { Track, ParameterLock, ScaleState, LoopRegion } from '../types';
 import { HIDE_PLAYHEAD_ON_SILENT_TRACKS } from '../types';
 import { previewInstrument, signalMusicIntent } from '../audio/audioTriggers';
@@ -23,7 +24,6 @@ import {
   MIDI_MAX,
   MIDI_MIN,
   ROW_COUNT,
-  ROW_H,
   barAt,
   computeBars,
   ghostBars,
@@ -33,10 +33,8 @@ import {
   BASE_MIDI,
   pitchLockFor,
   isWritable,
-  paddedExtent,
   writableRange,
   rowClasses,
-  rowOf,
   snapToScale,
   isPitchInScale,
   trackLength,
@@ -51,6 +49,22 @@ import {
   stepToX,
   xToStep,
 } from './step-geometry';
+import {
+  barHeight,
+  buildRows,
+  DEFAULT_ROW_HEIGHT,
+  fitRowHeight,
+  frameRows,
+  ghostHeight,
+  MAX_ROW_HEIGHT,
+  MIN_ROW_HEIGHT,
+  nearestRowIndex,
+  openingRowHeight,
+  OVERVIEW_BELOW,
+  zoomStop,
+  type RollFold,
+} from './piano-roll-view';
+import { Add, Minus } from '../icons';
 import './PianoRollEditor.css';
 
 export interface PianoRollEditorProps {
@@ -68,6 +82,14 @@ export interface PianoRollEditorProps {
   onSelectStep?: (step: number) => void;   // Shift+click or long-press on a bar/cell
   /** The opening view asks for the tall detent when the part does not fit the compact one. */
   onRaiseDetent?: () => void;
+  /**
+   * Where the View controls (Fit comparison, zoom, Fold) render: the dock
+   * toolbar's slot. Null while that slot is not mounted; left out, they
+   * render at the top of the roll.
+   */
+  viewToolsSlot?: HTMLElement | null;
+  /** The Notes status sentence: what the roll is showing, for the dock's status strip. */
+  onStatus?: (status: string) => void;
 }
 
 /** Audition length for keys and edits, in seconds. */
@@ -79,15 +101,9 @@ const LONG_PRESS_MS = 400;
 /** How long a clicked key shows as pressed. */
 const KEY_PRESS_MS = 160;
 
-const GRID_HEIGHT = ROW_COUNT * ROW_H;
 /** The grid viewport's two heights (PianoRollEditor.css, --dock-grid-h). */
 const COMPACT_BODY_PX = 252;
 const TALL_BODY_PX = 432;
-/** A bar is 14/18 of its pitch row, a ghost 12/18, each centred in the row. */
-const BAR_H = Math.max(1, (14 / 18) * ROW_H);
-const BAR_INSET = (ROW_H - BAR_H) / 2;
-const GHOST_H = Math.max(1, (12 / 18) * ROW_H);
-const GHOST_INSET = (ROW_H - GHOST_H) / 2;
 
 /** The roll's 36px cells sit on the desktop rows' geometry. */
 const GEOMETRY = STEP_GEOMETRY;
@@ -122,6 +138,8 @@ const ALL_MIDI: number[] = Array.from({ length: ROW_COUNT }, (_, i) => MIDI_MAX 
 const KEY_ORDER: number[] = [...ALL_MIDI].sort(
   (a, b) => Number(isBlackKey(a)) - Number(isBlackKey(b)),
 );
+
+const FOLD_LABEL: Record<Exclude<RollFold, 'none'>, string> = { scale: 'Scale', used: 'Used' };
 
 function prefersReducedMotion(): boolean {
   return typeof window !== 'undefined'
@@ -164,6 +182,8 @@ export const PianoRollEditor = memo(function PianoRollEditor({
   onSetParameterLock,
   onSelectStep,
   onRaiseDetent,
+  viewToolsSlot,
+  onStatus,
 }: PianoRollEditorProps) {
   const length = trackLength(track);
   const gridWidth = stepsWidth(length, GEOMETRY);
@@ -175,7 +195,6 @@ export const PianoRollEditor = memo(function PianoRollEditor({
   const dragRef = useRef<DragState | null>(null);
   const longPressRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const keyPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const centredTrackRef = useRef<string | null>(null);
 
   const [hover, setHover] = useState<HoverState | null>(null);
   const [pressedKey, setPressedKey] = useState<number | null>(null);
@@ -219,43 +238,162 @@ export const PianoRollEditor = memo(function PianoRollEditor({
     if (keycolRef.current) keycolRef.current.style.transform = transform;
   }, []);
 
-  // The opening view, on first display and on a track switch: the part at
-  // the default row height, never squeezed. When its padded extent fits the
-  // body it is framed with the spare height split above and below; when it
-  // does not fit the compact body the dock is asked to open tall; when even
-  // that is too small the notes are centred and the rest is a scroll away.
-  // An empty part centres on C4.
-  const extent = useMemo(() => paddedExtent(bars), [bars]);
+  // ---------------------------------------------------------------------------
+  // The view: which rows show, and how tall they are
+  // ---------------------------------------------------------------------------
+
+  // One row height drives keys, grid, bars, ghosts and hit testing.
+  const [rowH, setRowH] = useState(DEFAULT_ROW_HEIGHT);
+  // The person's Fold choice. Null follows the default: Scale while the scale
+  // lock is on, chromatic otherwise.
+  const [foldChoice, setFoldChoice] = useState<RollFold | null>(null);
+  const fold: RollFold = foldChoice ?? (scale?.locked ? 'scale' : 'none');
+  // Rows a fold showed that an edit has since emptied stay until the next
+  // opening view, Fit or fold change, so the grid does not jump under the
+  // pointer.
+  // They belong to the fold that showed them: another fold starts clean.
+  const [kept, setKept] = useState<{ fold: RollFold; rows: readonly number[] }>({ fold: 'none', rows: [] });
+
+  const contentMidis = useMemo(() => {
+    const midis = new Set<number>(bars.map(bar => bar.midi));
+    for (const ghost of ghosts) for (const bar of ghost.bars) midis.add(bar.midi);
+    return midis;
+  }, [bars, ghosts]);
+
+  const { rows, folded } = useMemo(() => {
+    const built = buildRows(fold, scale, contentMidis, kept.fold === fold ? kept.rows : []);
+    // A fold with nothing to show (Used on an empty part) falls back to the
+    // chromatic rows rather than an empty grid.
+    return built.length > 0 && fold !== 'none'
+      ? { rows: built, folded: true }
+      : { rows: ALL_MIDI as readonly number[], folded: false };
+  }, [fold, scale, contentMidis, kept]);
+
+  useEffect(() => {
+    if (!folded) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Intentional: remember the rows this fold has shown, so one an edit empties stays put
+    setKept(previous => (
+      previous.fold === fold && previous.rows.length === rows.length
+        && previous.rows.every((midi, index) => midi === rows[index])
+        ? previous
+        : { fold, rows }
+    ));
+  }, [folded, fold, rows]);
+
+  const rowIndex = useMemo(() => new Map(rows.map((midi, index) => [midi, index])), [rows]);
+  /** The shown row of `midi`, or the nearest one when a fold does not show it. */
+  const indexOfMidi = useCallback(
+    (midi: number) => rowIndex.get(midi) ?? nearestRowIndex(rows, midi),
+    [rowIndex, rows],
+  );
+  const yOf = (midi: number) => indexOfMidi(midi) * rowH;
+  const gridHeight = rows.length * rowH;
+  const barH = barHeight(rowH);
+  const barInset = (rowH - barH) / 2;
+  const ghostH = ghostHeight(rowH);
+  const ghostInset = (rowH - ghostH) / 2;
+
+  // A view change sets the row height and then the scroll; the scroll waits
+  // for the render that applies the height.
+  const pendingScrollRef = useRef<{ top: number; smooth: boolean } | null>(null);
+  const [scrollSeq, setScrollSeq] = useState(0);
+  const scrollTo = useCallback((top: number, smooth: boolean) => {
+    pendingScrollRef.current = { top: Math.max(0, Math.round(top)), smooth };
+    setScrollSeq(seq => seq + 1);
+  }, []);
 
   useLayoutEffect(() => {
     const scroller = scrollRef.current;
-    if (!scroller || centredTrackRef.current === track.id) return;
-    const firstMount = centredTrackRef.current === null;
-    centredTrackRef.current = track.id;
-
-    const needed = extent ? extent.rows * ROW_H : 0;
-    const raise = detent === 'compact' && needed > COMPACT_BODY_PX;
-    if (raise) onRaiseDetent?.();
-    // The body grows over 200ms after a raise: frame for where it will be.
-    const body = raise ? TALL_BODY_PX : scroller.clientHeight;
-
-    let top: number;
-    if (!extent) {
-      top = (rowOf(BASE_MIDI) + 0.5) * ROW_H - body / 2;
-    } else {
-      const shown = (rowOf(extent.bottom) - rowOf(extent.top) + 1) * ROW_H;
-      top = rowOf(extent.top) * ROW_H - (body - shown) / 2;
-    }
-    top = Math.max(0, Math.round(top));
-    if (!firstMount && !prefersReducedMotion() && typeof scroller.scrollTo === 'function') {
-      scroller.scrollTo({ top, behavior: 'smooth' });
+    const pending = pendingScrollRef.current;
+    if (!scroller || !pending) return;
+    pendingScrollRef.current = null;
+    if (pending.smooth && !prefersReducedMotion() && typeof scroller.scrollTo === 'function') {
+      scroller.scrollTo({ top: pending.top, behavior: 'smooth' });
     } else {
       scroller.style.scrollBehavior = 'auto';
-      scroller.scrollTop = top;
+      scroller.scrollTop = pending.top;
       scroller.style.scrollBehavior = '';
     }
     syncKeyboard();
-  }, [track.id, extent, detent, onRaiseDetent, syncKeyboard]);
+  }, [scrollSeq, syncKeyboard]);
+
+  /**
+   * Frame the notes. `open` is the opening view: the active track at the
+   * default row height, never squeezed (a short fold gets taller rows), in
+   * whole pixels; when the part does not fit the compact body the dock is
+   * asked to open tall, and when even that is too small the notes are
+   * centred and the rest is a scroll away. `fit` is Fit comparison: the
+   * active track and the enabled ghosts at the largest height that shows them
+   * all, fractional, revealed from the upper edge.
+   */
+  const frameView = useCallback((kind: 'open' | 'fit', nextFold: RollFold, smooth: boolean) => {
+    const scroller = scrollRef.current;
+    if (!scroller) return;
+    const built = buildRows(nextFold, scale, contentMidis);
+    const isFolded = built.length > 0 && nextFold !== 'none';
+    const fresh = isFolded ? built : ALL_MIDI;
+    setKept({ fold: nextFold, rows: [] });
+
+    const framed = kind === 'open' ? bars.map(bar => bar.midi) : [...contentMidis];
+    if (framed.length === 0) {
+      // Nothing to frame: the default height, centred on C4.
+      setRowH(DEFAULT_ROW_HEIGHT);
+      const centre = (nearestRowIndex(fresh, BASE_MIDI) + 0.5) * DEFAULT_ROW_HEIGHT;
+      scrollTo(centre - scroller.clientHeight / 2, smooth);
+      return;
+    }
+    const frame = frameRows(fresh, Math.min(...framed), Math.max(...framed), isFolded);
+    let body = scroller.clientHeight;
+    let height: number;
+    if (kind === 'open') {
+      if (detent === 'compact' && frame.budget * DEFAULT_ROW_HEIGHT > COMPACT_BODY_PX) {
+        onRaiseDetent?.();
+        // The body grows over 200ms after a raise: frame for where it will be.
+        body = TALL_BODY_PX;
+      }
+      height = openingRowHeight(isFolded, frame.budget, body);
+    } else {
+      height = fitRowHeight(frame.budget, body);
+    }
+    setRowH(height);
+    const shown = (frame.last - frame.first + 1) * height;
+    scrollTo(kind === 'fit' ? frame.first * height : frame.first * height - (body - shown) / 2, smooth);
+  }, [scale, contentMidis, bars, detent, onRaiseDetent, scrollTo]);
+
+  // The opening view runs on first display, on a track switch, and when the
+  // fold changes (by the person, or because the scale lock changed the default).
+  const openedRef = useRef<{ trackId: string; fold: RollFold } | null>(null);
+  useLayoutEffect(() => {
+    const opened = openedRef.current;
+    if (opened && opened.trackId === track.id && opened.fold === fold) return;
+    openedRef.current = { trackId: track.id, fold };
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Intentional: the opening view measures the mounted body before it sets the row height and scroll
+    frameView('open', fold, opened !== null && opened.trackId !== track.id);
+  }, [track.id, fold, frameView]);
+
+  const chooseFold = (choice: Exclude<RollFold, 'none'>) => {
+    // Pressing the fold that is on unfolds.
+    setFoldChoice(fold === choice ? 'none' : choice);
+  };
+
+  /** Manual zoom: step to the next stop, keeping the row at the body's centre. */
+  const zoomBy = (direction: 1 | -1) => {
+    const scroller = scrollRef.current;
+    const next = zoomStop(rowH, direction);
+    if (!scroller || next === rowH) return;
+    const centreRow = (scroller.scrollTop + scroller.clientHeight / 2) / rowH;
+    setRowH(next);
+    scrollTo(centreRow * next - scroller.clientHeight / 2, false);
+  };
+
+  const hasUsedContent = contentMidis.size > 0;
+
+  // What the roll is showing, for the dock's status strip.
+  const statusText = `Showing ${track.name} at ${Number.isInteger(rowH) ? rowH : rowH.toFixed(1)}px per row`
+    + (folded ? `, folded to ${fold === 'scale' ? 'the scale' : 'the pitches in use'} (${rows.length} rows).` : '.');
+  useEffect(() => {
+    onStatus?.(statusText);
+  }, [onStatus, statusText]);
 
   // Touch: the hit layer takes every gesture on the grid (touch-action: none)
   // for placing and dragging notes, so the grid cannot be swiped to another
@@ -317,9 +455,11 @@ export const PianoRollEditor = memo(function PianoRollEditor({
   const pointerToCell = (e: ReactPointerEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const x = Math.min(Math.max(0, e.clientX - rect.left), gridWidth - 1);
-    const y = Math.min(Math.max(0, e.clientY - rect.top), GRID_HEIGHT - 1);
+    const y = Math.min(Math.max(0, e.clientY - rect.top), gridHeight - 1);
     const step = Math.min(length - 1, Math.max(0, xToStep(x, GEOMETRY)));
-    return { x, step, midi: MIDI_MAX - Math.floor(y / ROW_H) };
+    // One hit layer: the pointer's row is one of the shown rows.
+    const row = Math.min(rows.length - 1, Math.max(0, Math.floor(y / rowH)));
+    return { x, step, midi: rows[row] };
   };
 
   const nearRightEdge = (x: number, bar: NoteBar) =>
@@ -571,7 +711,68 @@ export const PianoRollEditor = memo(function PianoRollEditor({
     'piano-roll-editor',
     detent === 'tall' && 'piano-roll-editor--tall',
     readOnly && 'piano-roll-editor--readonly',
+    folded && 'piano-roll-editor--folded',
+    // Below 12px a row is an overview: labels hide, outlines stay.
+    rowH < OVERVIEW_BELOW && 'piano-roll-editor--overview',
   ].filter(Boolean).join(' ');
+
+  // The View controls. Commands are solid chips; the Fold choices are state
+  // boxes, at most one on, and pressing the one that is on unfolds.
+  const bestRange = hasBracket ? `${noteName(optLo)}\u2013${noteName(optHi)} best` : null;
+  const viewTools = (
+    <div className="dock-tool-group roll-view-tools" role="group" aria-label="View">
+      <span className="dock-tool-label" aria-hidden="true">View</span>
+      <button
+        type="button"
+        className="dock-tool-button"
+        onClick={() => frameView('fit', fold, false)}
+        title="Fit the track and its shown ghosts in the roll"
+      >
+        Fit comparison
+      </button>
+      <div className="dock-tool-tray" role="group" aria-label="Zoom">
+        <button
+          type="button"
+          className="dock-tool-button"
+          onClick={() => zoomBy(-1)}
+          disabled={rowH <= MIN_ROW_HEIGHT}
+          aria-label="Zoom out"
+          title="Zoom out"
+        >
+          <Minus size={16} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className="dock-tool-button"
+          onClick={() => zoomBy(1)}
+          disabled={rowH >= MAX_ROW_HEIGHT}
+          aria-label="Zoom in"
+          title="Zoom in"
+        >
+          <Add size={16} aria-hidden="true" />
+        </button>
+      </div>
+      <span className="dock-tool-label" aria-hidden="true">Fold</span>
+      <div className="dock-chips" role="group" aria-label="Fold">
+        {(['scale', 'used'] as const).map(choice => (
+          <button
+            key={choice}
+            type="button"
+            className="dock-chip"
+            aria-pressed={fold === choice}
+            disabled={choice === 'used' && !hasUsedContent}
+            onClick={() => chooseFold(choice)}
+            title={choice === 'scale'
+              ? 'Show only the rows of the session\'s scale'
+              : hasUsedContent ? 'Show only the pitches in use' : 'No notes to fold to yet'}
+          >
+            {FOLD_LABEL[choice]}
+          </button>
+        ))}
+      </div>
+      {bestRange && <span className="dock-tool-readout roll-best-range">{bestRange}</span>}
+    </div>
+  );
 
   const gridClass = [
     'grid',
@@ -582,7 +783,15 @@ export const PianoRollEditor = memo(function PianoRollEditor({
   ].filter(Boolean).join(' ');
 
   return (
-    <div className={rootClass} role="group" aria-label={`Piano roll: ${track.name}`}>
+    <div
+      className={rootClass}
+      role="group"
+      aria-label={`Piano roll: ${track.name}`}
+      style={{ '--pitch-row-height': `${rowH}px`, '--pre-row-h': `${rowH}px` } as CSSProperties}
+    >
+      {viewToolsSlot === undefined
+        ? <div className="roll-inline-tools">{viewTools}</div>
+        : viewToolsSlot && createPortal(viewTools, viewToolsSlot)}
       <div
         className="piano-roll-editor__left"
         onPointerDown={handleKeysPointerDown}
@@ -590,21 +799,29 @@ export const PianoRollEditor = memo(function PianoRollEditor({
         onPointerUp={handleKeysPointerEnd}
         onPointerCancel={handleKeysPointerEnd}
       >
-        <div className="range-rail" ref={railRef} style={{ height: GRID_HEIGHT }}>
+        <div className="range-rail" ref={railRef} style={{ height: gridHeight }}>
           {hasBracket && (
             <div
               className="bracket"
-              style={{ top: rowOf(optHi) * ROW_H + 2, height: (optHi - optLo + 1) * ROW_H - 4 }}
+              style={{
+                top: indexOfMidi(optHi) * rowH + 2,
+                height: Math.max(1, (indexOfMidi(optLo) - indexOfMidi(optHi) + 1) * rowH - 4),
+              }}
               title={`Best range for ${track.name}: ${noteName(optLo)} to ${noteName(optHi)}`}
             />
           )}
         </div>
-        <div className="keycol" ref={keycolRef} style={{ height: GRID_HEIGHT }}>
-          {KEY_ORDER.map(midi => {
-            const { top, height } = keyGeometry(midi);
+        <div className="keycol" ref={keycolRef} style={{ height: gridHeight }}>
+          {(folded ? rows : KEY_ORDER).map(midi => {
+            // Unfolded, keys keep real piano proportions at every zoom. A fold
+            // has no key proportions: each row is a full-width labelled bar.
+            const { top, height } = folded
+              ? { top: indexOfMidi(midi) * rowH, height: rowH }
+              : keyGeometry(midi, rowH);
             const name = noteName(midi);
             const cls = [
               'key',
+              folded && 'folded',
               rowClassList.get(midi),
               hoverMidi === midi && 'hover',
               pressedKey === midi && 'pressed',
@@ -629,9 +846,9 @@ export const PianoRollEditor = memo(function PianoRollEditor({
       </div>
 
       <div className="dock-scroll" ref={scrollRef} onScroll={syncKeyboard}>
-        <div className={gridClass} style={{ width: gridWidth, height: GRID_HEIGHT }}>
-          {ALL_MIDI.map((midi, i) => (
-            <div key={midi} className={`row ${rowClassList.get(midi)}`} data-midi={midi} style={{ top: i * ROW_H, height: ROW_H }} />
+        <div className={gridClass} style={{ width: gridWidth, height: gridHeight }}>
+          {rows.map((midi, i) => (
+            <div key={midi} className={`row ${rowClassList.get(midi)}`} data-midi={midi} style={{ top: i * rowH, height: rowH }} />
           ))}
           <div className="lines">
             {columns.pageGaps.map(g => (
@@ -649,7 +866,7 @@ export const PianoRollEditor = memo(function PianoRollEditor({
           )}
           {hover && (
             <>
-              <div className="hl-row" style={{ top: rowOf(hover.midi) * ROW_H, height: ROW_H }} />
+              <div className="hl-row" style={{ top: yOf(hover.midi), height: rowH }} />
               <div className="hl-col" style={{ left: xOf(hover.step) }} />
             </>
           )}
@@ -666,8 +883,9 @@ export const PianoRollEditor = memo(function PianoRollEditor({
                   '--gc': g.color,
                   left: xOf(b.start),
                   width: spanWidth(b.start, b.len, GEOMETRY),
-                  top: rowOf(b.midi) * ROW_H + GHOST_INSET,
-                  height: GHOST_H,
+                  top: yOf(b.midi) + ghostInset,
+                  height: ghostH,
+                  borderRadius: Math.min(4, ghostH / 2),
                 } as CSSProperties}
               />
             )))}
@@ -692,8 +910,9 @@ export const PianoRollEditor = memo(function PianoRollEditor({
                     '--note-velocity': noteLevel(b.vel),
                     left: xOf(b.start),
                     width: spanWidth(b.start, b.len, GEOMETRY),
-                    top: rowOf(b.midi) * ROW_H + BAR_INSET,
-                    height: BAR_H,
+                    top: yOf(b.midi) + barInset,
+                    height: barH,
+                    borderRadius: Math.min(4, barH / 2),
                   } as CSSProperties}
                 >
                   {b.len >= 2 ? noteName(b.midi) : null}
@@ -703,7 +922,10 @@ export const PianoRollEditor = memo(function PianoRollEditor({
           </div>
 
           {showHoverGhost && hover && (
-            <div className="ghost" style={{ left: xOf(hover.step), top: rowOf(hover.midi) * ROW_H + 2 }} />
+            <div
+              className="ghost"
+              style={{ left: xOf(hover.step), top: yOf(hover.midi) + barInset, height: barH, borderRadius: Math.min(4, barH / 2) }}
+            />
           )}
 
           {showPlayhead && (
@@ -725,7 +947,7 @@ export const PianoRollEditor = memo(function PianoRollEditor({
           />
 
           {hover && (
-            <div className="tip" style={{ left: xOf(hover.step) + GEOMETRY.stepPitch / 2, top: rowOf(hover.midi) * ROW_H + ROW_H / 2 }}>
+            <div className="tip" style={{ left: xOf(hover.step) + GEOMETRY.stepPitch / 2, top: yOf(hover.midi) + rowH / 2 }}>
               <b>{tipName}</b>{tipText}
             </div>
           )}

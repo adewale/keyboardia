@@ -137,6 +137,10 @@ export const EditorDock = memo(function EditorDock({
   const headRef = useRef<HTMLDivElement>(null);
   const toolsRef = useRef<HTMLDivElement>(null);
   const statusRef = useRef<HTMLDivElement>(null);
+  // The roll renders its View controls (Fit comparison, zoom, Fold) into the
+  // Notes toolbar, and reports what it is showing for the status strip.
+  const [viewSlot, setViewSlot] = useState<HTMLElement | null>(null);
+  const [rollStatus, setRollStatus] = useState('');
   const bodyRef = useRef<HTMLDivElement>(null);
 
   // Keep the roll mounted while the dock collapses, then unmount it so a
@@ -342,6 +346,8 @@ export const EditorDock = memo(function EditorDock({
               : 'Click to place a note, drag to paint; Shift+click or long-press a note for its step.'}
           </p>
         )}
+        {/* View follows Ghosts: Fit comparison, zoom and Fold, from the roll. */}
+        <div className="dock-view-slot" ref={setViewSlot} />
       </div>
     );
   };
@@ -464,6 +470,8 @@ export const EditorDock = memo(function EditorDock({
                 selectedStep={pane === 'step' ? selectedStep : null}
                 onSelectStep={handleSelectStep}
                 onRaiseDetent={landscape ? undefined : onRaiseDetent}
+                viewToolsSlot={pane === 'notes' ? viewSlot : null}
+                onStatus={setRollStatus}
               />
             )}
           </div>
@@ -480,7 +488,9 @@ export const EditorDock = memo(function EditorDock({
                     <span className="dock-context">{contextParts.join(' · ')}</span>
                   )}
                   {pane === 'notes' && hasPitch && (
-                    <span className="dock-status-text" role="status">{notesStatus}</span>
+                    <span className="dock-status-text" role="status">
+                      {readOnly || !rollStatus ? notesStatus : rollStatus}
+                    </span>
                   )}
                 </>
               )}

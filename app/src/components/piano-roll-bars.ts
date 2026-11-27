@@ -184,26 +184,6 @@ export function snapToScale(
 /** Rows of padding the opening view shows above and below a part. */
 export const VIEW_PADDING_ROWS = 2;
 
-/**
- * The pitches the opening view frames: the part's highest and lowest notes
- * with two rows of padding at each end, clipped to the grid. Null for a part
- * with no notes.
- */
-export function paddedExtent(bars: readonly NoteBar[]): { top: number; bottom: number; rows: number } | null {
-  if (bars.length === 0) return null;
-  let lo = Infinity;
-  let hi = -Infinity;
-  for (const bar of bars) {
-    if (bar.midi < lo) lo = bar.midi;
-    if (bar.midi > hi) hi = bar.midi;
-  }
-  const top = Math.min(MIDI_MAX, hi + VIEW_PADDING_ROWS);
-  const bottom = Math.max(MIDI_MIN, lo - VIEW_PADDING_ROWS);
-  // The zoom budget is always hi - lo + 5, even where the padding is clipped
-  // at the grid's edge: the formula does not change at the boundaries.
-  return { top, bottom, rows: hi - lo + 1 + 2 * VIEW_PADDING_ROWS };
-}
-
 /** Row classes shared by the grid rows and the keys. */
 export function rowClasses(midi: number, sampleId: string, scale: ScaleState | undefined): string[] {
   const classes = [isBlackKey(midi) ? 'black' : 'white'];
@@ -241,12 +221,16 @@ export const WHITE_SPAN: Readonly<Record<number, readonly [number, number]>> = {
   11: [-0.5, 1],
 };
 
-/** Top and height in px of a key on the keyboard column. */
-export function keyGeometry(midi: number): { top: number; height: number } {
-  if (isBlackKey(midi)) return { top: rowOf(midi) * ROW_H, height: ROW_H };
+/**
+ * Top and height in px of a key on the unfolded keyboard column, for pitch
+ * rows `rowHeight` tall. The proportions are relative to the row height, so
+ * the keyboard keeps its shape at every zoom.
+ */
+export function keyGeometry(midi: number, rowHeight: number = ROW_H): { top: number; height: number } {
+  if (isBlackKey(midi)) return { top: rowOf(midi) * rowHeight, height: rowHeight };
   const span = WHITE_SPAN[pitchClass(midi)];
   const fromBottom = midi - MIDI_MIN;
-  const top = Math.max(0, (ROW_COUNT - (fromBottom + span[1])) * ROW_H);
-  const bottom = Math.min(ROW_COUNT * ROW_H, (ROW_COUNT - (fromBottom + span[0])) * ROW_H);
+  const top = Math.max(0, (ROW_COUNT - (fromBottom + span[1])) * rowHeight);
+  const bottom = Math.min(ROW_COUNT * rowHeight, (ROW_COUNT - (fromBottom + span[0])) * rowHeight);
   return { top, height: bottom - top };
 }

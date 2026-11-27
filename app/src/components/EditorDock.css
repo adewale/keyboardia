@@ -311,6 +311,11 @@
   gap: 4px;
 }
 
+/* Where the roll puts its View controls. Empty, it takes no space. */
+.dock-view-slot {
+  display: contents;
+}
+
 /* Information: a group's label */
 .dock-tool-label {
   margin-right: 4px;

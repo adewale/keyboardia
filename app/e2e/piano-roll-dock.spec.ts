@@ -12,7 +12,6 @@
 import { test, expect, getBaseUrl, waitForCollaborationReady, type Page } from './global-setup';
 import { createSessionWithRetry } from './test-utils';
 import { STEP_GEOMETRY, stepToX } from '../src/components/step-geometry';
-import { MIDI_MAX, ROW_H } from '../src/components/piano-roll-bars';
 
 const API_BASE = getBaseUrl();
 const DESKTOP = { width: 1280, height: 800 };
@@ -964,15 +963,35 @@ test.describe('Piano roll dock: scale, key and range', () => {
   const key = (page: Page, midi: number) => dock(page).locator(`.piano-roll-editor .key[data-midi="${midi}"]`);
   const note = (page: Page, start: number) => dock(page).locator(`.piano-roll-editor .note[data-start="${start}"]`);
 
+  /** A session whose scale lock is off: the roll opens chromatic. */
+  const unlocked = { root: 'C', scaleId: 'minor-pentatonic', locked: false };
+
+  /** The Fold tray's two state boxes, in the Notes toolbar. */
+  const foldChip = (page: Page, name: 'Scale' | 'Used') => tools(page)
+    .getByRole('group', { name: 'Fold' }).getByRole('button', { name, exact: true });
+
+  /**
+   * A locked scale folds the roll to the scale's rows by default. Pressing
+   * the fold that is on unfolds, back to all 97 chromatic rows.
+   */
+  async function unfoldRoll(page: Page) {
+    for (const name of ['Scale', 'Used'] as const) {
+      if (await foldChip(page, name).getAttribute('aria-pressed') === 'true') await foldChip(page, name).click();
+    }
+    await expect(dock(page).locator('.piano-roll-editor .grid .row')).toHaveCount(97);
+  }
+
   /** Click the roll at a step and pitch, scrolling that pitch row into view first. */
   async function clickRoll(page: Page, step: number, midi: number) {
-    const scroller = dock(page).locator('.piano-roll-editor .dock-scroll');
+    // The row is found in the document, so this holds at any zoom and fold.
+    const pitchRow = dock(page).locator(`.piano-roll-editor .grid .row[data-midi="${midi}"]`);
     // The roll scrolls smoothly (PianoRollEditor.css), and opening the dock
     // smooth-scrolls the page to it: jump instead, then measure only once the
     // grid has stopped moving, or the click lands a row off.
-    await scroller.evaluate((element, top) => {
-      element.scrollTo({ top, behavior: 'instant' });
-    }, (MIDI_MAX - midi) * ROW_H - 60);
+    await pitchRow.evaluate((element) => {
+      const scroller = element.closest('.dock-scroll') as HTMLElement;
+      scroller.scrollTo({ top: (element as HTMLElement).offsetTop - 60, behavior: 'instant' });
+    });
     const gridLocator = dock(page).locator('.piano-roll-editor .dock-scroll > :first-child');
     let grid = await gridLocator.boundingBox();
     await expect.poll(async () => {
@@ -980,8 +999,9 @@ test.describe('Piano roll dock: scale, key and range', () => {
       grid = await gridLocator.boundingBox();
       return !!previous && !!grid && previous.x === grid.x && previous.y === grid.y;
     }, { intervals: [50] }).toBe(true);
-    if (!grid) throw new Error('the roll grid must be measurable');
-    await page.mouse.click(grid.x + stepToX(step, STEP_GEOMETRY) + 12, grid.y + (MIDI_MAX - midi) * ROW_H + ROW_H / 2);
+    const box = await pitchRow.boundingBox();
+    if (!grid || !box) throw new Error('the roll grid and the pitch row must be measurable');
+    await page.mouse.click(grid.x + stepToX(step, STEP_GEOMETRY) + 12, box.y + box.height / 2);
   }
 
   test('shows notes at any pitch, key intervals or not (guardrail #1)', async ({ page, request }) => {
@@ -996,6 +1016,9 @@ test.describe('Piano roll dock: scale, key and range', () => {
       root: 'C', scaleId: 'major', locked: true,
     });
     await expect(page.locator('.scale-selector')).toHaveClass(/locked/);
+    // The lock folds the roll to the scale by default; unfolded, every row is
+    // there and the ones out of the scale are marked.
+    await unfoldRoll(page);
 
     // C# and D# are out of C major: their rows are marked, their notes stay.
     await expect(key(page, 61)).toHaveClass(/\bscale-out\b/);
@@ -1025,8 +1048,9 @@ test.describe('Piano roll dock: scale, key and range', () => {
 
   test('opens tall on its own when the part does not fit the compact roll, and stays in view', async ({ page, request }) => {
     // MIDI 60 to 80 with two rows of padding each end is 25 rows: 450px at
-    // 18px a row, more than the compact 252px.
-    await openPianoSession(page, request, [[0, 20], [1, 0]]);
+    // 18px a row, more than the compact 252px. Unlocked, so the roll is
+    // chromatic.
+    await openPianoSession(page, request, [[0, 20], [1, 0]], unlocked);
     await expect.poll(() => rollHeight(page)).toBe(432);
     await expect(dock(page).getByRole('button', { name: 'Compact' })).toHaveAttribute('aria-pressed', 'true');
     // The whole of the taller dock was brought into view, not the compact one
@@ -1044,7 +1068,7 @@ test.describe('Piano roll dock: scale, key and range', () => {
   });
 
   test('shows every pitch a track can sound and takes no note where it cannot reach', async ({ page, request }) => {
-    await openPianoSession(page, request, [[0, 0]]);
+    await openPianoSession(page, request, [[0, 0]], unlocked);
     const roll = dock(page).locator('.piano-roll-editor');
     // C0 to C8: 97 rows and keys.
     await expect(roll.locator('.grid .row')).toHaveCount(97);
@@ -1062,6 +1086,103 @@ test.describe('Piano roll dock: scale, key and range', () => {
     await expect(row(page, 'Piano').locator('.step-cell').nth(3).locator('[data-testid="step-pitch-badge"]')).toHaveText('↑24');
   });
 
+  test('folds to the scale under the lock and to the pitches in use on request, never hiding a note', async ({ page, request }) => {
+    // C4, C#4 (out of C minor pentatonic), G4 and C5.
+    await openPianoSession(page, request, [[0, 0], [2, 1], [4, 7], [6, 12]]);
+    const roll = dock(page).locator('.piano-roll-editor');
+    const rows = roll.locator('.grid .row');
+    const shown = () => rows.evaluateAll(els => els.map(el => Number(el.getAttribute('data-midi'))));
+    const rowHeights = () => rows.evaluateAll(els => [...new Set(els.map(el => el.getBoundingClientRect().height))]);
+
+    // The lock is on, so the roll opens folded to the scale: its 41 rows and
+    // the one row that holds an out-of-scale note.
+    await expect(foldChip(page, 'Scale')).toHaveAttribute('aria-pressed', 'true');
+    await expect(rows).toHaveCount(42);
+    expect(await shown()).toContain(61);
+    await expect(note(page, 2)).toHaveAttribute('data-midi', '61');
+    await expect(note(page, 2)).toBeInViewport({ ratio: 1 });
+    await expect(dock(page).locator('.dock-status').getByRole('status')).toContainText('folded to the scale (42 rows)');
+    // The keyboard is one labelled bar per row, as wide as the key column.
+    const [keyBox, column] = await Promise.all([key(page, 60).boundingBox(), roll.locator('.keycol').boundingBox()]);
+    expect(keyBox!.width).toBeCloseTo(column!.width, 0);
+    await expect(key(page, 60)).toHaveText('C4');
+
+    // Used: four pitches, four rows, as tall as 36px so the cells are square.
+    await foldChip(page, 'Used').click();
+    await expect(rows).toHaveCount(4);
+    expect(await shown()).toEqual([72, 67, 61, 60]);
+    await expect.poll(rowHeights).toEqual([36]);
+    await expect(foldChip(page, 'Scale')).toHaveAttribute('aria-pressed', 'false');
+    for (const step of [0, 2, 4, 6]) await expect(note(page, step)).toBeInViewport({ ratio: 1 });
+    // A bar is 14/18 of its row: 28px here.
+    expect(await note(page, 0).evaluate(el => el.getBoundingClientRect().height)).toBeCloseTo(28, 1);
+    // A fold never shrinks the dock: it stays the height it opened at.
+    expect(await rollHeight(page)).toBe(252);
+
+    // A click lands on the fold's rows: the second row is G4.
+    await clickRoll(page, 9, 67);
+    await expect(note(page, 9)).toHaveAttribute('data-midi', '67');
+
+    // Pressing the fold that is on unfolds: all 97 rows at the default 18px.
+    await foldChip(page, 'Used').click();
+    await expect(rows).toHaveCount(97);
+    await expect.poll(rowHeights).toEqual([18]);
+    for (const step of [0, 2, 4, 6, 9]) await expect(note(page, step)).toBeVisible();
+  });
+
+  test('zooms through its stops around the centre and fits the part fractionally', async ({ page, request }) => {
+    await openPianoSession(page, request, [[0, 0], [4, 16]], unlocked);
+    const roll = dock(page).locator('.piano-roll-editor');
+    const rowHeight = () => roll.locator('.grid .row').first().evaluate(el => el.getBoundingClientRect().height);
+    const zoomIn = tools(page).getByRole('button', { name: 'Zoom in' });
+    const zoomOut = tools(page).getByRole('button', { name: 'Zoom out' });
+    expect(await rowHeight()).toBe(18);
+
+    // The row at the middle of the body stays there through a zoom.
+    const centreMidi = () => roll.evaluate((el) => {
+      const scroller = el.querySelector('.dock-scroll')!;
+      const box = scroller.getBoundingClientRect();
+      const rows = Array.from(el.querySelectorAll<HTMLElement>('.grid .row'));
+      const middle = box.top + box.height / 2;
+      const at = rows.find((row) => {
+        const rect = row.getBoundingClientRect();
+        return rect.top <= middle && middle < rect.bottom;
+      });
+      return Number(at?.getAttribute('data-midi'));
+    });
+    const before = await centreMidi();
+    await zoomIn.click();
+    await expect.poll(rowHeight).toBe(24);
+    expect(Math.abs(await centreMidi() - before)).toBeLessThanOrEqual(1);
+    await zoomIn.click();
+    await expect.poll(rowHeight).toBe(36);
+    await expect(zoomIn).toBeDisabled();
+
+    // Down through the stops: 24, 18, 12, then the overview at 9.
+    for (const stop of [24, 18, 12, 9]) {
+      await zoomOut.click();
+      await expect.poll(rowHeight).toBe(stop);
+    }
+    await expect(roll).toHaveClass(/piano-roll-editor--overview/);
+    // Keys, rows and bars all follow the one height; every row is still there.
+    await expect(roll.locator('.grid .row')).toHaveCount(97);
+    expect(await key(page, 61).evaluate(el => el.getBoundingClientRect().height)).toBeCloseTo(9, 1);
+    expect(await note(page, 0).evaluate(el => el.getBoundingClientRect().height)).toBeCloseTo(7, 1);
+
+    // Fit comparison: C4 to E5 with two rows of padding is 21 rows, and the
+    // body is divided by that without rounding.
+    await tools(page).getByRole('button', { name: 'Fit comparison' }).click();
+    const body = await rollHeight(page);
+    const fitted = Math.min(36, body / 21);
+    // The roll sets the exact quotient; layout snaps it to 1/64px.
+    await expect.poll(() => roll.evaluate(el => parseFloat((el as HTMLElement).style.getPropertyValue('--pitch-row-height'))))
+      .toBeCloseTo(fitted, 4);
+    expect(Number.isInteger(fitted)).toBe(false);
+    expect(Math.abs(await rowHeight() - fitted)).toBeLessThan(1 / 32);
+    for (const step of [0, 4]) await expect(note(page, step)).toBeInViewport({ ratio: 1 });
+    await expect(dock(page).locator('.dock-status').getByRole('status')).toContainText('px per row');
+  });
+
   test('keeps a note beyond the instrument visible and marks its row', async ({ page, request }) => {
     // The piano sample plays up to MIDI 78; MIDI 80 is beyond it.
     await openPianoSession(page, request, [[0, 20], [1, 0]]);
@@ -1077,6 +1198,8 @@ test.describe('Piano roll dock: scale, key and range', () => {
     await expect(page.locator('.scale-selector')).toHaveClass(/locked/);
     await expect(page.locator('.scale-root-select')).toHaveValue('C');
     await expect(page.locator('.scale-type-select')).toHaveValue('minor-pentatonic');
+    // Unfolded, so the clicks can aim at rows outside the scale.
+    await unfoldRoll(page);
 
     const targets: Array<[number, number]> = [[0, 61], [1, 64], [2, 66], [3, 69], [4, 71]];
     for (const [step, midi] of targets) await clickRoll(page, step, midi);

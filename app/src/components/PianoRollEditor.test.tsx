@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MAX_STEPS } from '../shared/constants';
 import type { ParameterLock, Track } from '../types';
 import { previewInstrument } from '../audio/audioTriggers';
@@ -74,8 +74,48 @@ function click(hit: HTMLElement, step: number, midi: number, extra: Record<strin
   fireEvent.pointerUp(hit, { ...at(step, midi), ...extra });
 }
 
+/**
+ * A locked scale folds the roll to the scale's rows by default. Pressing the
+ * fold that is on unfolds, back to the chromatic rows these tests address by
+ * pitch.
+ */
+function unfold(container: HTMLElement) {
+  fireEvent.click(container.querySelector('.roll-view-tools .dock-chip[aria-pressed="true"]')!);
+}
+const foldChip = (container: HTMLElement, name: 'Scale' | 'Used') =>
+  Array.from(container.querySelectorAll<HTMLButtonElement>('.roll-view-tools .dock-chips .dock-chip'))
+    .find(chip => chip.textContent === name)!;
+const rowMidis = (container: HTMLElement) =>
+  Array.from(container.querySelectorAll('.grid .row')).map(row => Number(row.getAttribute('data-midi')));
+/** Client coordinates of a step on the nth shown row, for a folded roll. */
+const atRow = (step: number, row: number, rowHeight: number) => ({
+  clientX: xOf(step) + 10,
+  clientY: row * rowHeight + rowHeight / 2,
+  button: 0,
+  pointerId: 1,
+  pointerType: 'mouse',
+});
+
+// jsdom has no layout, so the grid viewport has no height. A test that needs
+// one sets `bodyHeight`; it is cleared after every test. The stub lives on
+// HTMLElement.prototype for the whole file (jsdom's own getter is on Element)
+// and is removed at the end.
+let bodyHeight = 0;
+beforeAll(() => {
+  Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+    configurable: true,
+    get(this: HTMLElement) { return this.classList.contains('dock-scroll') ? bodyHeight : 0; },
+  });
+});
+afterAll(() => {
+  delete (HTMLElement.prototype as { clientHeight?: number }).clientHeight;
+});
+
 beforeEach(() => vi.mocked(previewInstrument).mockClear());
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  bodyHeight = 0;
+});
 
 describe('PianoRollEditor rendering', () => {
   it('renders one .note per bar with step-pitch geometry', () => {
@@ -412,6 +452,7 @@ describe('PianoRollEditor editing', () => {
     const { hit, onSetParameterLock, container } = setup({
       scale: { root: 'C', scaleId: 'major', locked: true },
     });
+    unfold(container);
     expect(container.querySelector('.row.scale-out')).not.toBeNull();
     click(hit, 1, 61); // C#4 is out of C major -> C4
     expect(onSetParameterLock).not.toHaveBeenCalled(); // C4 is pitch 0 on an empty step
@@ -498,7 +539,8 @@ describe('PianoRollEditor writable rows', () => {
     // in the scale. D#... one below is B5 (83), out of scale: it snaps down
     // to A#5 (82), never up past the reach.
     const scale = { root: 'C', scaleId: 'minor-pentatonic', locked: true };
-    const { hit, onSetParameterLock } = setup({ scale });
+    const { hit, container, onSetParameterLock } = setup({ scale });
+    unfold(container);
     click(hit, 0, 83);
     const lock = onSetParameterLock.mock.calls.at(-1)![1] as { pitch: number };
     expect(60 + lock.pitch).toBeLessThanOrEqual(84);
@@ -507,18 +549,9 @@ describe('PianoRollEditor writable rows', () => {
 });
 
 describe('PianoRollEditor opening view', () => {
-  // jsdom has no layout: give the grid viewport a height, per test.
-  let bodyHeight = 0;
-  const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
+  // The compact body, unless a test says otherwise.
   beforeEach(() => {
     bodyHeight = 252;
-    Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
-      configurable: true,
-      get(this: HTMLElement) { return this.classList.contains('dock-scroll') ? bodyHeight : 0; },
-    });
-  });
-  afterEach(() => {
-    if (original) Object.defineProperty(HTMLElement.prototype, 'clientHeight', original);
   });
   const scrollTop = (container: HTMLElement) => container.querySelector<HTMLElement>('.dock-scroll')!.scrollTop;
   const rowTop = (midi: number) => (MIDI_MAX - midi) * ROW_H;
@@ -574,6 +607,220 @@ describe('PianoRollEditor opening view', () => {
   });
 });
 
+describe('PianoRollEditor fold', () => {
+  const cMinorPentatonic = { root: 'C', scaleId: 'minor-pentatonic', locked: false };
+
+  it('is chromatic by default, with both folds off', () => {
+    const { container } = setup({ scale: cMinorPentatonic, track: makeTrack('lead', [[0, null]]) });
+    expect(rowMidis(container)).toHaveLength(97);
+    expect(foldChip(container, 'Scale').getAttribute('aria-pressed')).toBe('false');
+    expect(foldChip(container, 'Used').getAttribute('aria-pressed')).toBe('false');
+    expect(container.querySelector('.piano-roll-editor')!.classList.contains('piano-roll-editor--folded')).toBe(false);
+  });
+
+  it('folds to the scale by default while the scale lock is on', () => {
+    const { container } = setup({ scale: { ...cMinorPentatonic, locked: true }, track: makeTrack('lead', [[0, null]]) });
+    expect(foldChip(container, 'Scale').getAttribute('aria-pressed')).toBe('true');
+    // C, D#, F, G, A# across C0..C8: 41 rows.
+    expect(rowMidis(container)).toHaveLength(41);
+    expect(rowMidis(container).every(midi => [0, 3, 5, 7, 10].includes(midi % 12))).toBe(true);
+    expect(container.querySelector('.piano-roll-editor')!.classList.contains('piano-roll-editor--folded')).toBe(true);
+  });
+
+  it('keeps every row that holds a note or a ghost: an out-of-scale note is never hidden', () => {
+    // E4 (64) and the ghost's C#4 (61) are outside C minor pentatonic.
+    const ghost = makeTrack('bass', [[2, { pitch: 1 }]]);
+    const { container } = setup({
+      scale: { ...cMinorPentatonic, locked: true },
+      track: makeTrack('lead', [[0, { pitch: 4 }]]),
+      ghostTracks: [{ track: ghost, color: '#9b59b6', visible: true }],
+    });
+    expect(rowMidis(container)).toHaveLength(43);
+    expect(rowMidis(container)).toContain(64);
+    expect(rowMidis(container)).toContain(61);
+    expect(container.querySelector('.note[data-midi="64"]')).not.toBeNull();
+    expect(container.querySelector('.gnote')).not.toBeNull();
+  });
+
+  it('folds to the pitches in use, and pressing the fold that is on unfolds', () => {
+    const track = makeTrack('lead', [[0, null], [2, { pitch: 7 }], [4, { pitch: 12 }], [6, { pitch: 7 }]]);
+    const { container } = setup({ scale: cMinorPentatonic, track });
+    fireEvent.click(foldChip(container, 'Used'));
+    expect(rowMidis(container)).toEqual([72, 67, 60]);
+    expect(foldChip(container, 'Used').getAttribute('aria-pressed')).toBe('true');
+    expect(foldChip(container, 'Scale').getAttribute('aria-pressed')).toBe('false');
+
+    fireEvent.click(foldChip(container, 'Used'));
+    expect(rowMidis(container)).toHaveLength(97);
+    expect(foldChip(container, 'Used').getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('starts each fold clean: switching from Scale to Used leaves no scale rows behind', () => {
+    const track = makeTrack('lead', [[0, null], [2, { pitch: 7 }]]);
+    const { container } = setup({ scale: { ...cMinorPentatonic, locked: true }, track });
+    expect(rowMidis(container)).toHaveLength(41);
+    fireEvent.click(foldChip(container, 'Used'));
+    expect(rowMidis(container)).toEqual([67, 60]);
+    // And back: the scale's rows, not the two that Used kept.
+    fireEvent.click(foldChip(container, 'Scale'));
+    expect(rowMidis(container)).toHaveLength(41);
+  });
+
+  it('disables Used while there is nothing to fold to', () => {
+    const { container } = setup({ scale: cMinorPentatonic });
+    expect(foldChip(container, 'Used').disabled).toBe(true);
+    expect(foldChip(container, 'Scale').disabled).toBe(false);
+  });
+
+  it('turns the keyboard into one labelled bar per row, C rows marked', () => {
+    const track = makeTrack('lead', [[0, null], [2, { pitch: 7 }]]);
+    const { container } = setup({ scale: cMinorPentatonic, track });
+    fireEvent.click(foldChip(container, 'Used'));
+    const keys = Array.from(container.querySelectorAll<HTMLElement>('.keycol .key'));
+    expect(keys.map(key => key.getAttribute('data-midi'))).toEqual(['67', '60']);
+    expect(keys.every(key => key.classList.contains('folded'))).toBe(true);
+    expect(keys.map(key => key.textContent)).toEqual(['G4', 'C4']);
+    expect(keys[1].classList.contains('c')).toBe(true);
+    // Every row is one row tall and one row apart.
+    const rowHeight = parseFloat(keys[0].style.height);
+    expect(keys.map(key => parseFloat(key.style.top))).toEqual([0, rowHeight]);
+    // Still auditionable.
+    fireEvent.pointerDown(keys[0]);
+    expect(previewInstrument).toHaveBeenCalledWith('preview_pitch', expect.objectContaining({ pitch: 7 }));
+  });
+
+  it('places notes on the shown rows only: the pointer\'s row is the fold\'s row', () => {
+    const track = makeTrack('lead', [[0, null], [2, { pitch: 7 }], [4, { pitch: 12 }]]);
+    const { hit, container, onToggleStep, onSetParameterLock } = setup({ scale: cMinorPentatonic, track });
+    fireEvent.click(foldChip(container, 'Used'));
+    const rowHeight = parseFloat(container.querySelector<HTMLElement>('.grid .row')!.style.height);
+    // Row 1 of [C5, G4, C4] is G4, a lock of +7.
+    fireEvent.pointerDown(hit, atRow(8, 1, rowHeight));
+    fireEvent.pointerUp(hit, atRow(8, 1, rowHeight));
+    expect(onToggleStep).toHaveBeenCalledWith(8);
+    expect(onSetParameterLock).toHaveBeenCalledWith(8, { pitch: 7 });
+  });
+
+  it('keeps a row an edit has emptied until the fold is rebuilt', () => {
+    const before = makeTrack('lead', [[0, null], [2, { pitch: 7 }]]);
+    const after = makeTrack('lead', [[0, null]]);
+    const props = { currentStep: -1, anySoloed: false, scale: cMinorPentatonic, onSetParameterLock: vi.fn() };
+    const { container, rerender } = render(<PianoRollEditor track={before} {...props} />);
+    fireEvent.click(foldChip(container, 'Used'));
+    expect(rowMidis(container)).toEqual([67, 60]);
+
+    // The G4 note is removed: its row stays, so the grid does not jump.
+    rerender(<PianoRollEditor track={after} {...props} />);
+    expect(rowMidis(container)).toEqual([67, 60]);
+
+    // Unfolding and folding again rebuilds from what is there now.
+    fireEvent.click(foldChip(container, 'Used'));
+    fireEvent.click(foldChip(container, 'Used'));
+    expect(rowMidis(container)).toEqual([60]);
+  });
+
+  it('opens a short fold with taller rows, up to square cells', () => {
+    bodyHeight = 252;
+    const track = makeTrack('lead', [[0, null], [2, { pitch: 7 }], [4, { pitch: 12 }]]);
+    const { container } = setup({ scale: cMinorPentatonic, track });
+    const rowHeight = () => container.querySelector<HTMLElement>('.grid .row')!.style.height;
+    expect(rowHeight()).toBe('18px');
+    fireEvent.click(foldChip(container, 'Used'));
+    // Three rows in 252px: min(36, max(18, floor(252 / 3))) = 36.
+    expect(rowHeight()).toBe('36px');
+    // Bars keep their 14/18 proportion: 28px, centred.
+    const bar = container.querySelector<HTMLElement>('.note[data-start="0"]')!;
+    expect(bar.style.height).toBe('28px');
+    expect(bar.style.top).toBe(`${2 * 36 + 4}px`);
+  });
+});
+
+describe('PianoRollEditor zoom and Fit', () => {
+  const rowHeight = (container: HTMLElement) =>
+    parseFloat(container.querySelector<HTMLElement>('.grid .row')!.style.height);
+  const button = (container: HTMLElement, name: string) =>
+    Array.from(container.querySelectorAll<HTMLButtonElement>('.roll-view-tools button'))
+      .find(candidate => (candidate.getAttribute('aria-label') ?? candidate.textContent) === name)!;
+
+  it('steps through the zoom stops and stops at the ends', () => {
+    const { container } = setup({ track: makeTrack('lead', [[0, null]]) });
+    const heights = [rowHeight(container)];
+    for (let i = 0; i < 3; i++) {
+      fireEvent.click(button(container, 'Zoom in'));
+      heights.push(rowHeight(container));
+    }
+    expect(heights).toEqual([18, 24, 36, 36]);
+    expect(button(container, 'Zoom in').disabled).toBe(true);
+    for (let i = 0; i < 7; i++) fireEvent.click(button(container, 'Zoom out'));
+    expect(rowHeight(container)).toBe(2);
+    expect(button(container, 'Zoom out').disabled).toBe(true);
+    // All 97 rows are still there at the smallest zoom.
+    expect(rowMidis(container)).toHaveLength(97);
+  });
+
+  it('uses the one row height for rows, keys, bars and hit testing', () => {
+    const track = makeTrack('lead', [[0, null]]);
+    const { hit, container, onSetParameterLock } = setup({ track });
+    fireEvent.click(button(container, 'Zoom in'));
+    expect(container.querySelector<HTMLElement>('.piano-roll-editor')!.style.getPropertyValue('--pitch-row-height')).toBe('24px');
+    // The grid is 97 rows of 24px; a black key is one row tall.
+    expect(container.querySelector<HTMLElement>('.grid')!.style.height).toBe(`${97 * 24}px`);
+    expect(container.querySelector<HTMLElement>('.key[data-midi="61"]')!.style.height).toBe('24px');
+    // The C4 bar: 14/18 of 24px, centred in its row.
+    const bar = container.querySelector<HTMLElement>('.note[data-start="0"]')!;
+    expect(parseFloat(bar.style.height)).toBeCloseTo(24 * 14 / 18, 5);
+    expect(parseFloat(bar.style.top)).toBeCloseTo((MIDI_MAX - 60) * 24 + (24 - 24 * 14 / 18) / 2, 5);
+    // A click in the G4 row at this zoom places G4.
+    const y = (MIDI_MAX - 67) * 24 + 12;
+    fireEvent.pointerDown(hit, { ...at(4, 60), clientY: y });
+    fireEvent.pointerUp(hit, { ...at(4, 60), clientY: y });
+    expect(onSetParameterLock).toHaveBeenCalledWith(4, { pitch: 7 });
+  });
+
+  it('draws an overview below 12px a row', () => {
+    const { container } = setup({ track: makeTrack('lead', [[0, null]]) });
+    const root = container.querySelector('.piano-roll-editor')!;
+    expect(root.classList.contains('piano-roll-editor--overview')).toBe(false);
+    fireEvent.click(button(container, 'Zoom out')); // 12
+    expect(root.classList.contains('piano-roll-editor--overview')).toBe(false);
+    fireEvent.click(button(container, 'Zoom out')); // 9
+    expect(root.classList.contains('piano-roll-editor--overview')).toBe(true);
+    // The bar is still drawn, at least a pixel tall.
+    expect(parseFloat(container.querySelector<HTMLElement>('.note')!.style.height)).toBeGreaterThanOrEqual(1);
+  });
+
+  it('fits the track and its shown ghosts fractionally, with two rows of padding', () => {
+    bodyHeight = 432;
+    // The track spans C4..G4; the shown ghost reaches down to C2 and the
+    // hidden one up to C6. Fit frames C2..G4: 67 - 36 + 5 = 36 rows.
+    const shown = makeTrack('bass', [[0, { pitch: -24 }]]);
+    const hidden = makeTrack('pad', [[0, { pitch: 24 }]]);
+    const { container } = setup({
+      detent: 'tall',
+      track: makeTrack('lead', [[0, null], [2, { pitch: 7 }]]),
+      ghostTracks: [
+        { track: shown, color: '#9b59b6', visible: true },
+        { track: hidden, color: '#3498db', visible: false },
+      ],
+    });
+    fireEvent.click(button(container, 'Fit comparison'));
+    expect(rowHeight(container)).toBeCloseTo(432 / 36, 5);
+    // Revealed from its upper edge: A4 (69), two rows above G4.
+    expect(container.querySelector<HTMLElement>('.dock-scroll')!.scrollTop).toBe(Math.round((MIDI_MAX - 69) * (432 / 36)));
+    // Every row is still in the grid.
+    expect(rowMidis(container)).toHaveLength(97);
+  });
+
+  it('reports what it is showing', () => {
+    const onStatus = vi.fn();
+    const track = makeTrack('lead', [[0, null], [2, { pitch: 7 }]]);
+    const { container } = setup({ track, onStatus, scale: { root: 'C', scaleId: 'minor-pentatonic', locked: false } });
+    expect(onStatus).toHaveBeenLastCalledWith('Showing lead at 18px per row.');
+    fireEvent.click(foldChip(container, 'Scale'));
+    expect(onStatus).toHaveBeenLastCalledWith('Showing lead at 18px per row, folded to the scale (41 rows).');
+  });
+});
+
 describe('PianoRollEditor scale lock', () => {
   // Moved from the retired ChromaticGrid: scale lock constrains new notes but
   // never hides or traps a note already off the scale.
@@ -583,6 +830,7 @@ describe('PianoRollEditor scale lock', () => {
       track,
       scale: { root: 'C', scaleId: 'minor-pentatonic', locked: true },
     });
+    unfold(container);
 
     // The note is drawn on its own row, which is marked out of scale.
     expect(container.querySelector('.note[data-start="0"]')!.getAttribute('data-midi')).toBe('61');
@@ -640,6 +888,7 @@ describe('PianoRollEditor hover', () => {
       track: makeTrack('lead', [], { sampleId: 'synth:lead' }),
       scale: { root: 'C', scaleId: 'major', locked: true },
     });
+    unfold(container);
     fireEvent.pointerMove(hit, at(0, 37));
     expect(container.querySelector('.grid .ghost')).toBeNull();
     expect(container.querySelector('.tip')!.textContent).toBe('C#2 · step 1 · below the instrument');

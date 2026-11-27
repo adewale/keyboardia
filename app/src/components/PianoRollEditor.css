@@ -400,3 +400,77 @@
   .piano-roll-editor .notes { animation: none; }
   .piano-roll-editor .dock-scroll { scroll-behavior: auto; }
 }
+
+/* ==========================================================================
+   Zoom, fold and the View controls
+   ========================================================================== */
+
+/* The View controls when the roll is used outside the dock's toolbar */
+.piano-roll-editor .roll-inline-tools {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  z-index: 8;
+}
+
+/* Two commands that touch: zoom out and zoom in */
+.dock-tool-tray {
+  display: inline-flex;
+}
+
+.dock-tool-tray .dock-tool-button {
+  min-width: 32px;
+  padding: 0 8px;
+  justify-content: center;
+  border-radius: 0;
+}
+
+.dock-tool-tray .dock-tool-button:first-child { border-radius: 4px 0 0 4px; }
+.dock-tool-tray .dock-tool-button:last-child { border-radius: 0 4px 4px 0; }
+.dock-tool-tray .dock-tool-button + .dock-tool-button { box-shadow: inset 1px 0 0 var(--color-surface); }
+
+.roll-view-tools .dock-tool-label:not(:first-child) {
+  margin-left: 8px;
+}
+
+.roll-best-range {
+  margin-left: 8px;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+/* A fold has no key proportions: each row is a full-width labelled bar with
+   its note name, C rows bold, still auditionable. */
+.piano-roll-editor .key.folded {
+  width: 100%;
+  z-index: 1;
+  background: var(--piano-key-white);
+  border-bottom: 1px solid var(--piano-key-surface);
+  border-radius: 0 2px 2px 0;
+  box-shadow: none;
+}
+
+.piano-roll-editor .key.folded.black {
+  background: var(--piano-key-black);
+}
+
+.piano-roll-editor .key.folded .lbl {
+  opacity: 1;
+}
+
+.piano-roll-editor .key.folded.c .lbl {
+  color: var(--color-text);
+  font-weight: 700;
+}
+
+/* Overview, below 12px a row: bar and key labels hide; every bar and ghost
+   keeps its outline, which does not scale with the row. */
+.piano-roll-editor--overview .note {
+  font-size: 0;
+  padding-left: 0;
+}
+
+.piano-roll-editor--overview .key .lbl {
+  display: none;
+}
+
