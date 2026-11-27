@@ -28,7 +28,7 @@ import { syncHorizontalScroll } from './scroll-sync';
 import { getInstrumentCategory, getInstrumentCategoryColor, getInstrumentName } from './sample-constants';
 import { EDITOR_DOCK_ID, type DockDetent, type DockPane } from './editor-dock-state';
 import { isDrumInstrument } from '../shared/instrument-classification';
-import { Close } from '../icons';
+import { ChevronDown, ChevronUp, Close } from '../icons';
 import './EditorDock.css';
 
 /** Matches the .dock grid-template-rows transition in EditorDock.css. */
@@ -133,6 +133,7 @@ export const EditorDock = memo(function EditorDock({
   const dockRef = useRef<HTMLDivElement>(null);
   const headRef = useRef<HTMLDivElement>(null);
   const toolsRef = useRef<HTMLDivElement>(null);
+  const statusRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
 
   // Keep the roll mounted while the dock collapses, then unmount it so a
@@ -160,6 +161,8 @@ export const EditorDock = memo(function EditorDock({
     const dockElement = dockRef.current;
     const head = headRef.current;
     const tools = toolsRef.current;
+    // The status strip is desktop-only; landscape has no room for it yet.
+    const status = statusRef.current;
     if (!scroller || !dockElement || !head || !tools) return;
     const fit = () => {
       if (landscape) {
@@ -176,11 +179,12 @@ export const EditorDock = memo(function EditorDock({
       const width = `${scroller.clientWidth}px`;
       head.style.width = width;
       tools.style.width = width;
+      if (status) status.style.width = width;
       const maxHeight = parseFloat(getComputedStyle(scroller).maxHeight);
       if (Number.isFinite(maxHeight)) {
         // Borders and a horizontal scrollbar are not part of the scrollport.
         const chrome = scroller.offsetHeight - scroller.clientHeight;
-        const room = maxHeight - chrome - head.offsetHeight - tools.offsetHeight - DOCK_HEAD_SLACK_PX;
+        const room = maxHeight - chrome - head.offsetHeight - tools.offsetHeight - (status?.offsetHeight ?? 0) - DOCK_HEAD_SLACK_PX;
         dockElement.style.setProperty('--dock-roll-max', `${Math.max(0, Math.floor(room))}px`);
       } else {
         dockElement.style.removeProperty('--dock-roll-max');
@@ -196,6 +200,7 @@ export const EditorDock = memo(function EditorDock({
     observer.observe(scroller);
     observer.observe(head);
     observer.observe(tools);
+    if (status) observer.observe(status);
     return () => {
       window.removeEventListener('resize', fit);
       observer.disconnect();
@@ -263,6 +268,20 @@ export const EditorDock = memo(function EditorDock({
     })), [melodicTracks, trackId, ghostVisibility]);
 
   const hasPitch = track !== null && !isDrumInstrument(track.sampleId);
+
+  // The context line: what the dock is showing beyond the track's name.
+  const contextParts: string[] = [];
+  if (track) {
+    const instrument = getInstrumentName(track.sampleId);
+    if (track.name !== instrument) contextParts.push(instrument);
+    if (selectedStep !== null && pane === 'step') contextParts.push(`Step ${selectedStep + 1}`);
+  }
+  const shownGhosts = ghostTracks.filter(ghost => ghost.visible);
+  const notesStatus = readOnly
+    ? 'Read-only: the roll plays but takes no edits.'
+    : shownGhosts.length > 0
+      ? `Click to place a note, drag to paint. Ghosts: ${shownGhosts.map(ghost => ghost.track.name).join(', ')}.`
+      : 'Click to place a note, drag to paint; Shift+click or long-press a note for its step.';
 
   const renderPane = () => {
     if (!track) return null;
@@ -377,7 +396,10 @@ export const EditorDock = memo(function EditorDock({
                 );
               })}
             </div>
-            {track && (
+            {/* Landscape hides the track tabs, so its strip names the docked
+                track here. On desktop the active tab names it, and the
+                context line leads the status strip. */}
+            {track && landscape && (
               <span className="dock-title">
                 <b>{track.name}</b>
                 <span className="dock-title-instrument" aria-hidden="true">·</span>
@@ -400,7 +422,10 @@ export const EditorDock = memo(function EditorDock({
                   onClick={onToggleDetent}
                   title="Toggle compact / tall"
                 >
-                  <span aria-hidden="true">⇕</span> {detent === 'tall' ? 'Compact' : 'Tall'}
+                  {detent === 'tall'
+                    ? <ChevronDown size={16} aria-hidden="true" />
+                    : <ChevronUp size={16} aria-hidden="true" />}
+                  {detent === 'tall' ? 'Compact' : 'Tall'}
                 </button>
               )}
               <button
@@ -410,7 +435,7 @@ export const EditorDock = memo(function EditorDock({
                 title="Close (Esc)"
                 aria-label="Close pitch editor"
               >
-                <Close size={14} aria-hidden="true" />
+                <Close size={16} aria-hidden="true" />
               </button>
             </div>
           </div>
@@ -438,6 +463,25 @@ export const EditorDock = memo(function EditorDock({
               />
             )}
           </div>
+          {/* Status strip: 24px in every pane, so a pane switch never changes
+              the dock's height. It leads with the context line (the
+              instrument of a renamed track and the selected step; never the
+              track's name, which the active tab carries); its sentence
+              belongs to Notes. */}
+          {!landscape && (
+            <div className="dock-status" ref={statusRef} data-testid="dock-status">
+              {showBody && track && (
+                <>
+                  {contextParts.length > 0 && (
+                    <span className="dock-context">{contextParts.join(' · ')}</span>
+                  )}
+                  {pane === 'notes' && hasPitch && (
+                    <span className="dock-status-text" role="status">{notesStatus}</span>
+                  )}
+                </>
+              )}
+            </div>
+          )}
         </div>
       </div>
     </div>

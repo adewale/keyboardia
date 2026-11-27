@@ -38,7 +38,9 @@
   left: 0;
   z-index: 3;
   display: grid;
-  grid-template-columns: 18px 1fr;
+  /* Rail 14px + keyboard 217px: the keys start on the rows' content edge,
+     x14 inside the column, where the track names start. */
+  grid-template-columns: 14px 1fr;
   overflow: hidden;
   background: var(--color-surface);
   border-right: 1px solid var(--color-border);
@@ -55,7 +57,7 @@
 
 .piano-roll-editor .range-rail .bracket {
   position: absolute;
-  left: 7px;
+  left: 6px;
   width: 3px;
   border-radius: 2px;
   background: linear-gradient(180deg, var(--color-info-text), color-mix(in srgb, var(--color-info-text) 35%, transparent));

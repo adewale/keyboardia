@@ -182,10 +182,12 @@ piano-roll-dock.spec.ts › Piano roll dock › a ghost chip shows and hides the
 piano-roll-dock.spec.ts › Piano roll dock › a tall dock keeps its header inside the scroller on a short viewport
 piano-roll-dock.spec.ts › Piano roll dock › closes from the docked row toggle, the close button, and Escape inside the dock
 piano-roll-dock.spec.ts › Piano roll dock › copies from one row and pastes into another without opening the dock
+piano-roll-dock.spec.ts › Piano roll dock › draws the dock in the tile's three button classes
 piano-roll-dock.spec.ts › Piano roll dock › is closed on load and opens from a row's Notes box
 piano-roll-dock.spec.ts › Piano roll dock › keeps rows contiguous and the dock columns on the row columns
 piano-roll-dock.spec.ts › Piano roll dock › keeps the roll columns on the row columns and the keyboard pinned while scrolling
 piano-roll-dock.spec.ts › Piano roll dock › measures the control tile on the tall lattice
+piano-roll-dock.spec.ts › Piano roll dock › measures the dock: 48px header and toolbar, 24px status strip, everything from x14
 piano-roll-dock.spec.ts › Piano roll dock › opening brings the whole dock into view when it would hang below the fold
 piano-roll-dock.spec.ts › Piano roll dock › pins to the bottom of the track scroller while tracks scroll above it
 piano-roll-dock.spec.ts › Piano roll dock › puts the loop ruler on the step pitch: page 2 is step 17 in the rows and the dock

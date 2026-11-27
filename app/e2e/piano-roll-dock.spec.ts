@@ -54,7 +54,6 @@ const tools = (page: Page) => dock(page).locator('.dock-tools');
 
 async function expectDocked(page: Page, name: string) {
   await expect(dock(page)).toHaveClass(/\bopen\b/);
-  await expect(dock(page).locator('.dock-title b')).toHaveText(name);
   await expect(page.locator('.track-row-wrapper.docked')).toHaveCount(1);
   await expect(row(page, name)).toHaveClass(/\bdocked\b/);
   await expect(page.locator('.expand-toggle.expanded')).toHaveCount(1);
@@ -349,16 +348,16 @@ test.describe('Piano roll dock', () => {
     await row(page, 'Bass').locator('.tools-toggle').click();
     await expect(dock(page)).toHaveClass(/\bopen\b/);
     await expect(dock(page)).toHaveAttribute('data-pane', 'track');
-    await expect(dock(page).locator('.dock-title b')).toHaveText('Bass');
+    await expect(dock(page).locator('.dock-track-tab.active')).toHaveText('Bass');
     await expect(row(page, 'Bass')).toHaveClass(/\bdocked\b/);
     await expect(row(page, 'Bass').locator('.tools-toggle')).toHaveAttribute('aria-pressed', 'true');
     await expect(pitchToggle(page, 'Bass')).toHaveAttribute('aria-pressed', 'false');
     // The transpose and step-count chips lead to the same pane.
     await row(page, 'Lead').locator('.track-steps-chip').click();
-    await expect(dock(page).locator('.dock-title b')).toHaveText('Lead');
+    await expect(dock(page).locator('.dock-track-tab.active')).toHaveText('Lead');
     await expect(dock(page)).toHaveAttribute('data-pane', 'track');
     await row(page, 'Bass').locator('.track-transpose-chip').click();
-    await expect(dock(page).locator('.dock-title b')).toHaveText('Bass');
+    await expect(dock(page).locator('.dock-track-tab.active')).toHaveText('Bass');
 
     // Every row carries its own actions, named for the track, and the Track
     // pane repeats them for the docked track.
@@ -422,6 +421,116 @@ test.describe('Piano roll dock', () => {
     await expect(row(page, 'Lead').locator('.step-cell.active')).toHaveCount(0);
     await expect(row(page, 'Lead').getByRole('button', { name: 'Copy Lead' })).toBeDisabled();
     expect(await active('Bass')).toEqual(['2', '6']);
+  });
+
+  test('measures the dock: 48px header and toolbar, 24px status strip, everything from x14', async ({ page, request }) => {
+    await openSession(page, request, threeTracks);
+    await openRoll(page, 'Lead');
+
+    const measure = () => page.evaluate(() => {
+      const dockEl = document.getElementById('editor-dock')!;
+      const columnLeft = document.querySelector('.track-left')!.getBoundingClientRect().left;
+      const height = (selector: string) => dockEl.querySelector(selector)!.getBoundingClientRect().height;
+      const left = (selector: string) =>
+        Math.round((dockEl.querySelector(selector)!.getBoundingClientRect().left - columnLeft) * 10) / 10;
+      return {
+        total: dockEl.getBoundingClientRect().height,
+        head: height('.dock-head'),
+        tools: height('.dock-tools'),
+        body: height('.piano-roll-editor .dock-scroll'),
+        status: height('.dock-status'),
+        tabs: left('.dock-track-tabs'),
+        toolbar: left('.dock-pane > *'),
+        keys: left('.keycol'),
+        leftPanel: dockEl.querySelector('.piano-roll-editor__left')!.getBoundingClientRect().width,
+        statusText: left('.dock-status > *'),
+        name: Math.round((document.querySelector('.track-name')!.getBoundingClientRect().left - columnLeft) * 10) / 10,
+      };
+    });
+    // 48 + 48 + 252 + 24 and the 1px top border.
+    expect(await measure()).toEqual({
+      total: 373, head: 48, tools: 48, body: 252, status: 24,
+      tabs: 14, toolbar: 14, keys: 14, leftPanel: 231, statusText: 14, name: 14,
+    });
+
+    // Tall: only the body changes.
+    await dock(page).getByRole('button', { name: 'Tall' }).click();
+    await expect.poll(async () => (await measure()).body).toBe(432);
+    expect(await measure()).toMatchObject({ total: 553, head: 48, tools: 48, status: 24 });
+    await dock(page).getByRole('button', { name: 'Compact' }).click();
+    await expect.poll(async () => (await measure()).total).toBe(373);
+
+    // A pane switch never changes the dock's height: the strip keeps its
+    // place, and its sentence belongs to Notes.
+    await expect(dock(page).locator('.dock-status').getByRole('status')).toBeVisible();
+    await paneChip(page, 'Step').click();
+    await expect(dock(page)).toHaveAttribute('data-pane', 'step');
+    expect((await measure()).status).toBe(24);
+    await expect(dock(page).locator('.dock-status').getByRole('status')).toHaveCount(0);
+    await paneChip(page, 'Notes').click();
+  });
+
+  test('draws the dock in the tile\'s three button classes', async ({ page, request }) => {
+    await openSession(page, request, threeTracks);
+    await openRoll(page, 'Lead');
+    const style = (locator: ReturnType<typeof dock>) => locator.evaluate((el) => {
+      const computed = getComputedStyle(el);
+      return {
+        background: computed.backgroundColor,
+        colour: computed.color,
+        border: `${computed.borderTopWidth} ${computed.borderTopStyle} ${computed.borderTopColor}`,
+        height: el.getBoundingClientRect().height,
+        radius: computed.borderTopLeftRadius,
+      };
+    });
+    const tab = (name: string) => dock(page).locator('.dock-track-tab', { hasText: name });
+
+    // State: a hollow box with a 1px #555 outline that fills light when on.
+    await expect.poll(async () => (await style(tab('Lead'))).background).toBe('rgb(230, 230, 230)');
+    expect(await style(tab('Lead'))).toMatchObject({ colour: 'rgb(18, 18, 18)', height: 32, radius: '4px' });
+    expect(await style(tab('Bass'))).toMatchObject({
+      background: 'rgba(0, 0, 0, 0)', border: '1px solid rgb(85, 85, 85)', height: 32,
+    });
+    await expect.poll(async () => (await style(paneChip(page, 'Notes'))).background).toBe('rgb(230, 230, 230)');
+    expect(await style(paneChip(page, 'Step'))).toMatchObject({ background: 'rgba(0, 0, 0, 0)', height: 32 });
+    // The pane tabs are one segmented tray: they touch.
+    const [notesBox, stepBox] = await Promise.all([paneChip(page, 'Notes').boundingBox(), paneChip(page, 'Step').boundingBox()]);
+    expect(stepBox!.x).toBeCloseTo(notesBox!.x + notesBox!.width, 1);
+    // A shown ghost is a state box that is on.
+    const ghost = dock(page).getByRole('group', { name: 'Ghost notes' }).getByRole('button', { name: 'Bass' });
+    await expect(ghost).toHaveAttribute('aria-pressed', 'true');
+    expect((await style(ghost)).background).toBe('rgb(230, 230, 230)');
+
+    // Each tab carries the track's identity chip, 6 x 16px in its category
+    // colour, whether the tab is selected or not.
+    const chip = (name: string) => tab(name).locator('.dock-tick').evaluate((el) => {
+      const rect = el.getBoundingClientRect();
+      return { size: [rect.width, rect.height], colour: getComputedStyle(el).backgroundColor };
+    });
+    const leadChip = await chip('Lead');
+    expect(leadChip.size).toEqual([6, 16]);
+    await tab('Bass').click();
+    await expect(tab('Bass')).toHaveClass(/\bactive\b/);
+    expect(await chip('Lead')).toEqual(leadChip);
+    await tab('Lead').click();
+
+    // Command: a solid #3a3a3a chip with no outline.
+    for (const command of [dock(page).getByRole('button', { name: 'Tall' }), dock(page).getByRole('button', { name: 'Close pitch editor' })]) {
+      expect(await style(command)).toMatchObject({ background: 'rgb(58, 58, 58)', height: 32, radius: '4px' });
+      expect((await style(command)).border).toMatch(/^0px /);
+    }
+    await paneChip(page, 'Track').click();
+    const actions = tools(page).getByRole('group', { name: 'Track actions' }).getByRole('button');
+    for (const name of ['Copy', 'Clear', 'Delete']) {
+      const action = actions.filter({ hasText: name });
+      expect(await style(action)).toMatchObject({ background: 'rgb(58, 58, 58)', height: 32 });
+      expect((await style(action)).border).toMatch(/^0px /);
+    }
+    // Delete stands 3px apart from Clear, as in the row tile.
+    const [clearBox, deleteBox] = await Promise.all([
+      actions.filter({ hasText: 'Clear' }).boundingBox(), actions.filter({ hasText: 'Delete' }).boundingBox(),
+    ]);
+    expect(deleteBox!.x - (clearBox!.x + clearBox!.width)).toBeCloseTo(3, 1);
   });
 
   test('opening brings the whole dock into view when it would hang below the fold', async ({ page, request }) => {
@@ -717,7 +826,7 @@ test.describe('Piano roll dock: Step and Track panes', () => {
     await row(page, 'Kick').locator('.step-cell').nth(8).click({ modifiers: ['Shift'] });
 
     await expect(dock(page)).toHaveClass(/\bopen\b/);
-    await expect(dock(page).locator('.dock-title b')).toHaveText('Kick');
+    await expect(dock(page).locator('.dock-track-tab.active')).toHaveText('Kick');
     await expect(dock(page)).toHaveAttribute('data-pane', 'step');
     await expect(paneChip(page, 'Notes')).toBeDisabled();
     await expect(dock(page).locator('.dock-no-pitch')).toHaveText('No pitch for drum tracks');

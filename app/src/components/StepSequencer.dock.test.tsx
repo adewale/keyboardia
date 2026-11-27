@@ -234,7 +234,35 @@ describe('StepSequencer editor dock', () => {
     expect(within(dockEl()).queryByRole('button', { name: 'Grid' })).toBeNull();
     expect(within(dockEl()).queryByRole('button', { name: 'Piano Roll' })).toBeNull();
     expect(dockedRows()).toEqual(['row-lead']);
-    expect(within(dockEl()).getByText('Lead', { selector: 'b' })).toBeTruthy();
+    // The active tab names the docked track. The status strip leads with the
+    // context line: the instrument, because this track is not named after
+    // it, and never the track's own name.
+    const activeTab = within(screen.getByRole('group', { name: 'Docked track' })).getByRole('button', { pressed: true });
+    expect(activeTab.textContent).toBe('Lead');
+    expect(dockEl().querySelector('.dock-title')).toBeNull();
+    const context = screen.getByTestId('dock-status').querySelector('.dock-context');
+    expect(context?.textContent).toBe(getInstrumentName('synth:lead'));
+    expect(getInstrumentName('synth:lead')).not.toBe('Lead');
+    // Its sentence shows on Notes, and names the ghosts that are showing.
+    expect(within(screen.getByTestId('dock-status')).getByRole('status').textContent)
+      .toBe('Click to place a note, drag to paint. Ghosts: Bass.');
+  });
+
+  it('shows no instrument in the context line for a track still named after it', () => {
+    const named = makeTrack('pad', getInstrumentName('synth:pad'), 'synth:pad');
+    mocks.state.tracks = [named, kick];
+    render(<StepSequencer />);
+    fireEvent.click(screen.getByText(`pitch ${named.name}`));
+
+    const status = screen.getByTestId('dock-status');
+    expect(status.querySelector('.dock-context')).toBeNull();
+    // No other melodic track: nothing to ghost.
+    expect(within(status).getByRole('status').textContent)
+      .toBe('Click to place a note, drag to paint; Shift+click or long-press a note for its step.');
+    // The strip keeps its place on the other panes, without the sentence.
+    fireEvent.click(paneChip('Track'));
+    expect(screen.getByTestId('dock-status')).toBeTruthy();
+    expect(within(screen.getByTestId('dock-status')).queryByRole('status')).toBeNull();
   });
 
   it('offers a tab per track, drums included', () => {
@@ -521,7 +549,9 @@ describe('StepSequencer editor dock panes', () => {
     expect(screen.getByTestId('row-bass').getAttribute('data-selected-step')).toBe('0');
     expect(screen.getByTestId('row-lead').getAttribute('data-selected-step')).toBe('');
     expect(screen.getByTestId('piano-roll').getAttribute('data-selected-step')).toBe('0');
-    expect(within(dockEl()).getByText('step 1')).toBeTruthy();
+    // The context line carries the selected step on the Step pane.
+    expect(screen.getByTestId('dock-status').querySelector('.dock-context')?.textContent)
+      .toBe(`${getInstrumentName('synth:bass')} · Step 1`);
     expect(within(tools()).getByText('Step 1')).toBeTruthy();
 
     // Another pane keeps the step but drops the ring.

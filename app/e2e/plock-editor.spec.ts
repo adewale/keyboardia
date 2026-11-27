@@ -106,8 +106,8 @@ test.describe('P-lock editor', () => {
 
     // It names the step and the track; the cell keeps its selection ring.
     await expect(plockEditor(page).locator('.plock-step')).toContainText('Step 1');
-    await expect(dock(page).locator('.dock-title')).toContainText('Kick');
-    await expect(dock(page).locator('.dock-title')).toContainText('step 1');
+    await expect(dock(page).locator('.dock-track-tab.active')).toHaveText('Kick');
+    await expect(dock(page).locator('.dock-status .dock-context')).toContainText('Step 1');
     await expect(firstStep).toHaveClass(/selected/);
 
     // No strip opens between the rows.
@@ -204,10 +204,10 @@ test.describe('P-lock editor', () => {
     const firstStep = page.locator('.step-cell').first();
     await firstStep.click();
     await firstStep.click({ modifiers: ['Shift'] });
-    await expect(dock(page).locator('.dock-title b')).toHaveText('Kick');
+    await expect(dock(page).locator('.dock-track-tab.active')).toHaveText('Kick');
 
     await leadStep(page, 8).click({ modifiers: ['Shift'] });
-    await expect(dock(page).locator('.dock-title b')).toHaveText('Lead');
+    await expect(dock(page).locator('.dock-track-tab.active')).toHaveText('Lead');
     await expect(plockEditor(page).locator('.plock-step')).toContainText('Step 9');
     await expect(page.locator('.track-row-wrapper.docked')).toHaveCount(1);
     // The roll highlights the selected column.
