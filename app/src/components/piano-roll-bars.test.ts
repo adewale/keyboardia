@@ -103,8 +103,10 @@ describe('scale and rows', () => {
 
   it('names notes with octaves', () => {
     expect(noteName(60)).toBe('C4');
-    expect(noteName(MIDI_MIN)).toBe('C2');
-    expect(noteName(MIDI_MAX)).toBe('C6');
+    expect(noteName(MIDI_MIN)).toBe('C0');
+    expect(noteName(MIDI_MAX)).toBe('C8');
+    // The base note plus and minus the largest transpose and pitch lock.
+    expect([MIDI_MIN, MIDI_MAX]).toEqual([60 - 24 - 24, 60 + 24 + 24]);
     expect(noteName(67)).toBe('G4');
   });
 

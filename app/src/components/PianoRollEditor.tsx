@@ -30,7 +30,11 @@ import {
   isBlackKey,
   keyGeometry,
   noteName,
+  BASE_MIDI,
   pitchLockFor,
+  isWritable,
+  paddedExtent,
+  writableRange,
   rowClasses,
   rowOf,
   snapToScale,
@@ -62,6 +66,8 @@ export interface PianoRollEditorProps {
   onToggleStep?: (step: number) => void;
   onSetParameterLock: (step: number, lock: ParameterLock | null) => void;
   onSelectStep?: (step: number) => void;   // Shift+click or long-press on a bar/cell
+  /** The opening view asks for the tall detent when the part does not fit the compact one. */
+  onRaiseDetent?: () => void;
 }
 
 /** Audition length for keys and edits, in seconds. */
@@ -74,6 +80,9 @@ const LONG_PRESS_MS = 400;
 const KEY_PRESS_MS = 160;
 
 const GRID_HEIGHT = ROW_COUNT * ROW_H;
+/** The grid viewport's two heights (PianoRollEditor.css, --dock-grid-h). */
+const COMPACT_BODY_PX = 252;
+const TALL_BODY_PX = 432;
 /** A bar is 14/18 of its pitch row, a ghost 12/18, each centred in the row. */
 const BAR_H = Math.max(1, (14 / 18) * ROW_H);
 const BAR_INSET = (ROW_H - BAR_H) / 2;
@@ -154,6 +163,7 @@ export const PianoRollEditor = memo(function PianoRollEditor({
   onToggleStep,
   onSetParameterLock,
   onSelectStep,
+  onRaiseDetent,
 }: PianoRollEditorProps) {
   const length = trackLength(track);
   const gridWidth = stepsWidth(length, GEOMETRY);
@@ -174,9 +184,17 @@ export const PianoRollEditor = memo(function PianoRollEditor({
   const bars = useMemo(() => computeBars(track, length), [track, length]);
   const range = useMemo(() => getInstrumentRange(track.sampleId), [track.sampleId]);
 
+  // The rows this track can be written to at its transpose. The others stay
+  // in the grid, visible and scrollable, but take no placement.
+  const writable = useMemo(() => writableRange(track), [track]);
+  const canWrite = (midi: number) => midi >= writable.lo && midi <= writable.hi;
+
   const rowClassList = useMemo(
-    () => new Map(ALL_MIDI.map(midi => [midi, rowClasses(midi, track.sampleId, scale).join(' ')])),
-    [track.sampleId, scale],
+    () => new Map(ALL_MIDI.map(midi => [midi, [
+      ...rowClasses(midi, track.sampleId, scale),
+      ...(isWritable(track, midi) ? [] : ['unwritable']),
+    ].join(' ')])),
+    [track, scale],
   );
 
   // Playhead visibility follows the previous roll: hidden on silent tracks.
@@ -201,22 +219,34 @@ export const PianoRollEditor = memo(function PianoRollEditor({
     if (keycolRef.current) keycolRef.current.style.transform = transform;
   }, []);
 
-  const centreMidi = useMemo(() => {
-    if (bars.length > 0) {
-      const mids = bars.map(b => b.midi);
-      return (Math.min(...mids) + Math.max(...mids)) / 2;
-    }
-    const lo = range.optimalMin ?? range.minMidi;
-    const hi = range.optimalMax ?? range.maxMidi;
-    return Math.min(MIDI_MAX, Math.max(MIDI_MIN, (lo + hi) / 2));
-  }, [bars, range]);
+  // The opening view, on first display and on a track switch: the part at
+  // the default row height, never squeezed. When its padded extent fits the
+  // body it is framed with the spare height split above and below; when it
+  // does not fit the compact body the dock is asked to open tall; when even
+  // that is too small the notes are centred and the rest is a scroll away.
+  // An empty part centres on C4.
+  const extent = useMemo(() => paddedExtent(bars), [bars]);
 
   useLayoutEffect(() => {
     const scroller = scrollRef.current;
     if (!scroller || centredTrackRef.current === track.id) return;
     const firstMount = centredTrackRef.current === null;
     centredTrackRef.current = track.id;
-    const top = Math.max(0, rowOf(centreMidi) * ROW_H - scroller.clientHeight / 2);
+
+    const needed = extent ? extent.rows * ROW_H : 0;
+    const raise = detent === 'compact' && needed > COMPACT_BODY_PX;
+    if (raise) onRaiseDetent?.();
+    // The body grows over 200ms after a raise: frame for where it will be.
+    const body = raise ? TALL_BODY_PX : scroller.clientHeight;
+
+    let top: number;
+    if (!extent) {
+      top = (rowOf(BASE_MIDI) + 0.5) * ROW_H - body / 2;
+    } else {
+      const shown = (rowOf(extent.bottom) - rowOf(extent.top) + 1) * ROW_H;
+      top = rowOf(extent.top) * ROW_H - (body - shown) / 2;
+    }
+    top = Math.max(0, Math.round(top));
     if (!firstMount && !prefersReducedMotion() && typeof scroller.scrollTo === 'function') {
       scroller.scrollTo({ top, behavior: 'smooth' });
     } else {
@@ -225,7 +255,7 @@ export const PianoRollEditor = memo(function PianoRollEditor({
       scroller.style.scrollBehavior = '';
     }
     syncKeyboard();
-  }, [track.id, centreMidi, syncKeyboard]);
+  }, [track.id, extent, detent, onRaiseDetent, syncKeyboard]);
 
   // Touch: the hit layer takes every gesture on the grid (touch-action: none)
   // for placing and dragging notes, so the grid cannot be swiped to another
@@ -352,6 +382,12 @@ export const PianoRollEditor = memo(function PianoRollEditor({
       return;
     }
     if (!bar && !onToggleStep) return;
+    // A row this track cannot reach takes no placement: nothing is written,
+    // previewed or auditioned, and no drag starts.
+    if (!bar && !canWrite(p.midi)) {
+      updateHover(p.step, p.midi, p.x);
+      return;
+    }
 
     e.preventDefault();
     try {
@@ -380,7 +416,7 @@ export const PianoRollEditor = memo(function PianoRollEditor({
         }, LONG_PRESS_MS);
       }
     } else {
-      const midi = snapToScale(p.midi, scale);
+      const midi = snapToScale(p.midi, scale, writable.lo, writable.hi);
       placeStep(p.step, midi, !!track.steps[p.step]);
       audition(midi);
       dragRef.current = { kind: 'paint', pointerId: e.pointerId, lastStep: p.step, midi, placed: new Map([[p.step, midi]]) };
@@ -390,8 +426,11 @@ export const PianoRollEditor = memo(function PianoRollEditor({
   };
 
   const dragTo = (drag: DragState, step: number, rawMidi: number) => {
+    // Paint and re-pitch stop at the edge of the rows this track can reach:
+    // an unreachable row is ignored, so the note stays where it last was.
+    if (drag.kind !== 'resize' && !canWrite(rawMidi)) return;
     if (drag.kind === 'paint') {
-      const midi = snapToScale(rawMidi, scale);
+      const midi = snapToScale(rawMidi, scale, writable.lo, writable.hi);
       if (step === drag.lastStep && midi === drag.midi) return;
       const from = Math.min(drag.lastStep, step);
       const to = Math.max(drag.lastStep, step);
@@ -412,7 +451,7 @@ export const PianoRollEditor = memo(function PianoRollEditor({
       drag.lastStep = step;
       drag.midi = midi;
     } else if (drag.kind === 'move') {
-      const midi = snapToScale(rawMidi, scale);
+      const midi = snapToScale(rawMidi, scale, writable.lo, writable.hi);
       if (midi === drag.midi) return;
       const pitch = pitchLockFor(track, midi);
       drag.locks.forEach((lock, i) => onSetParameterLock(drag.bar.start + i, withPitch(lock, pitch)));
@@ -502,7 +541,7 @@ export const PianoRollEditor = memo(function PianoRollEditor({
   const hoverBar = hover ? barAt(bars, hover.step, hover.midi) : undefined;
   const hoverMidi = hover?.midi ?? null;
   const showHoverGhost = !!hover && !hoverBar && !readOnly && !dragging
-    && isPitchInScale(hover.midi, scale);
+    && canWrite(hover.midi) && isPitchInScale(hover.midi, scale);
 
   let cursor: CSSProperties['cursor'] = 'crosshair';
   if (readOnly) cursor = 'default';
@@ -510,7 +549,9 @@ export const PianoRollEditor = memo(function PianoRollEditor({
 
   let tipText = '';
   if (hover) {
-    const below = hover.midi < range.minMidi ? ' · below the instrument' : '';
+    const below = !canWrite(hover.midi)
+      ? ' · out of this track\'s reach'
+      : hover.midi < range.minMidi ? ' · below the instrument' : '';
     tipText = hoverBar
       ? ` · ${hoverBar.len} ${hoverBar.len === 1 ? 'step' : 'steps'} · vol ${Math.round(noteLevel(hoverBar.vel) * 100)}%${below}`
       : ` · step ${hover.step + 1}${below}`;
@@ -590,7 +631,7 @@ export const PianoRollEditor = memo(function PianoRollEditor({
       <div className="dock-scroll" ref={scrollRef} onScroll={syncKeyboard}>
         <div className={gridClass} style={{ width: gridWidth, height: GRID_HEIGHT }}>
           {ALL_MIDI.map((midi, i) => (
-            <div key={midi} className={`row ${rowClassList.get(midi)}`} style={{ top: i * ROW_H, height: ROW_H }} />
+            <div key={midi} className={`row ${rowClassList.get(midi)}`} data-midi={midi} style={{ top: i * ROW_H, height: ROW_H }} />
           ))}
           <div className="lines">
             {columns.pageGaps.map(g => (

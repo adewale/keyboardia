@@ -12,6 +12,7 @@
 import { test, expect, getBaseUrl, waitForCollaborationReady, type Page } from './global-setup';
 import { createSessionWithRetry } from './test-utils';
 import { STEP_GEOMETRY, stepToX } from '../src/components/step-geometry';
+import { MIDI_MAX, ROW_H } from '../src/components/piano-roll-bars';
 
 const API_BASE = getBaseUrl();
 const DESKTOP = { width: 1280, height: 800 };
@@ -971,7 +972,7 @@ test.describe('Piano roll dock: scale, key and range', () => {
     // grid has stopped moving, or the click lands a row off.
     await scroller.evaluate((element, top) => {
       element.scrollTo({ top, behavior: 'instant' });
-    }, (84 - midi) * 18 - 60);
+    }, (MIDI_MAX - midi) * ROW_H - 60);
     const gridLocator = dock(page).locator('.piano-roll-editor .dock-scroll > :first-child');
     let grid = await gridLocator.boundingBox();
     await expect.poll(async () => {
@@ -980,7 +981,7 @@ test.describe('Piano roll dock: scale, key and range', () => {
       return !!previous && !!grid && previous.x === grid.x && previous.y === grid.y;
     }, { intervals: [50] }).toBe(true);
     if (!grid) throw new Error('the roll grid must be measurable');
-    await page.mouse.click(grid.x + stepToX(step, STEP_GEOMETRY) + 12, grid.y + (84 - midi) * 18 + 9);
+    await page.mouse.click(grid.x + stepToX(step, STEP_GEOMETRY) + 12, grid.y + (MIDI_MAX - midi) * ROW_H + ROW_H / 2);
   }
 
   test('shows notes at any pitch, key intervals or not (guardrail #1)', async ({ page, request }) => {
@@ -1020,6 +1021,45 @@ test.describe('Piano roll dock: scale, key and range', () => {
     await expect(key(page, 62)).toHaveClass(/\broot\b/);
     await expect(key(page, 69)).toHaveClass(/\bfifth\b/);
     await expect(key(page, 60)).not.toHaveClass(/\broot\b/);
+  });
+
+  test('opens tall on its own when the part does not fit the compact roll, and stays in view', async ({ page, request }) => {
+    // MIDI 60 to 80 with two rows of padding each end is 25 rows: 450px at
+    // 18px a row, more than the compact 252px.
+    await openPianoSession(page, request, [[0, 20], [1, 0]]);
+    await expect.poll(() => rollHeight(page)).toBe(432);
+    await expect(dock(page).getByRole('button', { name: 'Compact' })).toHaveAttribute('aria-pressed', 'true');
+    // The whole of the taller dock was brought into view, not the compact one
+    // it was for a moment.
+    await expect.poll(() => dock(page).evaluate(el => Math.round(el.getBoundingClientRect().bottom * 10) / 10))
+      .toBeLessThanOrEqual(DESKTOP.height);
+    await expect(dock(page).locator('.dock-head')).toBeInViewport({ ratio: 1 });
+    // Both notes are on screen, at the default 18px a row.
+    for (const step of [0, 1]) await expect(note(page, step)).toBeInViewport({ ratio: 1 });
+    expect(await note(page, 0).evaluate(el => el.getBoundingClientRect().height)).toBeCloseTo(14, 1);
+    // Nothing lowers it again but the button.
+    await paneChip(page, 'Track').click();
+    await paneChip(page, 'Notes').click();
+    expect(await rollHeight(page)).toBe(432);
+  });
+
+  test('shows every pitch a track can sound and takes no note where it cannot reach', async ({ page, request }) => {
+    await openPianoSession(page, request, [[0, 0]]);
+    const roll = dock(page).locator('.piano-roll-editor');
+    // C0 to C8: 97 rows and keys.
+    await expect(roll.locator('.grid .row')).toHaveCount(97);
+    await expect(roll.locator('.keycol .key')).toHaveCount(97);
+    // At transpose 0 a pitch lock reaches C2 to C6; the rows beyond are marked.
+    await expect(roll.locator('.row[data-midi="84"]')).not.toHaveClass(/\bunwritable\b/);
+    await expect(roll.locator('.row[data-midi="85"]')).toHaveClass(/\bunwritable\b/);
+    await expect(roll.locator('.row.unwritable')).toHaveCount(48);
+
+    // A click out of reach writes nothing; a click on the last row in reach does.
+    await clickRoll(page, 3, 90);
+    await expect(row(page, 'Piano').locator('.step-cell.active')).toHaveCount(1);
+    await clickRoll(page, 3, 84);
+    await expect(note(page, 3)).toHaveAttribute('data-midi', '84');
+    await expect(row(page, 'Piano').locator('.step-cell').nth(3).locator('[data-testid="step-pitch-badge"]')).toHaveText('↑24');
   });
 
   test('keeps a note beyond the instrument visible and marks its row', async ({ page, request }) => {

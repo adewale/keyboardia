@@ -30,6 +30,7 @@ import {
   reconcileDock,
   releaseDockedTrack,
   resolveGhostVisibility,
+  setDockDetent,
   setDockPane,
   openDockTrackPane,
   toggleDockDetent,
@@ -612,6 +613,12 @@ export function StepSequencer() {
     setDock(toggleDockDetent);
   }, []);
 
+  // The roll's opening view raises the detent when a part does not fit the
+  // compact body. Nothing lowers it again but the Compact button.
+  const handleRaiseDockDetent = useCallback(() => {
+    setDock(prev => setDockDetent(prev, 'tall'));
+  }, []);
+
   const hasPitch = useCallback((trackId: string | null) => {
     const track = trackId ? getState().tracks.find(t => t.id === trackId) : undefined;
     return !!track && !isDrumInstrument(track.sampleId);
@@ -863,10 +870,8 @@ export function StepSequencer() {
   ]);
 
   // Opening a closed dock pulses the docked row's active cells once (150ms),
-  // so the eye finds the row the dock is editing, then brings the dock into
-  // the viewport if the page has it below the fold (desktop: in landscape the
-  // dock is fixed to the viewport, see below). No pulse and no smooth scroll
-  // under reduced motion.
+  // so the eye finds the row the dock is editing. No pulse under reduced
+  // motion.
   useEffect(() => {
     if (!dockPulsePendingRef.current || !dock.open) return;
     dockPulsePendingRef.current = false;
@@ -880,21 +885,30 @@ export function StepSequencer() {
         cell.addEventListener('animationend', () => cell.classList.remove('pulse'), { once: true });
       });
     }
-    if (orientationMode === 'landscape') return;
-    // Reveal once the dock has finished growing. Measured a frame early, it
-    // is still a few pixels short, and the scroll stops with its bottom edge
-    // below the fold; so wait for its own transition, and keep the timer for
-    // where transitions cannot be observed.
+  }, [dock]);
+
+  // Desktop: bring the dock into the viewport when the page has it below the
+  // fold, on opening and whenever its detent changes (the roll's opening view
+  // raises it to tall for a part that does not fit). The dock is measured
+  // once it and its roll have finished growing: a frame early it is still a
+  // few pixels short, and the scroll stops with its bottom edge under the
+  // viewport. The timer covers where transitions cannot be observed.
+  const dockOpen = dock.open;
+  const dockDetent = dock.detent;
+  useEffect(() => {
+    if (!dockOpen || orientationMode !== 'desktop') return;
+    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
     const dockElement = tracksRef.current?.querySelector<HTMLElement>(`#${EDITOR_DOCK_ID}`);
     let cancelled = false;
     const reveal = () => {
       if (cancelled) return;
       dockElement?.scrollIntoView?.({ block: 'nearest', behavior: reducedMotion ? 'auto' : 'smooth' });
     };
-    const opening = reducedMotion ? [] : dockElement?.getAnimations?.() ?? [];
+    const growing = reducedMotion ? [] : (dockElement?.getAnimations?.({ subtree: true }) ?? [])
+      .filter(animation => Number.isFinite(animation.effect?.getTiming().iterations));
     let timer: ReturnType<typeof setTimeout> | undefined;
-    if (opening.length > 0) {
-      void Promise.all(opening.map(animation => animation.finished.catch(() => undefined))).then(reveal);
+    if (growing.length > 0) {
+      void Promise.all(growing.map(animation => animation.finished.catch(() => undefined))).then(reveal);
     } else {
       timer = setTimeout(reveal, reducedMotion ? 0 : DOCK_TRANSITION_MS);
     }
@@ -902,7 +916,7 @@ export function StepSequencer() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [dock, orientationMode]);
+  }, [dockOpen, dockDetent, orientationMode]);
 
   // Landscape: the dock covers the bottom 45% of the viewport, so whenever it
   // opens on a track or switches to another, that track's row is brought into
@@ -1168,6 +1182,7 @@ export function StepSequencer() {
               onSetPane={handleSetDockPane}
               onSelectStep={handleSelectDockStep}
               onToggleDetent={handleToggleDockDetent}
+              onRaiseDetent={handleRaiseDockDetent}
               onToggleGhost={handleToggleGhost}
               onClose={handleCloseDock}
               onDismissPane={handleDismissDockPane}

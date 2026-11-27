@@ -21,11 +21,16 @@ import {
 } from '../music/music-theory';
 import { canEnterPitchWithScaleLock } from '../music/scale-entry';
 import { isInRange } from '../audio/instrument-ranges';
+import { MAX_PLOCK_PITCH, MIN_PLOCK_PITCH } from '../shared/constants';
 
-/** Highest pitch row (C6). */
-export const MIDI_MAX = 84;
-/** Lowest pitch row (C2). */
-export const MIDI_MIN = 36;
+/**
+ * Highest pitch row (C8): the base note plus the largest transpose and the
+ * largest pitch lock, 60 + 24 + 24. The grid is absolute pitch and shows
+ * every pitch a track can sound, not an instrument's recommended range.
+ */
+export const MIDI_MAX = 108;
+/** Lowest pitch row (C0): 60 - 24 - 24. */
+export const MIDI_MIN = 12;
 export const ROW_COUNT = MIDI_MAX - MIDI_MIN + 1;
 /** Pitch row height in px. */
 export const ROW_H = 18;
@@ -70,8 +75,27 @@ export function trackLength(track: Pick<Track, 'stepCount'>): number {
 }
 
 /** The pitch lock value that makes a step on `track` sound `midi`. */
-export function pitchLockFor(track: Track, midi: number): number {
+export function pitchLockFor(track: Pick<Track, 'transpose'>, midi: number): number {
   return midi - BASE_MIDI - (track.transpose ?? 0);
+}
+
+/**
+ * The rows a note on `track` can be written to: those a pitch lock within
+ * its -24..+24 bounds reaches at the track's transpose. Rows beyond them stay
+ * visible (other tracks' ghosts and this track's own notes at another
+ * transpose can sit there) but take no placement.
+ */
+export function writableRange(track: Pick<Track, 'transpose'>): { lo: number; hi: number } {
+  const centre = BASE_MIDI + (track.transpose ?? 0);
+  return {
+    lo: Math.max(MIDI_MIN, centre + MIN_PLOCK_PITCH),
+    hi: Math.min(MIDI_MAX, centre + MAX_PLOCK_PITCH),
+  };
+}
+
+export function isWritable(track: Pick<Track, 'transpose'>, midi: number): boolean {
+  const { lo, hi } = writableRange(track);
+  return midi >= lo && midi <= hi;
 }
 
 /**
@@ -137,14 +161,47 @@ export function isPitchInScale(midi: number, scale: ScaleState | undefined): boo
   return canEnterPitchWithScaleLock(midi - BASE_MIDI, scale);
 }
 
-/** Nearest in-scale pitch, searching down then up one semitone at a time. */
-export function snapToScale(midi: number, scale: ScaleState | undefined): number {
+/**
+ * Nearest in-scale pitch within `lo..hi` (a track's writable rows), searching
+ * down then up one semitone at a time, so the lower pitch wins an exact tie.
+ * The result is never outside the bounds: with no in-scale pitch in reach,
+ * `midi` comes back unchanged.
+ */
+export function snapToScale(
+  midi: number,
+  scale: ScaleState | undefined,
+  lo: number = MIDI_MIN,
+  hi: number = MIDI_MAX,
+): number {
   if (isPitchInScale(midi, scale)) return midi;
   for (let d = 1; d < 12; d++) {
-    if (midi - d >= MIDI_MIN && isPitchInScale(midi - d, scale)) return midi - d;
-    if (midi + d <= MIDI_MAX && isPitchInScale(midi + d, scale)) return midi + d;
+    if (midi - d >= lo && isPitchInScale(midi - d, scale)) return midi - d;
+    if (midi + d <= hi && isPitchInScale(midi + d, scale)) return midi + d;
   }
   return midi;
+}
+
+/** Rows of padding the opening view shows above and below a part. */
+export const VIEW_PADDING_ROWS = 2;
+
+/**
+ * The pitches the opening view frames: the part's highest and lowest notes
+ * with two rows of padding at each end, clipped to the grid. Null for a part
+ * with no notes.
+ */
+export function paddedExtent(bars: readonly NoteBar[]): { top: number; bottom: number; rows: number } | null {
+  if (bars.length === 0) return null;
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const bar of bars) {
+    if (bar.midi < lo) lo = bar.midi;
+    if (bar.midi > hi) hi = bar.midi;
+  }
+  const top = Math.min(MIDI_MAX, hi + VIEW_PADDING_ROWS);
+  const bottom = Math.max(MIDI_MIN, lo - VIEW_PADDING_ROWS);
+  // The zoom budget is always hi - lo + 5, even where the padding is clipped
+  // at the grid's edge: the formula does not change at the boundaries.
+  return { top, bottom, rows: hi - lo + 1 + 2 * VIEW_PADDING_ROWS };
 }
 
 /** Row classes shared by the grid rows and the keys. */

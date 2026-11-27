@@ -146,13 +146,27 @@ describe('PianoRollEditor rendering', () => {
     expect(onToggleStep).toHaveBeenLastCalledWith(16);
   });
 
-  it('sizes the grid to the track length and renders C2..C6 rows', () => {
+  it('sizes the grid to the track length and renders every pitch a track can sound, C0..C8', () => {
     const { container } = setup({ track: makeTrack('lead', [], { stepCount: 32 }) });
     const grid = container.querySelector<HTMLElement>('.grid')!;
     // First cell's left edge to the last cell's right edge, with one page gap.
     expect(grid.style.width).toBe(`${32 * 39 - 3 + 8}px`);
-    expect(container.querySelectorAll('.grid .row')).toHaveLength(49);
-    expect(container.querySelectorAll('.keycol .key')).toHaveLength(49);
+    // 60 +/- (24 of transpose + 24 of pitch lock): 97 rows.
+    expect(container.querySelectorAll('.grid .row')).toHaveLength(97);
+    expect(container.querySelectorAll('.keycol .key')).toHaveLength(97);
+    expect(container.querySelector('.key[data-midi="108"]')).not.toBeNull();
+    expect(container.querySelector('.key[data-midi="12"]')).not.toBeNull();
+  });
+
+  it('draws notes that transpose puts beyond the old C2..C6 window', () => {
+    // +24 of transpose and +24 of lock is C8; -24 and -24 is C0.
+    const high = setup({ track: makeTrack('lead', [[0, { pitch: 24 }]], { transpose: 24 }) });
+    expect(high.container.querySelector('.note')!.getAttribute('data-midi')).toBe('108');
+    expect(high.container.querySelector<HTMLElement>('.note')!.style.top).toBe('2px');
+    cleanup();
+    const low = setup({ track: makeTrack('lead', [[0, { pitch: -24 }]], { transpose: -24 }) });
+    expect(low.container.querySelector('.note')!.getAttribute('data-midi')).toBe('12');
+    expect(low.container.querySelector<HTMLElement>('.note')!.style.top).toBe(`${96 * ROW_H + 2}px`);
   });
 
   it('renders ghosts for visible ghost tracks only, repeated modulo their length', () => {
@@ -403,6 +417,160 @@ describe('PianoRollEditor editing', () => {
     expect(onSetParameterLock).not.toHaveBeenCalled(); // C4 is pitch 0 on an empty step
     click(hit, 2, 66); // F#4 -> F4
     expect(onSetParameterLock).toHaveBeenCalledWith(2, { pitch: 5 });
+  });
+});
+
+describe('PianoRollEditor writable rows', () => {
+  it('marks the rows a track cannot reach at its transpose, and leaves the rest alone', () => {
+    // At transpose 0 a lock of -24..+24 reaches C2..C6.
+    const { container } = setup();
+    const unwritable = Array.from(container.querySelectorAll('.grid .row.unwritable'));
+    expect(unwritable).toHaveLength(97 - 49);
+    expect(container.querySelector('.row[data-midi="84"]')!.classList.contains('unwritable')).toBe(false);
+    expect(container.querySelector('.row[data-midi="85"]')!.classList.contains('unwritable')).toBe(true);
+    expect(container.querySelector('.row[data-midi="36"]')!.classList.contains('unwritable')).toBe(false);
+    expect(container.querySelector('.row[data-midi="35"]')!.classList.contains('unwritable')).toBe(true);
+  });
+
+  it('moves the writable rows with the transpose', () => {
+    const { container } = setup({ track: makeTrack('lead', [], { transpose: 12 }) });
+    expect(container.querySelector('.row[data-midi="96"]')!.classList.contains('unwritable')).toBe(false);
+    expect(container.querySelector('.row[data-midi="97"]')!.classList.contains('unwritable')).toBe(true);
+    expect(container.querySelector('.row[data-midi="48"]')!.classList.contains('unwritable')).toBe(false);
+    expect(container.querySelector('.row[data-midi="47"]')!.classList.contains('unwritable')).toBe(true);
+  });
+
+  it('takes no placement on an unreachable row: nothing written, previewed or auditioned', () => {
+    const { hit, container, onToggleStep, onSetParameterLock } = setup();
+    fireEvent.pointerMove(hit, at(2, 85));
+    // No placement preview, and the readout says why.
+    expect(container.querySelector('.grid .ghost')).toBeNull();
+    expect(container.querySelector('.tip')!.textContent).toBe('C#6 · step 3 · out of this track\'s reach');
+
+    click(hit, 2, 85);
+    expect(onToggleStep).not.toHaveBeenCalled();
+    expect(onSetParameterLock).not.toHaveBeenCalled();
+    expect(previewInstrument).not.toHaveBeenCalled();
+
+    // The last reachable row still takes a note, at the largest lock.
+    click(hit, 2, 84);
+    expect(onToggleStep).toHaveBeenCalledWith(2);
+    expect(onSetParameterLock).toHaveBeenCalledWith(2, { pitch: 24 });
+  });
+
+  it('never writes a lock beyond -24..+24 at a non-zero transpose', () => {
+    // Transposed down an octave, C6 would need a lock of +36.
+    const { hit, onToggleStep, onSetParameterLock } = setup({ track: makeTrack('lead', [], { transpose: -12 }) });
+    click(hit, 0, 84);
+    expect(onToggleStep).not.toHaveBeenCalled();
+    expect(onSetParameterLock).not.toHaveBeenCalled();
+    // C5 is the top of its reach: 60 - 12 + 24.
+    click(hit, 0, 72);
+    expect(onSetParameterLock).toHaveBeenCalledWith(0, { pitch: 24 });
+  });
+
+  it('stops a re-pitch drag at the edge of the track\'s reach', () => {
+    const track = makeTrack('lead', [[0, { pitch: 23 }]]);
+    const { hit, onSetParameterLock } = setup({ track });
+    fireEvent.pointerDown(hit, at(0, 83));
+    fireEvent.pointerMove(hit, at(0, 84));
+    expect(onSetParameterLock).toHaveBeenLastCalledWith(0, { pitch: 24 });
+    // Dragging on, past the last reachable row, changes nothing more.
+    fireEvent.pointerMove(hit, at(0, 86));
+    fireEvent.pointerMove(hit, at(0, 90));
+    expect(onSetParameterLock).toHaveBeenCalledTimes(1);
+    fireEvent.pointerUp(hit, at(0, 90));
+    expect(onSetParameterLock).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops painting at the edge too', () => {
+    const { hit, onSetParameterLock } = setup();
+    fireEvent.pointerDown(hit, at(0, 84));
+    fireEvent.pointerMove(hit, at(1, 84));
+    const before = onSetParameterLock.mock.calls.length;
+    fireEvent.pointerMove(hit, at(2, 85));
+    fireEvent.pointerUp(hit, at(2, 85));
+    expect(onSetParameterLock.mock.calls.length).toBe(before);
+  });
+
+  it('snaps to the scale inside the reachable rows only', () => {
+    // C minor pentatonic at transpose 0: the reach ends at C6 (84), which is
+    // in the scale. D#... one below is B5 (83), out of scale: it snaps down
+    // to A#5 (82), never up past the reach.
+    const scale = { root: 'C', scaleId: 'minor-pentatonic', locked: true };
+    const { hit, onSetParameterLock } = setup({ scale });
+    click(hit, 0, 83);
+    const lock = onSetParameterLock.mock.calls.at(-1)![1] as { pitch: number };
+    expect(60 + lock.pitch).toBeLessThanOrEqual(84);
+    expect([82, 84]).toContain(60 + lock.pitch);
+  });
+});
+
+describe('PianoRollEditor opening view', () => {
+  // jsdom has no layout: give the grid viewport a height, per test.
+  let bodyHeight = 0;
+  const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
+  beforeEach(() => {
+    bodyHeight = 252;
+    Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+      configurable: true,
+      get(this: HTMLElement) { return this.classList.contains('dock-scroll') ? bodyHeight : 0; },
+    });
+  });
+  afterEach(() => {
+    if (original) Object.defineProperty(HTMLElement.prototype, 'clientHeight', original);
+  });
+  const scrollTop = (container: HTMLElement) => container.querySelector<HTMLElement>('.dock-scroll')!.scrollTop;
+  const rowTop = (midi: number) => (MIDI_MAX - midi) * ROW_H;
+
+  it('frames a part that fits with the spare height split above and below', () => {
+    // C4..G4 plus two rows of padding at each end is 12 rows: 216px of 252.
+    const onRaiseDetent = vi.fn();
+    const { container } = setup({ track: makeTrack('lead', [[0, null], [4, { pitch: 7 }]]), onRaiseDetent });
+    expect(scrollTop(container)).toBe(rowTop(69) - (252 - 12 * ROW_H) / 2);
+    expect(onRaiseDetent).not.toHaveBeenCalled();
+  });
+
+  it('asks for the tall detent when the part does not fit the compact body', () => {
+    // An octave and a fifth: 20 + 5 rows = 450px, more than 252.
+    const onRaiseDetent = vi.fn();
+    const track = makeTrack('lead', [[0, { pitch: -8 }], [4, { pitch: 12 }]]);
+    const { container } = setup({ track, onRaiseDetent });
+    expect(onRaiseDetent).toHaveBeenCalledTimes(1);
+    // Framed for the 432px body it is about to have: the notes centred,
+    // because 450px does not fit even that.
+    const shown = (72 + 2 - (52 - 2) + 1) * ROW_H;
+    expect(scrollTop(container)).toBe(Math.round(rowTop(74) - (432 - shown) / 2));
+  });
+
+  it('never lowers the detent, and asks once per track', () => {
+    bodyHeight = 432;
+    const onRaiseDetent = vi.fn();
+    const { rerender } = setup({ detent: 'tall', track: makeTrack('lead', [[0, null]]), onRaiseDetent });
+    expect(onRaiseDetent).not.toHaveBeenCalled();
+    // An edit that widens the part later does not re-run the opening view.
+    rerender(
+      <PianoRollEditor
+        track={makeTrack('lead', [[0, { pitch: -20 }], [4, { pitch: 20 }]])}
+        currentStep={-1}
+        anySoloed={false}
+        detent="tall"
+        onSetParameterLock={vi.fn()}
+        onRaiseDetent={onRaiseDetent}
+      />,
+    );
+    expect(onRaiseDetent).not.toHaveBeenCalled();
+  });
+
+  it.each([-24, 0, 24])('centres an empty part on C4 at transpose %i', (transpose) => {
+    const { container } = setup({ track: makeTrack('lead', [], { transpose }) });
+    expect(scrollTop(container)).toBe(Math.round((MIDI_MAX - 60 + 0.5) * ROW_H - 126));
+  });
+
+  it('keeps a note at the top of the grid reachable when its padding is clipped', () => {
+    const { container } = setup({ track: makeTrack('lead', [[0, { pitch: 24 }]], { transpose: 24 }) });
+    // C8 is row 0: there is nothing above it to pad with.
+    expect(scrollTop(container)).toBe(0);
   });
 });
 

@@ -85,6 +85,8 @@ interface EditorDockProps {
   /** Shift+click or long-press on a bar in the roll. */
   onSelectStep: (trackId: string, step: number) => void;
   onToggleDetent: () => void;
+  /** The roll's opening view found the part too tall for the compact body. */
+  onRaiseDetent: () => void;
   onToggleGhost: (trackId: string) => void;
   /** `restoreFocus` is true when focus was inside the dock (close button). */
   onClose: (options: { restoreFocus: boolean }) => void;
@@ -121,6 +123,7 @@ export const EditorDock = memo(function EditorDock({
   onSetPane,
   onSelectStep,
   onToggleDetent,
+  onRaiseDetent,
   onToggleGhost,
   onClose,
   onDismissPane,
@@ -460,6 +463,7 @@ export const EditorDock = memo(function EditorDock({
                 readOnly={readOnly}
                 selectedStep={pane === 'step' ? selectedStep : null}
                 onSelectStep={handleSelectStep}
+                onRaiseDetent={landscape ? undefined : onRaiseDetent}
               />
             )}
           </div>

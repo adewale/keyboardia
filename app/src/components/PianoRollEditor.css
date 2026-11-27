@@ -188,6 +188,11 @@
   background-image: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.045) 0 1px, transparent 1px 7px);
 }
 .piano-roll-editor .row.scale-out { background: rgba(0, 0, 0, 0.42); }
+/* Beyond the pitch locks this track can hold at its transpose: the row is
+   still there to see and scroll to, but takes no notes. */
+.piano-roll-editor .row.unwritable {
+  background: repeating-linear-gradient(135deg, rgb(0 0 0 / 30%) 0 4px, rgb(0 0 0 / 42%) 4px 8px);
+}
 
 /* Line hierarchy: bar (16 steps) 22%, beat (4 steps) 10%, step 4.5%, row 3.5%.
    Row lines are uniform, so they stay a gradient; the page gap makes the step

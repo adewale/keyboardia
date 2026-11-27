@@ -202,7 +202,9 @@ piano-roll-dock.spec.ts › Piano roll dock: Step and Track panes › the step-c
 piano-roll-dock.spec.ts › Piano roll dock: scale, key and range › five clicks on a fresh session stay inside C minor pentatonic
 piano-roll-dock.spec.ts › Piano roll dock: scale, key and range › keeps a note beyond the instrument visible and marks its row
 piano-roll-dock.spec.ts › Piano roll dock: scale, key and range › marks the root and fifth of the session key
+piano-roll-dock.spec.ts › Piano roll dock: scale, key and range › opens tall on its own when the part does not fit the compact roll, and stays in view
 piano-roll-dock.spec.ts › Piano roll dock: scale, key and range › scale lock marks out-of-scale rows, keeps old notes, snaps new ones
+piano-roll-dock.spec.ts › Piano roll dock: scale, key and range › shows every pitch a track can sound and takes no note where it cannot reach
 piano-roll-dock.spec.ts › Piano roll dock: scale, key and range › shows notes at any pitch, key intervals or not (guardrail #1)
 playback.spec.ts › Playback stability › playhead position updates correctly during playback
 playback.spec.ts › Playback stability › should have smooth playhead movement with different step counts
