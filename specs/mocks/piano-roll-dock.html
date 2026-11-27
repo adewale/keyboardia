@@ -419,11 +419,11 @@
      every box: 11px, 600, tabular numbers. */
   html[data-rows="tallwho"] { --track-left-width: 231px; }
   html[data-rows="tallwho"] .track-left { display: block; position: sticky; left: 0; padding: 0; } /* sticky, as the spec's one scroller requires; still the containing block for the tile's positioned controls */
-  html[data-rows="tallwho"] .track-name { position: absolute; left: 24px; top: 0; width: 120px; height: 24px; line-height: 24px; margin: 0; padding: 0; text-align: left; white-space: nowrap; overflow: hidden; }
+  html[data-rows="tallwho"] .track-name { position: absolute; left: 14px; top: 0; width: 130px; height: 24px; line-height: 24px; margin: 0; padding: 0; text-align: left; white-space: nowrap; overflow: hidden; }
   html[data-rows="tallwho"] .track-name .nm { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   html[data-rows="tallwho"] .line2 { display: contents; }
   html[data-rows="tallwho"] .line2 .group, html[data-crap="on"][data-rows="tallwho"] .line2 .group { position: absolute; top: 0; display: inline-flex; gap: 0; }
-  html[data-rows="tallwho"] .line2 .group:nth-child(1) { left: 24px; top: 26px; }
+  html[data-rows="tallwho"] .line2 .group:nth-child(1) { left: 14px; top: 26px; }
   html[data-rows="tallwho"] .line2 .group:nth-child(2) { left: 152px; top: 0; }
   html[data-rows="tallwho"] .line2 .group.act-group { left: 152px; top: 26px; display: inline-flex; }
   html[data-rows="tallwho"] .pill-tr, html[data-rows="tallwho"] .pill-steps { position: absolute; top: 26px; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; margin: 0; }
@@ -440,8 +440,11 @@
   html[data-rows="tallwho"] .solo-button.active { background: #f1c40f; border-color: #f1c40f; color: #121212; }
   html[data-rows="tallwho"] .expand-toggle.active, html[data-rows="tallwho"] .velocity-toggle[aria-expanded="true"], html[data-rows="tallwho"] .tools-toggle.active { background: var(--on-bg); border-color: var(--on-line); color: var(--on-ink); box-shadow: -1px 0 0 var(--on-line); }
   html[data-rows="tallwho"] .expand-toggle.active { box-shadow: none; }
-  html[data-rows="tallwho"] .kind-drum .expand-toggle { color: transparent; }
-  html[data-rows="tallwho"] .kind-drum .expand-toggle svg { visibility: hidden; }
+  /* A drum row has no pitch view and no transpose: both controls keep their place, dimmed and disabled, so every
+     tile has the same shape and an empty box never reads as a rendering fault. */
+  html[data-rows="tallwho"] .kind-drum .expand-toggle svg { opacity: .3; }
+  html[data-rows="tallwho"] .kind-drum .pill-tr { color: rgb(255 255 255 / 30%); }
+  html[data-rows="tallwho"] .kind-drum :is(.expand-toggle, .pill-tr) { cursor: default; }
   /* control: solid chip, 1px seam between segments */
   html[data-rows="tallwho"] .pill-tr, html[data-rows="tallwho"] .pill-steps, html[data-rows="tallwho"] .act-group .tl-btn { border: 0; background: #3a3a3a; color: var(--text); }
   html[data-rows="tallwho"] .pill-steps, html[data-rows="tallwho"] .act-group .tl-btn + .tl-btn { box-shadow: inset 1px 0 0 var(--surface); }
@@ -450,11 +453,24 @@
   html[data-rows="tallwho"] .act-group .tl-btn.copy-source { background: #3a3a3a; color: var(--accent-text); }
   html[data-rows="tallwho"] .act-group .tl-btn.paste { color: #5eb3ea; }
   html[data-rows="tallwho"] .act-group .tl-btn:disabled { opacity: .4; cursor: default; }
+  /* Delete stands apart from Copy and Clear at rest: a 3px gap (the lattice gutter) and a 21px chip, so the tray is
+     still 72px and both its edges stay on the tray above. Red only on hover and press, so no row carries a red mark
+     at rest (red at rest means muted). 24 + 24 + 3 + 21 = 72. */
+  html[data-rows="tallwho"] .act-group .tl-btn:nth-child(2) { border-radius: 0 4px 4px 0; }
+  html[data-rows="tallwho"] .act-group .tl-btn:last-child { width: 21px; margin-left: 3px; border-radius: 4px; box-shadow: none; }
+  html[data-rows="tallwho"] .act-group .tl-btn:last-child:hover { color: #ff6b5b; }
+  html[data-rows="tallwho"] .act-group .tl-btn:last-child:active { background: #e74c3c; color: #121212; }
+  /* M and S are 36 × 24 each: one 72px tray, like the two trays on the right. */
+  html[data-rows="tallwho"] .mute-button, html[data-rows="tallwho"] .solo-button { width: 36px; }
+  /* The name and M S start 8px after the 6px strip (x14), which gives the name 130px; the rename field takes the same box. */
+  html[data-display-mode="desktop"][data-rows="tallwho"] .rename-input { width: 130px; }
+  /* A name that overflows fades out instead of ending in an ellipsis; its tooltip then starts with the full name. */
+  html[data-rows="tallwho"] .track-name.clipped .nm { text-overflow: clip; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent); }
 
   /* The chip: a 6px straight line in the track's colour down the row's left edge, full height, with the drag
      grip inside it as three dark dots. It is the drag handle. It never changes with mute, solo or docking.
      The same mark is used on the dock's track tabs. */
-  html[data-rows^="tall"] .track-left { position: sticky; padding-left: 24px; border-radius: 0 4px 4px 0; }
+  html[data-rows^="tall"] .track-left { position: sticky; padding-left: 14px; border-radius: 0 4px 4px 0; }
   html[data-rows^="tall"] .cat-chip { display: block; position: absolute; left: 0; top: 0; bottom: 0; width: 6px; border-radius: 0; background: var(--cat); cursor: grab; }
   html[data-rows^="tall"] .cat-chip::before { content: ''; position: absolute; left: 2px; top: 50%; width: 4px; height: 12px; margin-top: -6px; background-image: radial-gradient(circle at 1px 2px, rgba(0,0,0,.6) 1px, transparent 1.3px); background-size: 4px 4px; }
   /* Legend for the signals a cell carries. The badge swatch is hidden: it was caught by the tile's old .badge hide
@@ -506,6 +522,10 @@
   html[data-ui="one"] .tray > .cbtn:first-child { border-radius: 4px 0 0 4px; } html[data-ui="one"] .tray > .cbtn:last-child { border-radius: 0 4px 4px 0; } html[data-ui="one"] .tray > .cbtn:only-child { border-radius: 4px; }
   html[data-ui="one"] .tray > .cbtn:not([aria-pressed]):not([aria-expanded]):not(.value) + .cbtn:not([aria-pressed]):not([aria-expanded]):not(.value) { box-shadow: inset 1px 0 0 var(--surface); }
   html[data-ui="one"] .tray > .cbtn[aria-pressed] + .cbtn[aria-pressed] { border-left-width: 0; }
+  html[data-ui="one"] .tray > .cbtn.danger { margin-left: 3px; border-radius: 4px; box-shadow: none; }
+  html[data-ui="one"] .tray > .cbtn:has(+ .danger) { border-radius: 0 4px 4px 0; }
+  html[data-ui="one"] .tray > .cbtn.danger:hover:not(:disabled) { color: #ff6b5b; }
+  html[data-ui="one"] .tray > .cbtn.danger:active { background: #e74c3c; color: #121212; }
   html[data-ui="one"] .pane .k, html[data-ui="one"] .bpm span { font: 500 11px/1 var(--font-ui); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
   html[data-ui="one"] .pane .value, html[data-ui="one"] .pane input, html[data-ui="one"] .pane select, html[data-ui="one"] .bpm b { font-family: var(--font-ui); }
   html[data-ui="one"] .bpm b { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -535,7 +555,7 @@
      Repetition: no hue without a meaning (root rows neutral, fifths untinted, range bracket grey; blue stays
      selection); one dashed meaning (a lock kept on an off step), so ghosts are solid; bars share the cells' 4px
      corners and accent-hi edge; one mono style, 10px/600, for key labels, bar labels and cell badges.
-     Alignment: the dock's content edge is the rows' content edge, x24 inside the column (tabs, toolbar, keys, status).
+     Alignment: the dock's content edge is the rows' content edge, x14 inside the column on desktop (tabs, toolbar, keys, status).
      Proximity: one header row; the context line moves into the status strip; the toolbar is four labelled groups
      whose related controls touch. */
   :root { --piano-key-surface: #1a1a1a; --piano-key-white: #2c2c2c; --piano-key-white-hover: #363636; --piano-key-black: #121212; --piano-key-black-hover: #1f1f1f; --piano-key-label: var(--muted); --dock-head-height: 48px; }
@@ -550,6 +570,11 @@
   html[data-dockfix="on"] .notes .note { outline-color: var(--accent-hi); }
   html[data-crap="on"][data-rows^="tall"] .dock-left { grid-template-columns: 24px 1fr; }
   html[data-crap="on"][data-rows^="tall"] .dock-head, html[data-crap="on"][data-rows^="tall"] .pane, html[data-crap="on"][data-rows^="tall"] .editor-status { padding-left: 24px; }
+  /* The dock follows the tile. Names start at x14 on desktop, so the dock's tabs, toolbar, keys and status do too:
+     rail 14px + keyboard 217px = 231px. */
+  html[data-display-mode="desktop"][data-crap="on"][data-rows^="tall"] .dock-left { grid-template-columns: 14px 1fr; }
+  html[data-display-mode="desktop"][data-crap="on"][data-rows^="tall"] :is(.dock-head, .pane, .editor-status) { padding-left: 14px; }
+  html[data-display-mode="desktop"][data-crap="on"][data-rows^="tall"] .range-rail .bracket { left: 6px; }
   html[data-dockfix="on"] .dock-head { grid-template-columns: minmax(0, 1fr) auto auto; grid-template-rows: 32px; column-gap: 16px; }
   .dock-head .track-tabs { grid-column: 1; grid-row: 1; } .dock-head .pane-tabs { grid-column: 2; grid-row: 1; } html[data-dockfix="on"] .dock-head .right { grid-column: 3; grid-row: 1; }
   [data-display-mode="landscape"] .dock.open .dock-head { grid-template-rows: 44px; }
@@ -578,7 +603,7 @@
     <div class="transport">
       <button class="play-button" id="playBtn" type="button" aria-label="Play"><span id="playIcon">&#9654;</span></button>
       <div class="bpm"><b>96</b><span>BPM</span></div>
-      <button class="pill" type="button" disabled title="Integration preview: scale selection uses the real app">Scale: C major <span class="caret">&#9660;</span></button>
+      <button class="pill" type="button" disabled title="Integration preview: scale selection uses the real app">Scale: A minor pentatonic <span class="caret">&#9660;</span></button>
       <button class="pill icon" id="scaleBtn" type="button" aria-pressed="false" aria-label="Constrain notes to selected scale" title="Lock scale (constrain to scale notes only)"></button>
       <span class="spacer"></span>
       <span class="copy-status" id="copyStatus" role="status" aria-live="polite"></span>
@@ -594,7 +619,8 @@
     <ul class="notes-list">
       <li><b>Rows stay contiguous.</b> No panel ever opens between rows. The dock takes its space from the bottom of the scroller and pins there while the tracks scroll above it.</li>
       <li><b>One scroller, one lattice.</b> The ruler, every row and the dock share the horizontal scroll and the same 36px columns with 3px gutters, so step 9 is the same x everywhere. Rows are 50px on a 53px pitch.</li>
-      <li><b>The control tile, 231px.</b> Left, the track: name over [M|S]. Right, the pattern: [Notes|Lane|Tools] over [Copy|Clear|Delete], with [transpose|steps] beside. Every control is visible on 24px targets.</li>
+      <li><b>The control tile, 231px.</b> Left, the track: name over [M|S]. Right, the pattern: [Notes|Lane|Tools] over [Copy|Clear|Delete], with [transpose|steps] beside. Every control is visible: M and S are 36px wide, the rest 24px, and Delete sits after a 3px gap and turns red only on hover. A long name fades out and its tooltip gives it in full; a drum row's Notes and transpose stay in place, dimmed.</li>
+      <li><b>Fold.</b> In Notes, View has Fold: Scale shows only the session's scale (A minor pentatonic), Used only the pitches that hold a note or ghost. Both keep every row that holds a note, so nothing is hidden. Scale is the default while the scale lock is on.</li>
       <li><b>One button language.</b> Commands and values are solid chips; state and view selection are hollow boxes that fill when on; information is bare text. The tile, the dock, the panes and the transport all follow it.</li>
       <li><b>Icons from production's system.</b> Lucide paths at 16px with a 2px stroke on a 24px grid; Notes and Lane are drawn to the same rules.</li>
       <li><b>Row and dock are tied.</b> The docked tile lifts and its name turns accent; its Notes or Tools box fills cyan; the dock's tab for that track is selected and carries the same colour strip.</li>
@@ -635,7 +661,7 @@
   const ROWS = MIDI_MAX - MIDI_MIN + 1, BASE_MIDI = 60;
   let H = 18;
   const NOTE_NAMES = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
-  const BLACK = new Set([1,3,6,8,10]), MAJOR = new Set([0,2,4,5,7,9,11]);
+  const BLACK = new Set([1,3,6,8,10]), SCALE = new Set([9,0,2,4,7]), SCALE_ROOT = 9; // the session's scale, A minor pentatonic: A C D E G
   const BPM = 96, SPB = 60 / BPM / 4, MIN_LOOP_LENGTH = 2;
   const isBlack = m => BLACK.has(((m % 12) + 12) % 12);
   const pc = m => ((m % 12) + 12) % 12;
@@ -729,14 +755,14 @@
   melodic.forEach(computeBars);
   const barAt = (t, step, midi) => t.bars.find(b => b.midi === midi && step >= b.start && step < b.start + b.len);
   let scaleLocked = false;
-  const inScale = m => !scaleLocked || MAJOR.has(pc(m));
+  const inScale = m => !scaleLocked || SCALE.has(pc(m));
   function editableMidi(t, midi) {
     const min = BASE_MIDI + t.transpose - 24, max = BASE_MIDI + t.transpose + 24;
     if (!Number.isInteger(midi) || midi < min || midi > max) return null;
     if (inScale(midi)) return midi;
     for (let d = 1; d < 12; d++) {
-      if (midi - d >= min && MAJOR.has(pc(midi - d))) return midi - d;
-      if (midi + d <= max && MAJOR.has(pc(midi + d))) return midi + d;
+      if (midi - d >= min && SCALE.has(pc(midi - d))) return midi - d;
+      if (midi + d <= max && SCALE.has(pc(midi + d))) return midi + d;
     }
     return midi;
   }
@@ -855,15 +881,17 @@
     if (fold === 'off') set = new Set(Array.from({ length: ROWS }, (_, i) => MIDI_MAX - i));
     else {
       set = new Set(contentMidis());
-      if (fold === 'scale') for (let m = MIDI_MIN; m <= MIDI_MAX; m++) if (MAJOR.has(pc(m))) set.add(m);
+      if (fold === 'scale') for (let m = MIDI_MIN; m <= MIDI_MAX; m++) if (SCALE.has(pc(m))) set.add(m);
       if (keep) viewRows.forEach(m => set.add(m));
       if (!set.size) set.add(BASE_MIDI + (dock.track?.transpose || 0));
     }
     viewRows = [...set].sort((a, b) => b - a); rowIndex = new Map(viewRows.map((m, i) => [m, i]));
     ui.keycol?.classList.toggle('folded', fold !== 'off');
+    if (dock.cursorMidi != null && !rowIndex.has(dock.cursorMidi)) dock.cursorMidi = viewRows[rowOf(dock.cursorMidi)];
   }
-  // A pitch that is not shown sits just above the next lower row.
-  function rowOf(midi) { if (rowIndex.has(midi)) return rowIndex.get(midi); const i = viewRows.findIndex(m => m < midi); return i < 0 ? viewRows.length - 1 : i; }
+  // Every note and ghost has a row (buildRows keeps them). Only the cursor and reveals can ask for a pitch a fold
+  // does not show; they get the nearest shown row, and the cursor is moved onto it so status and marker agree.
+  function rowOf(midi) { if (rowIndex.has(midi)) return rowIndex.get(midi); let best = 0; viewRows.forEach((m, i) => { if (Math.abs(m - midi) < Math.abs(viewRows[best] - midi)) best = i; }); return best; }
   const yOf = midi => rowOf(midi) * H;
   const midiAtY = y => viewRows[clamp(Math.floor(y / H), 0, viewRows.length - 1)];
   const stepRow = (midi, up) => viewRows[clamp(rowOf(midi) - up, 0, viewRows.length - 1)];
@@ -872,7 +900,8 @@
 
   function rowClasses(midi, t) {
     const c = [isBlack(midi) ? 'black' : 'white'];
-    if (pc(midi) === 0) c.push('c', 'root'); else if (pc(midi) === 7) c.push('fifth');
+    if (pc(midi) === 0) c.push('c'); // octave lines and labels stay on C
+    if (pc(midi) === SCALE_ROOT) c.push('root');
     const r = (t || piano).range; if (midi < r.min || midi > r.max) c.push('out');
     if (!inScale(midi)) c.push('scale-out');
     return c.join(' ');
@@ -969,10 +998,16 @@
   // Production's naming rule: the row shows the track name only. The instrument appears where a name is shown in full
   // (tooltip, dock title) and only once the track has been renamed away from its instrument's catalogue name.
   const renamed = t => t.name !== t.inst;
-  const nameTooltip = t => (renamed(t) ? 'Instrument: ' + t.inst + '\n' : '') + 'ID: ' + t.sid + '\nDouble-click to rename';
+  const nameTooltip = (t, clipped) => (clipped ? t.name + '\n' : '') + (renamed(t) ? 'Instrument: ' + t.inst + '\n' : '') + 'ID: ' + t.sid + '\nDouble-click to rename';
+  // Measured, not guessed: the name is clipped when its text is wider than its box.
+  function syncNameClip(t) {
+    const nm = t.nameEl?.querySelector('.nm'); if (!nm || !nm.isConnected) return;
+    const clipped = nm.scrollWidth > nm.clientWidth + 0.5;
+    t.nameEl.classList.toggle('clipped', clipped); t.nameEl.title = nameTooltip(t, clipped);
+  }
   function updateIdentity(t) {
     t.nameEl.replaceChildren();
-    const nm=el('nm',t.nameEl,'span');nm.textContent=t.name;t.nameEl.title=nameTooltip(t);const chev=el('chev',t.nameEl,'span');chev.innerHTML=ICON.chevronDown;chev.setAttribute('aria-hidden','true');
+    const nm=el('nm',t.nameEl,'span');nm.textContent=t.name;t.nameEl.title=nameTooltip(t,false);requestAnimationFrame(()=>syncNameClip(t));const chev=el('chev',t.nameEl,'span');chev.innerHTML=ICON.chevronDown;chev.setAttribute('aria-hidden','true');
     if(t.wrap)t.wrap.style.setProperty('--cat',t.cat);
     if(t.pillTr){t.pillTr.textContent=t.kind==='melodic'?trLabel(t):'—';}
     t.nameEl.setAttribute('aria-label', 'Preview ' + t.name + '; double-click to rename');
@@ -1012,6 +1047,7 @@
     const left=el('track-left',row);const chip=el('cat-chip',left);chip.title='Drag to reorder';chip.setAttribute('aria-hidden','true');
     const name=el('track-name',left,'button');t.nameEl=name;
     const pillTr=el('pill-tr',left,'button');t.pillTr=pillTr;pillTr.title='Transpose: opens the Track pane';pillTr.setAttribute('aria-label','Transpose '+t.name);pillTr.addEventListener('click',()=>openDock(t,'track',pillTr));
+    if(t.kind!=='melodic'){pillTr.disabled=true;pillTr.title='Drum tracks are not transposed';}
     const pillSteps=el('pill-steps',left,'button');pillSteps.textContent=String(STEPS);pillSteps.title='Step count: opens the Track pane';pillSteps.setAttribute('aria-label','Step count '+t.name);pillSteps.addEventListener('click',()=>openDock(t,'track',pillSteps));
     let nameTimer=null;
     // Production's name behaviour (TrackNameEditor): a click previews the instrument at the track's transpose after a
@@ -1027,7 +1063,7 @@
     const so=el('tl-btn solo-button',state,'button');so.textContent='S';so.setAttribute('aria-label','Solo '+t.name);so.setAttribute('aria-pressed','false');
     so.addEventListener('click',()=>{t.soloed=!t.soloed;so.classList.toggle('active',t.soloed);so.setAttribute('aria-pressed',String(t.soloed));});
     const ex=el('expand-toggle',disclose,'button');t.toggleEl=ex;
-    ex.innerHTML=ICON.keys;ex.setAttribute('aria-label',t.kind==='melodic'?'Notes: open the piano roll for '+t.name:'No pitch view for '+t.name);ex.title=t.kind==='melodic'?'Notes':'';
+    ex.innerHTML=ICON.keys;ex.setAttribute('aria-label',t.kind==='melodic'?'Notes: open the piano roll for '+t.name:'No pitch view for '+t.name);ex.title=t.kind==='melodic'?'Notes':'No pitch view: this is a drum track';ex.disabled=t.kind!=='melodic';
     ex.setAttribute('aria-expanded','false');
     ex.addEventListener('click',()=>{
       if (isLandscape()) openDock(t,'track',ex);
@@ -1181,6 +1217,7 @@
   }
   function updateMode() {
     const mode=displayMode();document.documentElement.dataset.displayMode=mode;
+    requestAnimationFrame(()=>tracks.forEach(syncNameClip)); // the name box changes width with the mode
     if(ui.mode!==mode&&dock.open){dock.pan=mode==='landscape';ui.hit.classList.toggle('pan',dock.pan);ui.panButton?.setAttribute('aria-pressed',String(dock.pan));}ui.mode=mode;
     const portrait=isPortrait();
     document.querySelector('.sequencer').inert=portrait;
@@ -1245,8 +1282,11 @@
     buildRows(false);setPitchHeight(H);
     const mids=initial===true?(computeBars(dock.track),dock.track.bars.map(b=>b.midi)):comparisonMidis();if(!mids.length){setPitchHeight(18);centreOn(dock.track);return;}
     // Work in rows, not semitones: chromatic rows are semitones; a fold's rows are its shown pitches.
-    const hiR=rowOf(Math.max(...mids)),loR=rowOf(Math.min(...mids)),need=loR-hiR+5,viewport=parseFloat(getComputedStyle(ui.scroll).height)||252;
+    const hiR=rowOf(Math.max(...mids)),loR=rowOf(Math.min(...mids)),viewport=parseFloat(getComputedStyle(ui.scroll).height)||252;
     const folded=effectiveFold()!=='off',unit=folded?'row':'semitone';
+    // Two rows of padding at each end. Chromatic keeps the +5 budget even at the MIDI bounds (the spec's zoom
+    // formula); a fold budgets only the rows it has, so seven used pitches need seven rows, not eleven.
+    const first=folded?Math.max(0,hiR-2):hiR-2,last=folded?Math.min(viewRows.length-1,loR+2):loR+2,need=last-first+1;
     if(initial===true){
       // Opening never squeezes the roll below the spec's default H (18px, a 36 × 18 cell). If the track's range does
       // not fit the compact body, the dock opens tall; if it still does not fit, it scrolls to centre the notes.
@@ -1257,11 +1297,11 @@
       const view=isLandscape()?viewport:dock.tall?432:252;
       setPitchHeight(folded?clamp(Math.floor(view/need),18,36):18);
       const centre=((hiR+loR)/2)*H+H/2;
-      ui.scroll.style.scrollBehavior='auto';ui.scroll.scrollTop=Math.max(0,fits(view,H)?(hiR-2)*H-Math.max(0,(view-need*H)/2):centre-view/2);ui.scroll.dispatchEvent(new Event('scroll'));
+      ui.scroll.style.scrollBehavior='auto';ui.scroll.scrollTop=Math.max(0,fits(view,H)?first*H-Math.max(0,(view-need*H)/2):centre-view/2);ui.scroll.dispatchEvent(new Event('scroll'));
       setStatus('Showing '+dock.track.name+' at '+H+'px per '+unit+(folded?', folded to '+(effectiveFold()==='scale'?'the scale':'the pitches in use')+' ('+viewRows.length+' rows)':'')+(fits(view,H)?'.':'; scroll for the rest of its range, or Fit comparison for all of it.'));return;
     }
-    setPitchHeight(clamp(Math.floor(viewport/need),2,36));
-    ui.scroll.style.scrollBehavior='auto';ui.scroll.scrollTop=Math.max(0,(hiR-2)*H);ui.scroll.dispatchEvent(new Event('scroll'));
+    setPitchHeight(clamp(viewport/need,2,36)); // fractional: the padded extent fills the body exactly
+    ui.scroll.style.scrollBehavior='auto';ui.scroll.scrollTop=Math.max(0,first*H);ui.scroll.dispatchEvent(new Event('scroll'));
     setStatus('Showing '+dock.track.name+' and enabled comparison tracks. Zoom in for detail.');
   }
   function setFold(mode) {
@@ -1334,7 +1374,7 @@
     const ac=group('Pattern');const pasting=copySource&&copySource!==t;
     const pc=button(ac,pasting?'Paste':copySource===t?'Copying…':'Copy',()=>{t.copyEl.click();refresh();},{icon:pasting?ICON.paste:ICON.copy});pc.disabled=t.copyEl.disabled;
     button(ac,'Clear',()=>{t.wrap.querySelector('.row-actions button:nth-child(2)').click();refresh();},{icon:ICON.clear});
-    button(ac,'Delete',()=>{t.wrap.querySelector('.row-actions button:nth-child(3)').click();},{icon:ICON.bin});
+    button(ac,'Delete',()=>{t.wrap.querySelector('.row-actions button:nth-child(3)').click();},{icon:ICON.bin,cls:'danger'});
     button(group('Name'),'Rename',()=>{closeDock();renameTrack(t);});
   }
   function renderPane() {
