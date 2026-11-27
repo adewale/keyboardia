@@ -11,7 +11,7 @@
 
 import { test, expect, getBaseUrl, waitForCollaborationReady, type Page } from './global-setup';
 import { createSessionWithRetry } from './test-utils';
-import { DESKTOP_STEP_GEOMETRY, stepToX } from '../src/components/step-geometry';
+import { STEP_GEOMETRY, stepToX } from '../src/components/step-geometry';
 
 const API_BASE = getBaseUrl();
 const DESKTOP = { width: 1280, height: 800 };
@@ -75,6 +75,14 @@ async function openRoll(page: Page, name: string) {
   await pitchToggle(page, name).click();
   await expectDocked(page, name);
   await expect(dock(page).locator('.piano-roll-editor')).toBeVisible();
+  // The dock grows open over 200ms, clipping the roll until it has, and is
+  // then scrolled into view when it hangs below the fold. A forced click on a
+  // bar before both have landed goes to whatever is still showing under the
+  // dock. Wait for the dock's own transitions to end, then for the scroll.
+  await dock(page).evaluate(el => Promise.all(el.getAnimations({ subtree: true })
+    .filter(animation => Number.isFinite(animation.effect?.getTiming().iterations))
+    .map(animation => animation.finished.catch(() => undefined))));
+  await expect.poll(() => dock(page).evaluate(el => el.getBoundingClientRect().bottom <= window.innerHeight + 0.5)).toBe(true);
 }
 
 /** Height of the roll's grid viewport, once the detent transition settles. */
@@ -88,7 +96,7 @@ const threeTracks = [
 ];
 
 test.describe('Piano roll dock', () => {
-  test('is closed on load and opens from a row pitch toggle', async ({ page, request }) => {
+  test('is closed on load and opens from a row\'s Notes box', async ({ page, request }) => {
     await openSession(page, request, threeTracks);
     await expectClosed(page);
 
@@ -100,10 +108,108 @@ test.describe('Piano roll dock', () => {
     // No pitch panel is left in any row.
     await expect(page.locator('.track-row-wrapper .piano-roll-editor')).toHaveCount(0);
 
-    // The docked outline is drawn: an inset accent ring on the row.
-    const shadow = await row(page, 'Lead').locator('.track-row').evaluate(el => getComputedStyle(el).boxShadow);
-    expect(shadow).toContain('inset');
-    expect(shadow).toContain('rgb(232, 90, 48)');
+    // The docked row is marked by its tile alone: a lifted surface, the name
+    // in the accent text colour and the Notes box filled light. No outline
+    // runs round the row or its cells, and the identity chip is unchanged.
+    const look = (name: string) => row(page, name).evaluate(wrapper => {
+      const style = (selector: string) => getComputedStyle(wrapper.querySelector(selector)!);
+      return {
+        rowShadow: style('.track-row').boxShadow,
+        tile: style('.track-left').backgroundColor,
+        tileShadow: style('.track-left').boxShadow,
+        name: style('.track-name').color,
+        notes: style('.expand-toggle').backgroundColor,
+        chip: style('.track-drag-handle').backgroundColor,
+      };
+    });
+    // The box's fill fades in over 150ms.
+    await expect.poll(async () => (await look('Lead')).notes).toBe('rgb(230, 230, 230)');
+    const [docked, other] = await Promise.all([look('Lead'), look('Bass')]);
+    expect(docked.rowShadow).toBe('none');
+    expect(docked.tileShadow).not.toContain('inset');
+    expect(docked.tile).toBe('rgb(42, 42, 42)');
+    expect(other.tile).toBe('rgb(30, 30, 30)');
+    expect(docked.name).toBe('rgb(255, 138, 101)');
+    expect(other.name).not.toBe(docked.name);
+    expect(docked.notes).toBe('rgb(230, 230, 230)');
+    expect(other.notes).toBe('rgba(0, 0, 0, 0)');
+    await expect(pitchToggle(page, 'Lead')).toHaveAttribute('aria-pressed', 'true');
+    // Each chip keeps its own category colour, docked or not.
+    await pitchToggle(page, 'Lead').click();
+    await expectClosed(page);
+    expect((await look('Lead')).chip).toBe(docked.chip);
+  });
+
+  test('measures the control tile on the tall lattice', async ({ page, request }) => {
+    // Lead runs to a second page, so the page gap can be measured.
+    await openSession(page, request, [
+      track('lead', 'Lead', 'synth:lead', [0, 4], 32),
+      track('kick', 'Kick', 'kick', [0, 8]),
+      track('bass', 'Bass', 'synth:bass', [2, 6]),
+    ]);
+
+    const tile = await row(page, 'Lead').evaluate(wrapper => {
+      const left = wrapper.querySelector('.track-left')!.getBoundingClientRect();
+      const box = (selector: string) => {
+        const rect = wrapper.querySelector(selector)!.getBoundingClientRect();
+        return [rect.x - left.x, rect.y - left.y, rect.width, rect.height].map(value => Math.round(value * 10) / 10);
+      };
+      return {
+        size: [left.width, left.height],
+        chip: box('.track-drag-handle'),
+        name: box('.track-name'),
+        notes: box('.expand-toggle'),
+        lane: box('.velocity-toggle'),
+        tools: box('.tools-toggle'),
+        mute: box('.mute-button'),
+        solo: box('.solo-button'),
+        transpose: box('.track-transpose-chip'),
+        steps: box('.track-steps-chip'),
+        copy: box('.track-action-tray > button:nth-child(1)'),
+        clear: box('.track-action-tray > button:nth-child(2)'),
+        del: box('.track-action-tray > button:nth-child(3)'),
+        cell: box('.step-cell'),
+        pageTwo: box('.step-cell:nth-child(17)'),
+      };
+    });
+    // 231 = 6 x 39 - 3, two 24px lines 2px apart in a 50px row.
+    expect(tile.size).toEqual([231, 50]);
+    expect(tile.chip).toEqual([0, 0, 6, 50]);
+    expect(tile.name).toEqual([14, 0, 130, 24]);
+    expect(tile.notes).toEqual([152, 0, 24, 24]);
+    expect(tile.lane).toEqual([176, 0, 24, 24]);
+    expect(tile.tools).toEqual([200, 0, 24, 24]);
+    expect(tile.mute).toEqual([14, 26, 36, 24]);
+    expect(tile.solo).toEqual([50, 26, 36, 24]);
+    expect(tile.transpose).toEqual([100, 26, 24, 24]);
+    expect(tile.steps).toEqual([124, 26, 24, 24]);
+    expect(tile.copy).toEqual([152, 26, 24, 24]);
+    expect(tile.clear).toEqual([176, 26, 24, 24]);
+    // Delete: a 3px gap, then a 21px chip, so the tray still ends at x224.
+    expect(tile.del).toEqual([203, 26, 21, 24]);
+    // Cells fill the row; step 1 starts 8px after the tile, and page two
+    // follows sixteen 39px pitches and the 8px page gap.
+    expect(tile.cell).toEqual([239, 0, 36, 50]);
+    expect(tile.pageTwo).toEqual([239 + 16 * 39 + 8, 0, 36, 50]);
+
+    // Rows sit on a 53px pitch.
+    const tops = await page.locator('.track-row-wrapper').evaluateAll(rows => rows.map(r => r.getBoundingClientRect().top));
+    expect(tops[1] - tops[0]).toBeCloseTo(53, 1);
+    expect(tops[2] - tops[1]).toBeCloseTo(53, 1);
+
+    // A drum row keeps the same shape: Notes and transpose stay, disabled.
+    await expect(pitchToggle(page, 'Kick')).toBeDisabled();
+    await expect(row(page, 'Kick').locator('.track-transpose-chip')).toBeDisabled();
+    await expect(row(page, 'Kick').locator('.track-transpose-chip')).toHaveText('\u2014');
+    await expect(row(page, 'Kick').locator('.tools-toggle')).toBeEnabled();
+
+    // Delete is red on hover only; at rest it is the tray's own grey.
+    const del = row(page, 'Lead').getByRole('button', { name: 'Delete Lead track' });
+    const delColour = () => del.evaluate(el => getComputedStyle(el).color);
+    const atRest = await delColour();
+    await del.hover();
+    await expect.poll(delColour).toBe('rgb(255, 123, 123)');
+    expect(atRest).not.toBe('rgb(255, 123, 123)');
   });
 
   test('switches track from another row toggle and from a dock tab', async ({ page, request }) => {
@@ -179,7 +285,7 @@ test.describe('Piano roll dock', () => {
       const [rowBox, gridBox] = await Promise.all([rowCells.nth(step).boundingBox(), grid.boundingBox()]);
       expect(rowBox).not.toBeNull();
       expect(gridBox).not.toBeNull();
-      expect(Math.abs(rowBox!.x - (gridBox!.x + stepToX(step, DESKTOP_STEP_GEOMETRY)))).toBeLessThan(1);
+      expect(Math.abs(rowBox!.x - (gridBox!.x + stepToX(step, STEP_GEOMETRY)))).toBeLessThan(1);
     }
   });
 
@@ -230,20 +336,91 @@ test.describe('Piano roll dock', () => {
     expect(Math.abs(rulerTop - scrollerTop)).toBeLessThanOrEqual(1);
   });
 
-  test('a track name docks a melodic track; adding or deleting tracks behaves', async ({ page, request }) => {
+  test('the name never docks; Tools does, and the row\'s own Delete closes the dock', async ({ page, request }) => {
     await openSession(page, request, threeTracks);
 
+    // The name previews the instrument once the 200ms rename window has
+    // passed. Give it that window and more: the dock must still be closed.
     await row(page, 'Bass').locator('.track-name').click();
-    await expectDocked(page, 'Bass');
+    await page.waitForTimeout(400);
+    await expectClosed(page);
 
-    // The rows carry no actions: Delete is in the Track pane, and deleting
-    // the docked track there closes the dock.
-    await expect(page.locator('.track-row-wrapper').getByRole('button', { name: /^(Copy|Clear|Delete|Paste)$/ })).toHaveCount(0);
-    await paneChip(page, 'Track').click();
-    await tools(page).getByRole('button', { name: 'Delete' }).click();
+    // Tools opens the Track pane and fills only the Tools box.
+    await row(page, 'Bass').locator('.tools-toggle').click();
+    await expect(dock(page)).toHaveClass(/\bopen\b/);
+    await expect(dock(page)).toHaveAttribute('data-pane', 'track');
+    await expect(dock(page).locator('.dock-title b')).toHaveText('Bass');
+    await expect(row(page, 'Bass')).toHaveClass(/\bdocked\b/);
+    await expect(row(page, 'Bass').locator('.tools-toggle')).toHaveAttribute('aria-pressed', 'true');
+    await expect(pitchToggle(page, 'Bass')).toHaveAttribute('aria-pressed', 'false');
+    // The transpose and step-count chips lead to the same pane.
+    await row(page, 'Lead').locator('.track-steps-chip').click();
+    await expect(dock(page).locator('.dock-title b')).toHaveText('Lead');
+    await expect(dock(page)).toHaveAttribute('data-pane', 'track');
+    await row(page, 'Bass').locator('.track-transpose-chip').click();
+    await expect(dock(page).locator('.dock-title b')).toHaveText('Bass');
+
+    // Every row carries its own actions, named for the track, and the Track
+    // pane repeats them for the docked track.
+    for (const name of ['Lead', 'Kick', 'Bass']) {
+      await expect(row(page, name).getByRole('button', { name: `Copy ${name}` })).toBeVisible();
+      await expect(row(page, name).getByRole('button', { name: `Clear ${name} pattern` })).toBeVisible();
+      await expect(row(page, name).getByRole('button', { name: `Delete ${name} track` })).toBeVisible();
+    }
+    await expect(tools(page).getByRole('button', { name: 'Delete' })).toBeVisible();
+
+    // Deleting the docked track from its row closes the dock.
+    await row(page, 'Bass').getByRole('button', { name: 'Delete Bass track' }).click();
     await expect(page.locator('.track-row-wrapper')).toHaveCount(2);
     await expectClosed(page);
     await expect(row(page, 'Bass')).toHaveCount(0);
+  });
+
+  test('copies from one row and pastes into another without opening the dock', async ({ page, request }) => {
+    await openSession(page, request, threeTracks);
+    const active = (name: string) => row(page, name).locator('.step-cell.active')
+      .evaluateAll(cells => cells.map(cell => cell.getAttribute('data-step-index')));
+    expect(await active('Kick')).toEqual(['0', '8']);
+
+    await row(page, 'Bass').getByRole('button', { name: 'Copy Bass' }).click();
+    await expect(row(page, 'Bass').getByRole('button', { name: 'Copying Bass' })).toHaveAttribute('aria-pressed', 'true');
+    // Every other row now offers Paste in Copy's place.
+    await expect(row(page, 'Lead').getByRole('button', { name: 'Paste into Lead' })).toBeVisible();
+    await expect(row(page, 'Lead').getByRole('button', { name: 'Copy Lead' })).toHaveCount(0);
+    await row(page, 'Kick').getByRole('button', { name: 'Paste into Kick' }).click();
+
+    await expect.poll(() => active('Kick')).toEqual(['2', '6']);
+    // The paste ended copy mode and never opened the dock.
+    await expect(row(page, 'Kick').getByRole('button', { name: 'Copy Kick' })).toBeVisible();
+    await expect(row(page, 'Bass').getByRole('button', { name: 'Copy Bass' })).toHaveAttribute('aria-pressed', 'false');
+    await expectClosed(page);
+
+    // Copy pressed again on the source cancels, and Clear empties its own row.
+    await row(page, 'Lead').getByRole('button', { name: 'Copy Lead' }).click();
+    await row(page, 'Lead').getByRole('button', { name: 'Copying Lead' }).click();
+    await expect(row(page, 'Kick').getByRole('button', { name: 'Copy Kick' })).toBeVisible();
+    await row(page, 'Lead').getByRole('button', { name: 'Clear Lead pattern' }).click();
+    await expect(row(page, 'Lead').locator('.step-cell.active')).toHaveCount(0);
+    await expect(row(page, 'Lead').getByRole('button', { name: 'Copy Lead' })).toBeDisabled();
+    expect(await active('Bass')).toEqual(['2', '6']);
+  });
+
+  test('opening brings the whole dock into view when it would hang below the fold', async ({ page, request }) => {
+    await openSession(page, request, threeTracks);
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+
+    await pitchToggle(page, 'Lead').click();
+    await expectDocked(page, 'Lead');
+    // The open dock is taller than the room under the three rows, so the page
+    // has to scroll to show it. It scrolls once the dock has finished growing,
+    // so the dock's bottom edge lands on the viewport's, not a few pixels
+    // under it.
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    await expect.poll(() => dock(page).evaluate(el => Math.round(el.getBoundingClientRect().bottom * 10) / 10))
+      .toBeLessThanOrEqual(DESKTOP.height);
+    // Fully grown: the roll's compact body and the header above it are both in view.
+    await expect.poll(() => rollHeight(page)).toBe(252);
+    await expect(dock(page).locator('.dock-head')).toBeInViewport({ ratio: 1 });
   });
 
   test('renders the piano roll editor and toggles its detent', async ({ page, request }) => {
@@ -426,7 +603,7 @@ test.describe('Piano roll dock', () => {
         expect(Math.abs(markerBox.x - cellBox.x), `ruler page mark at step ${step + 1}`).toBeLessThan(1);
         expect(Math.abs(markerBox.x - noteBox.x), `roll note at step ${step + 1}`).toBeLessThan(1);
         // The roll's column for this step: step pitches plus one page gap per page.
-        expect(Math.abs(markerBox.x - (gridBox.x + stepToX(step, DESKTOP_STEP_GEOMETRY))), `roll column ${step + 1}`).toBeLessThan(1);
+        expect(Math.abs(markerBox.x - (gridBox.x + stepToX(step, STEP_GEOMETRY))), `roll column ${step + 1}`).toBeLessThan(1);
       }
       // The page gap is really there in the rows: 8px more than the 3px cell gap.
       const [last, first] = await Promise.all([
@@ -526,8 +703,8 @@ test.describe('Piano roll dock: Step and Track panes', () => {
     await expect(paneChip(page, 'Notes')).toBeDisabled();
     await expect(dock(page).locator('.dock-no-pitch')).toHaveText('No pitch for drum tracks');
     await expect(dock(page).locator('.piano-roll-editor')).toHaveCount(0);
-    // The ♪ toggle stays melodic-only.
-    await expect(row(page, 'Kick').locator('.expand-toggle')).toHaveCount(0);
+    // A drum row keeps its Notes box in place, disabled.
+    await expect(row(page, 'Kick').locator('.expand-toggle')).toBeDisabled();
 
     await paneChip(page, 'Track').click();
     await expect(tools(page).getByText('Transpose')).toHaveCount(0);
@@ -666,7 +843,7 @@ test.describe('Piano roll dock: scale, key and range', () => {
       return !!previous && !!grid && previous.x === grid.x && previous.y === grid.y;
     }, { intervals: [50] }).toBe(true);
     if (!grid) throw new Error('the roll grid must be measurable');
-    await page.mouse.click(grid.x + stepToX(step, DESKTOP_STEP_GEOMETRY) + 12, grid.y + (84 - midi) * 18 + 9);
+    await page.mouse.click(grid.x + stepToX(step, STEP_GEOMETRY) + 12, grid.y + (84 - midi) * 18 + 9);
   }
 
   test('shows notes at any pitch, key intervals or not (guardrail #1)', async ({ page, request }) => {

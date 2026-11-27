@@ -41,7 +41,7 @@ import {
   type NoteBar,
 } from './piano-roll-bars';
 import {
-  DESKTOP_STEP_GEOMETRY,
+  STEP_GEOMETRY,
   cellWidth,
   gridWidth as stepsWidth,
   spanWidth,
@@ -77,7 +77,7 @@ const KEY_PRESS_MS = 160;
 const GRID_HEIGHT = ROW_COUNT * ROW_H;
 
 /** The roll's 36px cells sit on the desktop rows' geometry. */
-const GEOMETRY = DESKTOP_STEP_GEOMETRY;
+const GEOMETRY = STEP_GEOMETRY;
 const CELL_W = cellWidth(GEOMETRY);
 /** Left edge of a step's column in the grid, in px. */
 const xOf = (step: number): number => stepToX(step, GEOMETRY);

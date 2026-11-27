@@ -67,14 +67,15 @@ keyboard.spec.ts › Keyboard Shortcuts › Help panel closes with backdrop clic
 keyboard.spec.ts › Keyboard Shortcuts › Help panel has correct accessibility attributes
 keyboard.spec.ts › Keyboard Shortcuts › Space activates the focused modal control instead of the global transport
 keyboard.spec.ts › Keyboard Shortcuts › Space starts and stops playback
-landscape-alignment.spec.ts › Desktop and landscape share the control block › the name sits on the same left edge of a 134px column on both
-landscape-alignment.spec.ts › Landscape Mobile Alignment › M/S buttons are 28px-tall touch targets on the controls line
+landscape-alignment.spec.ts › Desktop tile and landscape line › the column is 231px on desktop and 216px in landscape, with the cells 8px after it on both
+landscape-alignment.spec.ts › Landscape Mobile Alignment › M/S buttons are 44px touch targets
 landscape-alignment.spec.ts › Landscape Mobile Alignment › all track rows should have consistent vertical alignment
-landscape-alignment.spec.ts › Landscape Mobile Alignment › cells sit on the desktop step pitch, 8px after the column
-landscape-alignment.spec.ts › Landscape Mobile Alignment › the landscape control column is the 134px two-line block
-landscape-alignment.spec.ts › Modern Device Landscape Alignment › Samsung Galaxy S24: the control block is 134px and centred on the step grid
-landscape-alignment.spec.ts › Modern Device Landscape Alignment › iPhone 14: the control block is 134px and centred on the step grid
-landscape-alignment.spec.ts › Modern Device Landscape Alignment › iPhone 15 Pro Max: the control block is 134px and centred on the step grid
+landscape-alignment.spec.ts › Landscape Mobile Alignment › cells are 36 x 44px on the desktop step pitch, 8px after the column
+landscape-alignment.spec.ts › Landscape Mobile Alignment › each row scrolls its own steps on a phone wider than 768px
+landscape-alignment.spec.ts › Landscape Mobile Alignment › the landscape control column is one 216px line: M, S, then the name
+landscape-alignment.spec.ts › Modern Device Landscape Alignment › Samsung Galaxy S24: the control block is 216px and centred on the step grid
+landscape-alignment.spec.ts › Modern Device Landscape Alignment › iPhone 14: the control block is 216px and centred on the step grid
+landscape-alignment.spec.ts › Modern Device Landscape Alignment › iPhone 15 Pro Max: the control block is 216px and centred on the step grid
 mcp-sampled-instrument-lifecycle.spec.ts › MCP-created sampled tracks become audible when added during uninterrupted playback
 midi-export-download.spec.ts › exports a valid MIDI download through the real browser Worker
 mixer-layout.spec.ts › Mixer Panel Layout › VU meter stays within mixer channel bounds
@@ -93,8 +94,8 @@ mobile-orientation.spec.ts › Accessibility › portrait grid exposes accessibl
 mobile-orientation.spec.ts › Accessibility › portrait header should have proper ARIA labels
 mobile-orientation.spec.ts › Accessibility › should respect prefers-reduced-motion @blocking
 mobile-orientation.spec.ts › Landscape editor dock › the dock's Track pane edits the docked track
+mobile-orientation.spec.ts › Landscape editor dock › the name opens a bottom dock about 45% of the viewport tall, inert while closed @blocking
 mobile-orientation.spec.ts › Landscape editor dock › the roll scrolls with the docked row in both directions, columns aligned @blocking
-mobile-orientation.spec.ts › Landscape editor dock › the ♪ toggle opens a bottom dock about 45% of the viewport tall, inert while closed @blocking
 mobile-orientation.spec.ts › Mobile Orientation - Landscape Mode › M/S buttons should toggle instantly without drawer
 mobile-orientation.spec.ts › Mobile Orientation - Landscape Mode › activating another track name moves the one dock to that track
 mobile-orientation.spec.ts › Mobile Orientation - Landscape Mode › landscape dock keeps the destructive action distinguishable without hover @blocking
@@ -177,15 +178,18 @@ phase3-refactoring.spec.ts › Track operations › clear track removes all step
 phase44-demo.spec.ts › Whisper to Roar is served at its documented session route
 piano-roll-dock.spec.ts › Piano roll dock › a ghost chip shows and hides the other melodic track as ghost bars
 piano-roll-dock.spec.ts › Piano roll dock › a tall dock keeps its header inside the scroller on a short viewport
-piano-roll-dock.spec.ts › Piano roll dock › a track name docks a melodic track; adding or deleting tracks behaves
 piano-roll-dock.spec.ts › Piano roll dock › closes from the docked row toggle, the close button, and Escape inside the dock
-piano-roll-dock.spec.ts › Piano roll dock › is closed on load and opens from a row pitch toggle
+piano-roll-dock.spec.ts › Piano roll dock › copies from one row and pastes into another without opening the dock
+piano-roll-dock.spec.ts › Piano roll dock › is closed on load and opens from a row's Notes box
 piano-roll-dock.spec.ts › Piano roll dock › keeps rows contiguous and the dock columns on the row columns
 piano-roll-dock.spec.ts › Piano roll dock › keeps the roll columns on the row columns and the keyboard pinned while scrolling
+piano-roll-dock.spec.ts › Piano roll dock › measures the control tile on the tall lattice
+piano-roll-dock.spec.ts › Piano roll dock › opening brings the whole dock into view when it would hang below the fold
 piano-roll-dock.spec.ts › Piano roll dock › pins to the bottom of the track scroller while tracks scroll above it
 piano-roll-dock.spec.ts › Piano roll dock › puts the loop ruler on the step pitch: page 2 is step 17 in the rows and the dock
 piano-roll-dock.spec.ts › Piano roll dock › renders the piano roll editor and toggles its detent
 piano-roll-dock.spec.ts › Piano roll dock › switches track from another row toggle and from a dock tab
+piano-roll-dock.spec.ts › Piano roll dock › the name never docks; Tools does, and the row's own Delete closes the dock
 piano-roll-dock.spec.ts › Piano roll dock: Step and Track panes › Shift+click on a bar opens the Step pane and highlights its column under every pane
 piano-roll-dock.spec.ts › Piano roll dock: Step and Track panes › a drum track docks from Shift+click with Step, no Notes and no roll
 piano-roll-dock.spec.ts › Piano roll dock: Step and Track panes › a published session shows the panes read-only

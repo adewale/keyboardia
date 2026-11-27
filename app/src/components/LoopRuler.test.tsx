@@ -8,7 +8,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, fireEvent, cleanup } from '@testing-library/react';
 import { LoopRuler } from './LoopRuler';
-import { DESKTOP_STEP_GEOMETRY, stepToX } from './step-geometry';
+import { STEP_GEOMETRY, stepToX } from './step-geometry';
 
 afterEach(cleanup);
 
@@ -31,7 +31,7 @@ function setup(props: Partial<React.ComponentProps<typeof LoopRuler>> = {}) {
   return { ...view, ruler, onSetLoopRegion };
 }
 
-const xOf = (step: number) => 100 + stepToX(step, DESKTOP_STEP_GEOMETRY) + 10;
+const xOf = (step: number) => 100 + stepToX(step, STEP_GEOMETRY) + 10;
 
 describe('LoopRuler', () => {
   it('renders a spacer row and px marks on the step geometry with bar.beat labels', () => {
@@ -175,7 +175,7 @@ describe('LoopRuler', () => {
 describe('LoopRuler under 768px', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it('follows the 44px cells: a 47px pitch with the same 8px page gap', () => {
+  it('keeps the 39px step pitch: cells are 36px wide on every device', () => {
     vi.stubGlobal('matchMedia', (query: string) => ({
       matches: query === '(max-width: 768px)',
       media: query,
@@ -183,13 +183,13 @@ describe('LoopRuler under 768px', () => {
       removeEventListener: () => {},
     }));
     const { container, ruler, onSetLoopRegion } = setup();
-    expect(ruler.style.width).toBe(`${31 * 47 + 44 + 8}px`);
+    expect(ruler.style.width).toBe(`${31 * 39 + 36 + 8}px`);
     const pageTwo = container.querySelector<HTMLElement>('.ruler-marker.page[data-step="16"]')!;
-    expect(pageTwo.style.left).toBe(`${16 * 47 + 8}px`);
+    expect(pageTwo.style.left).toBe(`${16 * 39 + 8}px`);
 
-    fireEvent.pointerDown(ruler, { clientX: 100 + 16 * 47 + 8 + 5, pointerId: 1 });
-    fireEvent.pointerMove(ruler, { clientX: 100 + 18 * 47 + 8 + 5, pointerId: 1 });
-    fireEvent.pointerUp(ruler, { clientX: 100 + 18 * 47 + 8 + 5, pointerId: 1 });
+    fireEvent.pointerDown(ruler, { clientX: 100 + 16 * 39 + 8 + 5, pointerId: 1 });
+    fireEvent.pointerMove(ruler, { clientX: 100 + 18 * 39 + 8 + 5, pointerId: 1 });
+    fireEvent.pointerUp(ruler, { clientX: 100 + 18 * 39 + 8 + 5, pointerId: 1 });
     expect(onSetLoopRegion).toHaveBeenCalledWith({ start: 16, end: 18 });
   });
 });

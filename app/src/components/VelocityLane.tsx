@@ -14,7 +14,7 @@
 import React, { useCallback, useRef, useState } from 'react';
 import type { Track, ParameterLock } from '../types';
 import { STEPS_PER_PAGE } from '../types';
-import { DESKTOP_STEP_GEOMETRY, cellWidth, gridWidth, stepToX } from './step-geometry';
+import { STEP_GEOMETRY, cellWidth, gridWidth, stepToX } from './step-geometry';
 import './VelocityLane.css';
 import {
   BAR_HEIGHT,
@@ -30,7 +30,7 @@ import {
  * lane is hidden under 768px and in landscape (VelocityLane.css, TrackRow.css),
  * so only the desktop geometry applies.
  */
-const GEOMETRY = DESKTOP_STEP_GEOMETRY;
+const GEOMETRY = STEP_GEOMETRY;
 const CELL_W = cellWidth(GEOMETRY);
 
 interface VelocityLaneProps {

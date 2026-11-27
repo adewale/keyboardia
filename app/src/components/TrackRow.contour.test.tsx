@@ -86,8 +86,8 @@ describe('TrackRow pitch contour marks', () => {
 
   it('draws nothing under the row: the marks are the only contour, docked or not', () => {
     const track = makeTrack([[0, { pitch: -12 }], [4, { pitch: 12 }]]);
-    for (const isDocked of [false, true]) {
-      const { container, unmount } = renderRow(track, { isDocked });
+    for (const dockedPane of [null, 'notes'] as const) {
+      const { container, unmount } = renderRow(track, { dockedPane });
       const steps = container.querySelector('.steps')!;
       // Only cells in the steps container: no SVG overlay over or under them.
       expect(Array.from(steps.children).every(child => child.classList.contains('step-cell'))).toBe(true);

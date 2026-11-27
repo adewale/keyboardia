@@ -9,9 +9,11 @@
  * - Double-click enters edit mode (cancels preview)
  * - Enter saves, Escape cancels
  * - Auto-focus and select-all on edit start
+ * - A name wider than its box is marked `clipped` (the row fades it out) and
+ *   its tooltip then starts with the full name
  */
 
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
 
 export interface TrackNameEditorProps {
   /** Current track name */
@@ -64,6 +66,26 @@ export function TrackNameEditor({
   const [editingValue, setEditingValue] = useState('');
   const clickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const displayRef = useRef<HTMLSpanElement>(null);
+  // Clipping is measured, not guessed from the name's length: the text is
+  // wider than its box. Re-measured when the name changes, when the box is
+  // resized (desktop and landscape give it different widths) and once the
+  // fonts have loaded.
+  const [isClipped, setIsClipped] = useState(false);
+  useLayoutEffect(() => {
+    const element = displayRef.current;
+    if (!element) return;
+    const measure = () => setIsClipped(element.scrollWidth > element.clientWidth + 0.5);
+    measure();
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
+    observer?.observe(element);
+    let cancelled = false;
+    void document.fonts?.ready.then(() => { if (!cancelled) measure(); });
+    return () => {
+      cancelled = true;
+      observer?.disconnect();
+    };
+  }, [name, isEditing]);
 
   // Focus and select all when entering edit mode
   useEffect(() => {
@@ -146,9 +168,11 @@ export function TrackNameEditor({
   const tooltip = (() => {
     const isRenamed = name !== instrumentName;
     const debugInfo = `ID: ${sampleId}`;
-    return isRenamed
+    const details = isRenamed
       ? `Instrument: ${instrumentName}\n${debugInfo}\nDouble-click to rename`
       : `${debugInfo}\nDouble-click to rename`;
+    // A clipped name cannot be read in the row, so its tooltip leads with it.
+    return isClipped ? `${name}\n${details}` : details;
   })();
 
   if (isEditing) {
@@ -168,7 +192,8 @@ export function TrackNameEditor({
 
   return (
     <span
-      className="track-name"
+      ref={displayRef}
+      className={isClipped ? 'track-name clipped' : 'track-name'}
       title={tooltip}
       onClick={handleClick}
       onDoubleClick={canRename ? handleDoubleClick : undefined}

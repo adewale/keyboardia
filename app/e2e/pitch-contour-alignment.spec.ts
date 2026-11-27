@@ -1,6 +1,6 @@
 import { test, expect, useMockAPI, waitForCollaborationReady } from './global-setup';
 import { createSessionWithRetry } from './test-utils';
-import { CELL_GAP, DESKTOP_STEP_GEOMETRY, cellWidth as geometryCellWidth } from '../src/components/step-geometry';
+import { CELL_GAP, STEP_GEOMETRY, cellWidth as geometryCellWidth } from '../src/components/step-geometry';
 
 /**
  * Pitch contour alignment (specs/PIANO-ROLL-DOCK.md, phases 5 and 8).
@@ -91,9 +91,9 @@ test.describe('Pitch contour alignment', () => {
     console.log(`CSS dimensions: cellWidth=${cellWidth}px, gap=${gap}px, total=${totalCellWidth}px`);
 
     // CRITICAL ASSERTION: the rendered pitch is the shared step geometry's.
-    expect(cellWidth).toBe(geometryCellWidth(DESKTOP_STEP_GEOMETRY));
+    expect(cellWidth).toBe(geometryCellWidth(STEP_GEOMETRY));
     expect(gap).toBe(CELL_GAP);
-    expect(totalCellWidth).toBe(DESKTOP_STEP_GEOMETRY.stepPitch);
+    expect(totalCellWidth).toBe(STEP_GEOMETRY.stepPitch);
   });
 
   test('contour marks sit inside active melodic cells and nothing is drawn under the row', async ({

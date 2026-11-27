@@ -50,9 +50,9 @@ test.describe('Track Management', () => {
   // This test used to try a delete button, fall back to a right-click context
   // menu, and on failing both do `console.log('Delete button not found ...')`
   // and pass. Delete being entirely broken produced a green test. The real
-  // control is the Delete button in the editor dock's Track pane
-  // (specs/PIANO-ROLL-DOCK.md): the row has no actions of its own, and a
-  // track's name docks it. Not behind any menu.
+  // control is the Delete button in the row's own control tile
+  // (specs/PIANO-ROLL-DOCK.md, Control tile): icon-only, named for the track,
+  // and not behind any menu or dock.
   test('can delete a track', async ({ page }) => {
     const trackRows = page.locator('.track-row');
     await expect(trackRows).toHaveCount(0);
@@ -60,13 +60,11 @@ test.describe('Track Management', () => {
     await addTrack(page);
     await expect(trackRows).toHaveCount(1);
 
-    // A drum track docks on its Track pane (it has no Notes).
-    await trackRows.first().locator('.track-name').click();
-    const deleteBtn = page.getByTestId('editor-dock')
-      .getByRole('group', { name: 'Track actions' })
-      .getByRole('button', { name: 'Delete' });
+    const deleteBtn = trackRows.first().getByRole('button', { name: /^Delete .+ track$/ });
     await expect(deleteBtn).toBeVisible();
     await deleteBtn.click();
+    // The row's Delete acts directly: no dock opens on the way.
+    await expect(page.getByTestId('editor-dock')).not.toHaveClass(/\bopen\b/);
 
     await expect(trackRows, 'clicking Delete should remove the track').toHaveCount(0);
   });

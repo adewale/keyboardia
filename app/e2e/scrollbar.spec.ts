@@ -207,11 +207,11 @@ test.describe('Scrollbar behavior', () => {
     await page.setViewportSize({ width: 1024, height: 768 });
     await waitForAnimation(page);
 
-    // Open pattern tools: dock the first track from its name, then its Track pane
-    await page.locator('.track-row-wrapper').first().locator('.track-name').click();
+    // Open pattern tools: the first row's Tools box opens its Track pane
+    await page.locator('.track-row-wrapper').first().locator('.tools-toggle').click();
     const dock = page.getByTestId('editor-dock');
     await expect(dock).toHaveClass(/\bopen\b/);
-    await dock.getByRole('group', { name: 'Dock pane' }).getByRole('button', { name: 'Track', exact: true }).click();
+    await expect(dock).toHaveAttribute('data-pane', 'track');
     await waitForAnimation(page);
 
     const patternToolsPanel = dock.locator('.pattern-tools-panel');

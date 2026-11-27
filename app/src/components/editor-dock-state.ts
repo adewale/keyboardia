@@ -7,7 +7,7 @@
  * "switch", "toggle", "select a step" and "close".
  */
 
-/** DOM id of the dock, for the pitch toggles' aria-controls. */
+/** DOM id of the dock, for the rows' aria-controls. */
 export const EDITOR_DOCK_ID = 'editor-dock';
 
 /** The roll's two heights: a 252px or a 432px grid viewport. */
@@ -72,11 +72,24 @@ export function openDock(state: DockState, trackId: string): DockState {
   return { ...state, trackId, instrumentPickerOpen: false };
 }
 
-/** The pitch toggle: dock this track, or close if it is already docked. */
-export function toggleDock(state: DockState, trackId: string): DockState {
-  return state.open && state.trackId === trackId
-    ? closeDock(state)
-    : openDock(state, trackId);
+/**
+ * A row's Notes box: the piano roll for this track. Pressed while that track
+ * already shows Notes it closes the dock; from Step or Track, or from another
+ * track, it switches to Notes.
+ */
+export function toggleDockNotes(state: DockState, trackId: string): DockState {
+  if (isTrackDocked(state, trackId) && state.pane === 'notes') return closeDock(state);
+  return { ...openDock(state, trackId), pane: 'notes', instrumentPickerOpen: false };
+}
+
+/**
+ * A row's Tools box, transpose chip or step-count chip: that track's Track
+ * pane. It never closes the dock; the same object comes back when the pane
+ * already shows.
+ */
+export function openDockTrackPane(state: DockState, trackId: string): DockState {
+  if (isTrackDocked(state, trackId) && state.pane === 'track') return state;
+  return { ...openDock(state, trackId), pane: 'track' };
 }
 
 /**
@@ -153,8 +166,8 @@ export function toggleDockStep(state: DockState, trackId: string, step: number, 
 }
 
 /**
- * The instrument control (the row's badge or the Track pane's Instrument
- * button): open the dock on that track's Track pane with the picker showing,
+ * The Track pane's Instrument button: open the dock on that track's Track
+ * pane with the picker showing,
  * or close the picker when it already shows for that track.
  */
 export function toggleDockInstrumentPicker(state: DockState, trackId: string): DockState {

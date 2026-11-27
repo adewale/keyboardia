@@ -123,6 +123,10 @@
 
 .step-sequencer[data-orientation="desktop"] .tracks-inner {
   margin-bottom: 8px;
+  /* The tall lattice: 50px rows on a 53px pitch, the cells' own 3px gutter. */
+  gap: 3px;
+  /* Phase 34: 4 rows * 50px + 3 gaps * 3px, reserved while loading. */
+  min-height: 209px;
 }
 
 /* Inner container that expands to fit widest track */
@@ -404,6 +408,17 @@
 .step-sequencer[data-orientation="landscape"] {
   padding: 8px;
   max-width: 100vw;
+}
+
+/* Landscape rows are as wide as the scroller, so each row's .steps scrolls on
+   its own (TrackRow.css) and the roll can follow the docked row. The desktop
+   .tracks-inner is shrink-to-fit and grows to its widest row; here it is a
+   block-level column, which holds on every landscape width. It used to
+   depend on a max-width: 768px rule that wrapped the row, so wider phones
+   did not get it. */
+.step-sequencer[data-orientation="landscape"] .tracks-inner {
+  display: flex;
+  min-width: 0;
 }
 
 /* Hide panels that are too cramped in landscape */

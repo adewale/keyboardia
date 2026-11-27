@@ -1,4 +1,4 @@
-import { test, expect, getBaseUrl } from './global-setup';
+import { test, expect, getBaseUrl, type Page } from './global-setup';
 import { createSessionWithRetry } from './test-utils';
 
 const API_BASE = getBaseUrl();
@@ -13,9 +13,10 @@ const API_BASE = getBaseUrl();
  * a person can reach the control, that the picker commits a catalog ID, and
  * that the row they were working on survives the swap intact.
  *
- * On desktop the row's badge opens the picker in the editor dock's Track pane
- * (specs/PIANO-ROLL-DOCK.md, phase 7). Landscape reaches the same picker in
- * its bottom dock: the track name opens the Track pane (phase 8).
+ * The row has no instrument control (specs/PIANO-ROLL-DOCK.md, Control tile).
+ * The picker lives in the editor dock's Track pane, behind its Instrument
+ * button: on desktop the row's Tools box opens that pane, in landscape the
+ * track name does.
  *
  * See specs/CHANGE-INSTRUMENT.md.
  */
@@ -56,6 +57,13 @@ function sessionState(stepCount = 16) {
   };
 }
 
+/** Desktop: the row's Tools box opens the Track pane, which holds the Instrument button. */
+async function openTrackPane(page: Page) {
+  await page.locator('[data-dock-tools="instrument-track"]').click();
+  await expect(page.getByTestId('editor-dock')).toHaveAttribute('data-pane', 'track');
+  return page.getByTestId('dock-change-instrument-instrument-track');
+}
+
 test.describe('Change instrument', () => {
   test('replaces a track sound while keeping its pattern, name, and position @blocking', async ({ page, request }) => {
     const { id } = await createSessionWithRetry(request, sessionState());
@@ -63,7 +71,9 @@ test.describe('Change instrument', () => {
     await expect(page.locator('[data-testid="grid"]')).toBeVisible({ timeout: 10000 });
     await expect(page.locator('.track-row').first()).toBeVisible({ timeout: 5000 });
 
-    const toggle = page.getByTestId('change-instrument-instrument-track');
+    // No instrument control in the row itself.
+    await expect(page.locator('.track-row-wrapper').getByRole('button', { name: /instrument/i })).toHaveCount(0);
+    const toggle = await openTrackPane(page);
     await expect(toggle).toBeVisible();
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
 
@@ -116,9 +126,14 @@ test.describe('Change instrument', () => {
     await expect(page.locator('[data-testid="grid"]')).toBeVisible({ timeout: 10000 });
     await expect(page.locator('.track-row').first()).toBeVisible({ timeout: 5000 });
 
-    // A published session can only be listened to, so the control is absent
-    // rather than present-and-disabled.
-    await expect(page.getByTestId('change-instrument-instrument-track')).toHaveCount(0);
+    // A published session can only be listened to: its Track pane opens, and
+    // shows the instrument as a readout with no control to change it.
+    await page.locator('[data-dock-tools="instrument-track"]').click();
+    const dock = page.getByTestId('editor-dock');
+    await expect(dock).toHaveAttribute('data-pane', 'track');
+    await expect(dock.locator('.dock-tool-readout')).toBeVisible();
+    await expect(page.getByTestId('dock-change-instrument-instrument-track')).toHaveCount(0);
+    await expect(page.locator('#dock-instrument-picker')).toHaveCount(0);
     await expect(page.locator('.instrument-panel-container')).toHaveCount(0);
   });
 
@@ -127,7 +142,7 @@ test.describe('Change instrument', () => {
     await page.goto(`${API_BASE}/s/${id}`);
     await expect(page.locator('.track-row').first()).toBeVisible({ timeout: 10000 });
 
-    const toggle = page.getByTestId('change-instrument-instrument-track');
+    const toggle = await openTrackPane(page);
     await toggle.click();
     const option = page.getByTestId('set-instrument-sampled:808-kick');
     await option.focus();
@@ -145,7 +160,8 @@ test.describe('Change instrument', () => {
 
     const tracks = page.locator('.tracks');
     await tracks.evaluate((element) => { element.scrollLeft = element.scrollWidth; });
-    const toggle = page.getByTestId('change-instrument-instrument-track');
+    // The tile is sticky, so its Tools box is still on screen.
+    const toggle = await openTrackPane(page);
     await expect(toggle).toBeVisible();
     await toggle.click();
 
@@ -170,8 +186,8 @@ test.describe('Change instrument', () => {
     await page.setViewportSize({ width: 1000, height: 700 });
     const { id } = await createSessionWithRetry(request, sessionState());
     await page.goto(`${API_BASE}/s/${id}`);
-    const toggle = page.getByTestId('change-instrument-instrument-track');
-    await expect(toggle).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('.track-row').first()).toBeVisible({ timeout: 10000 });
+    const toggle = await openTrackPane(page);
     await toggle.click();
     const option = page.getByTestId('set-instrument-sampled:808-kick');
     await option.focus();

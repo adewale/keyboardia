@@ -1,41 +1,17 @@
-import { memo, useCallback, useRef, useState, useEffect, useSyncExternalStore } from 'react';
+import { memo, useCallback, useRef, useState, useEffect } from 'react';
 import type { LoopRegion } from '../types';
 import { clamp } from '../shared/validation';
 import {
-  DESKTOP_STEP_GEOMETRY,
-  MOBILE_STEP_GEOMETRY,
+  STEP_GEOMETRY,
   gridWidth,
   spanWidth,
   stepToX,
   xToStep,
-  type StepGeometry,
 } from './step-geometry';
 import './LoopRuler.css';
 
 // Minimum drag distance in steps to create a loop (prevents accidental 1-step loops from clicks)
 const MIN_LOOP_LENGTH = 2;
-
-/** The cells widen to 44px under this width (StepCell.css); the ruler follows. */
-const NARROW_QUERY = '(max-width: 768px)';
-
-function subscribeNarrow(onChange: () => void): () => void {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return () => {};
-  const query = window.matchMedia(NARROW_QUERY);
-  query.addEventListener?.('change', onChange);
-  return () => query.removeEventListener?.('change', onChange);
-}
-
-function isNarrow(): boolean {
-  return typeof window !== 'undefined'
-    && typeof window.matchMedia === 'function'
-    && window.matchMedia(NARROW_QUERY).matches;
-}
-
-/** The rows' step geometry at the current viewport width. */
-function useStepGeometry(): StepGeometry {
-  const narrow = useSyncExternalStore(subscribeNarrow, isNarrow, () => false);
-  return narrow ? MOBILE_STEP_GEOMETRY : DESKTOP_STEP_GEOMETRY;
-}
 
 interface LoopRulerProps {
   totalSteps: number; // Longest track's step count
@@ -73,16 +49,15 @@ export const LoopRuler = memo(function LoopRuler({
   const [shiftClickStart, setShiftClickStart] = useState<number | null>(null);
   // The pointer that owns the drag, so another pointer's cancel leaves it be.
   const dragPointerRef = useRef<number | null>(null);
-  const geometry = useStepGeometry();
-  const atStep = (step: number) => stepToX(step, geometry);
+  const atStep = (step: number) => stepToX(step, STEP_GEOMETRY);
 
   // Convert client X position to step index
   const clientXToStep = useCallback((clientX: number): number => {
     if (!rulerRef.current) return 0;
     const rect = rulerRef.current.getBoundingClientRect();
     const relativeX = clientX - rect.left;
-    return clamp(xToStep(relativeX, geometry), 0, totalSteps - 1);
-  }, [totalSteps, geometry]);
+    return clamp(xToStep(relativeX, STEP_GEOMETRY), 0, totalSteps - 1);
+  }, [totalSteps]);
 
   // Handle pointer down - start drag or Shift+click
   const handlePointerDown = useCallback((e: React.PointerEvent) => {
@@ -222,7 +197,7 @@ export const LoopRuler = memo(function LoopRuler({
       <div className="ruler-spacer" aria-hidden="true">Loop</div>
       <div
         className={`loop-ruler ${displayRegion ? 'has-loop' : ''} ${dragStart !== null ? 'dragging' : ''}`}
-        style={{ width: gridWidth(totalSteps, geometry) }}
+        style={{ width: gridWidth(totalSteps, STEP_GEOMETRY) }}
         ref={rulerRef}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
@@ -252,7 +227,7 @@ export const LoopRuler = memo(function LoopRuler({
             style={{
               left: atStep(displayRegion.start),
               // Ends at the last cell's right edge, spanning any page gap inside
-              width: spanWidth(displayRegion.start, displayRegion.end - displayRegion.start + 1, geometry),
+              width: spanWidth(displayRegion.start, displayRegion.end - displayRegion.start + 1, STEP_GEOMETRY),
             }}
           >
             {/* Start bracket */}

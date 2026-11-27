@@ -28,6 +28,7 @@
 }
 
 .dock-tool-button.paste,
+.track-action.paste,
 .drawer-action-btn-compact.primary {
   animation: kb-paste-in var(--motion-fast-duration) var(--motion-ease-out);
 }
@@ -35,8 +36,6 @@
 .control-group-btn,
 .session-btn,
 .play-button,
-.expand-toggle,
-.velocity-toggle,
 .pattern-tools-toggle {
   transition-duration: var(--motion-press-duration);
   transition-timing-function: var(--motion-ease-out);
@@ -51,8 +50,6 @@
 .control-group-btn:active:not(:disabled),
 .session-btn:active:not(:disabled),
 .play-button:active,
-.expand-toggle:active,
-.velocity-toggle:active,
 .pattern-tools-toggle:active {
   scale: var(--motion-press-scale);
 }
@@ -60,6 +57,7 @@
 @media (prefers-reduced-motion: reduce) {
   .plock-inline,
   .dock-tool-button.paste,
+  .track-action.paste,
   .drawer-action-btn-compact.primary {
     animation: none;
   }
@@ -68,8 +66,6 @@
   .control-group-btn,
   .session-btn,
   .play-button,
-  .expand-toggle,
-  .velocity-toggle,
   .pattern-tools-toggle {
     transition: none;
   }
@@ -78,8 +74,6 @@
   .control-group-btn:active:not(:disabled),
   .session-btn:active:not(:disabled),
   .play-button:active,
-  .expand-toggle:active,
-  .velocity-toggle:active,
   .pattern-tools-toggle:active {
     scale: 1;
   }

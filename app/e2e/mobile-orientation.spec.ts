@@ -495,7 +495,17 @@ test.describe('Landscape editor dock', () => {
     await expect(page.locator('.track-row-wrapper')).toHaveCount(2);
   });
 
-  test('the ♪ toggle opens a bottom dock about 45% of the viewport tall, inert while closed @blocking', async ({ page }) => {
+  /** A landscape row has no Notes box: the name opens the editor, and Notes is a pane chip away. */
+  async function openLandscapeNotes(page: Page) {
+    const dock = page.getByTestId('editor-dock');
+    await leadRow(page).locator('.track-name').click();
+    await expect(dock).toHaveAttribute('data-pane', 'track');
+    await dock.getByRole('group', { name: 'Dock pane' }).getByRole('button', { name: 'Notes', exact: true }).click();
+    await expect(dock).toHaveAttribute('data-pane', 'notes');
+    await expect(dock.locator('.piano-roll-editor')).toBeVisible();
+  }
+
+  test('the name opens a bottom dock about 45% of the viewport tall, inert while closed @blocking', async ({ page }) => {
     const dock = page.getByTestId('editor-dock');
     await expect(dock).toHaveAttribute('aria-hidden', 'true');
     await expect(dock).toHaveAttribute('inert', '');
@@ -504,19 +514,25 @@ test.describe('Landscape editor dock', () => {
       expect(await page.evaluate(() => document.activeElement?.closest('[inert]') === null)).toBe(true);
     }
 
-    const toggle = leadRow(page).locator('.expand-toggle');
-    await toggle.click();
+    // The row carries M, S and the name only: its view boxes are not shown.
+    await expect(leadRow(page).locator('.expand-toggle')).toBeHidden();
+    await expect(leadRow(page).locator('.tools-toggle')).toBeHidden();
+    const name = leadRow(page).locator('.track-name');
+    await name.click();
     await expect(dock).toHaveClass(/\bopen\b/);
     await expect(dock).not.toHaveAttribute('aria-hidden', 'true');
-    await expect(dock).toHaveAttribute('data-pane', 'notes');
-    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(dock).toHaveAttribute('data-pane', 'track');
+    await expect(name).toHaveAttribute('aria-expanded', 'true');
     await expect(leadRow(page)).toHaveClass(/\bdocked\b/);
+    await dock.getByRole('group', { name: 'Dock pane' }).getByRole('button', { name: 'Notes', exact: true }).click();
+    await expect(dock).toHaveAttribute('data-pane', 'notes');
+    await expect(name).toHaveAttribute('aria-expanded', 'false');
     await expect(dock.locator('.piano-roll-editor')).toBeVisible();
     // One height in landscape: no detent toggle.
     await expect(dock.getByRole('button', { name: /^(Tall|Compact)$/ })).toHaveCount(0);
 
     // Pinned to the bottom of the viewport at about 45% of its height, over
-    // the rows' scroller, with the same 134px keyboard column as the rows.
+    // the rows' scroller, with the same 216px keyboard column as the rows.
     await expect.poll(async () => {
       const box = await dock.boundingBox();
       return box ? Math.round(box.height) : 0;
@@ -530,7 +546,8 @@ test.describe('Landscape editor dock', () => {
     expect(Math.abs(dockBox!.y + dockBox!.height - LANDSCAPE_VIEWPORT.height)).toBeLessThanOrEqual(1);
     expect(dockBox!.height).toBeLessThanOrEqual(Math.ceil(LANDSCAPE_VIEWPORT.height * 0.45) + 2);
     expect(Math.abs(dockBox!.x - tracksBox!.x)).toBeLessThanOrEqual(1);
-    expect(keys!.width).toBeCloseTo(134, 0);
+    expect(keys!.width).toBeCloseTo(216, 0);
+    expect(column!.width).toBeCloseTo(216, 0);
     expect(Math.abs(keys!.x - column!.x)).toBeLessThanOrEqual(1);
     // The docked row is in view above the dock.
     await expect.poll(async () => {
@@ -538,15 +555,17 @@ test.describe('Landscape editor dock', () => {
       return row ? row.y + row.height <= dockBox!.y + 1 && row.y >= 0 : false;
     }).toBe(true);
 
-    await toggle.click();
+    // From Notes the name returns to the Track pane; pressed again, it closes.
+    await name.click();
+    await expect(dock).toHaveAttribute('data-pane', 'track');
+    await name.click();
     await expect(dock).not.toHaveClass(/\bopen\b/);
     await expect(dock).toHaveAttribute('inert', '');
   });
 
   test('the roll scrolls with the docked row in both directions, columns aligned @blocking', async ({ page }) => {
-    await leadRow(page).locator('.expand-toggle').click();
+    await openLandscapeNotes(page);
     const dock = page.getByTestId('editor-dock');
-    await expect(dock.locator('.piano-roll-editor')).toBeVisible();
     const steps = leadRow(page).locator('.steps');
     const body = dock.locator('.dock-body');
 

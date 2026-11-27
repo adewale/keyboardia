@@ -68,48 +68,59 @@ vi.mock('./PortraitGrid', () => ({ PortraitGrid: () => null }));
 
 interface StubRowProps {
   track: Track;
-  isDocked?: boolean;
-  onToggleDock?: () => void;
-  onOpenDock?: () => void;
+  dockedPane?: 'notes' | 'step' | 'track' | null;
+  onToggleNotes?: () => void;
+  onOpenTrackPane?: () => void;
+  onToggleTrackPane?: () => void;
   dockSelectedStep?: number | null;
   onSelectDockStep?: (step: number) => void;
-  isInstrumentPickerOpen?: boolean;
-  onToggleInstrumentPicker?: (opener: HTMLElement) => void;
-  isTrackPaneDocked?: boolean;
-  onToggleTrackPane?: () => void;
+  isCopySource?: boolean;
+  copySourceName?: string | null;
+  onToggleCopy?: () => void;
+  onPaste?: () => void;
+  onClear?: () => void;
+  onDelete?: () => void;
 }
 
-// A row reduced to the dock contract: the wrapper class, the pitch toggle
-// (melodic rows only), the name, the badge, step 0's cell and its Shift+click.
-// The row has no actions: Copy, Clear and Delete live in the Track pane.
+// A row reduced to the dock contract: the wrapper class, the Notes box
+// (melodic rows only here; the real row keeps a disabled one on drums), the
+// Tools box, the name (which no longer docks), the landscape name, the row's
+// Copy/Paste, Clear and Delete, step 0's cell and its Shift+click.
 vi.mock('./TrackRow', () => ({
   TrackRow: ({
-    track, isDocked, onToggleDock, onOpenDock, dockSelectedStep, onSelectDockStep,
-    isInstrumentPickerOpen, onToggleInstrumentPicker, isTrackPaneDocked, onToggleTrackPane,
+    track, dockedPane, onToggleNotes, onOpenTrackPane, onToggleTrackPane, dockSelectedStep, onSelectDockStep,
+    isCopySource, copySourceName, onToggleCopy, onPaste, onClear, onDelete,
   }: StubRowProps) => (
     <div
-      className={`track-row-wrapper${isDocked ? ' docked' : ''}`}
+      className={`track-row-wrapper${dockedPane ? ' docked' : ''}`}
       data-testid={`row-${track.id}`}
       data-track-id={track.id}
+      data-docked-pane={dockedPane ?? ''}
       data-selected-step={dockSelectedStep ?? ''}
     >
       {!track.sampleId.startsWith('kick') && (
         <button
-          className={`expand-toggle${isDocked ? ' expanded' : ''}`}
+          className={`expand-toggle${dockedPane === 'notes' ? ' expanded' : ''}`}
           data-dock-toggle={track.id}
-          onClick={onToggleDock}
+          onClick={onToggleNotes}
         >
           pitch {track.name}
         </button>
       )}
-      <span className="track-name" tabIndex={0} onClick={onOpenDock}>name {track.name}</span>
-      <button aria-expanded={isTrackPaneDocked} onClick={onToggleTrackPane}>landscape name {track.name}</button>
       <button
-        aria-expanded={isInstrumentPickerOpen}
-        onClick={(event) => onToggleInstrumentPicker?.(event.currentTarget)}
+        className={`tools-toggle${dockedPane === 'track' ? ' expanded' : ''}`}
+        data-dock-tools={track.id}
+        onClick={onOpenTrackPane}
       >
-        badge {track.name}
+        tools {track.name}
       </button>
+      <span className="track-name" tabIndex={0}>name {track.name}</span>
+      <button aria-expanded={dockedPane === 'track'} onClick={onToggleTrackPane}>landscape name {track.name}</button>
+      {copySourceName
+        ? <button onClick={onPaste}>row paste {copySourceName} into {track.name}</button>
+        : <button aria-pressed={!!isCopySource} onClick={onToggleCopy}>row copy {track.name}</button>}
+      <button onClick={onClear}>row clear {track.name}</button>
+      <button onClick={onDelete}>row delete {track.name}</button>
       <button data-step-index={0}>cell {track.name} 0</button>
       <button onClick={() => onSelectDockStep?.(0)}>shift-click {track.name} 0</button>
     </div>
@@ -236,7 +247,7 @@ describe('StepSequencer editor dock', () => {
     expect(tabs.map(tab => tab.getAttribute('data-category'))).toEqual(['leads', 'drums', 'bass']);
   });
 
-  it('switches track from another row, from a dock tab and from a name', () => {
+  it('switches track from another row\'s Notes box, from a dock tab and from a Tools box', () => {
     render(<StepSequencer />);
     fireEvent.click(screen.getByText('pitch Lead'));
 
@@ -249,11 +260,16 @@ describe('StepSequencer editor dock', () => {
     fireEvent.click(within(screen.getByRole('group', { name: 'Docked track' })).getByRole('button', { name: 'Lead' }));
     expect(dockedRows()).toEqual(['row-lead']);
 
-    fireEvent.click(screen.getByText('name Bass'));
+    fireEvent.click(screen.getByText('tools Bass'));
     expect(dockedRows()).toEqual(['row-bass']);
-    // The name only opens; clicking it again keeps the dock open.
-    fireEvent.click(screen.getByText('name Bass'));
+    expect(screen.getByTestId('row-bass').getAttribute('data-docked-pane')).toBe('track');
+    // Tools only opens; pressing it again keeps the dock open.
+    fireEvent.click(screen.getByText('tools Bass'));
     expect(isOpen()).toBe(true);
+
+    // The name is not a way into the dock: it previews the instrument.
+    fireEvent.click(screen.getByText('name Lead'));
+    expect(dockedRows()).toEqual(['row-bass']);
   });
 
   it('closes from the docked row toggle, the close button and Escape inside the dock', () => {
@@ -335,7 +351,7 @@ describe('StepSequencer editor dock', () => {
   it('hands focus to the next row, or the previous after the last, when Delete in the Track pane removes the docked track', () => {
     render(<StepSequencer />);
     // A drum docks on its Track pane.
-    fireEvent.click(screen.getByText('name Kick'));
+    fireEvent.click(screen.getByText('tools Kick'));
     const remove = within(tools()).getByRole('button', { name: 'Delete' });
     remove.focus();
     fireEvent.click(remove);
@@ -350,7 +366,8 @@ describe('StepSequencer editor dock', () => {
     removeLast.focus();
     fireEvent.click(removeLast);
     act(() => { vi.advanceTimersByTime(50); });
-    expect(document.activeElement).toBe(screen.getByText('name Kick'));
+    // The stubbed drum row has no Notes box, so its Tools box takes focus.
+    expect(document.activeElement).toBe(screen.getByText('tools Kick'));
   });
 
   it('closes when a collaborator deletes the docked track, and survives a reorder', () => {
@@ -591,13 +608,13 @@ describe('StepSequencer editor dock panes', () => {
     fireEvent.keyDown(pitch, { key: 'Escape' });
     expect(isOpen()).toBe(false);
     act(() => { vi.advanceTimersByTime(50); });
-    // A drum row has no pitch toggle, so focus goes to its name.
-    expect(document.activeElement).toBe(screen.getByText('name Kick'));
+    // A drum row's Notes box cannot take focus, so it goes to its Tools box.
+    expect(document.activeElement).toBe(screen.getByText('tools Kick'));
   });
 
-  it('shows Track for a drum track docked from its name', () => {
+  it('shows Track for a drum track docked from its Tools box', () => {
     render(<StepSequencer />);
-    fireEvent.click(screen.getByText('name Kick'));
+    fireEvent.click(screen.getByText('tools Kick'));
 
     expect(pane()).toBe('track');
     expect(paneChip('Track').getAttribute('aria-pressed')).toBe('true');
@@ -606,8 +623,20 @@ describe('StepSequencer editor dock panes', () => {
     expect(within(tools()).getByText('Steps')).toBeTruthy();
     expect(within(tools()).getByRole('button', { name: 'Rotate pattern right' })).toBeTruthy();
 
-    // Docking a melodic track from a tab returns to its Notes.
+    // Tools chose the Track pane, so a tab to a melodic track keeps it.
     fireEvent.click(within(screen.getByRole('group', { name: 'Docked track' })).getByRole('button', { name: 'Lead' }));
+    expect(pane()).toBe('track');
+  });
+
+  it('shows Track in place of Notes for a drum reached from a tab, and Notes again on the way back', () => {
+    render(<StepSequencer />);
+    fireEvent.click(screen.getByText('pitch Lead'));
+    const tab = (name: string) => within(screen.getByRole('group', { name: 'Docked track' })).getByRole('button', { name });
+
+    fireEvent.click(tab('Kick'));
+    expect(pane()).toBe('track');
+    expect(screen.getByTestId('row-kick').getAttribute('data-docked-pane')).toBe('track');
+    fireEvent.click(tab('Lead'));
     expect(pane()).toBe('notes');
   });
 
@@ -637,8 +666,7 @@ describe('StepSequencer editor dock panes', () => {
     fireEvent.click(screen.getByText('pitch Bass'));
     fireEvent.click(paneChip('Track'));
     fireEvent.click(within(tools()).getByRole('button', { name: 'Copy' }));
-    fireEvent.click(screen.getByText('name Lead'));
-    if (pane() !== 'track') fireEvent.click(paneChip('Track'));
+    fireEvent.click(screen.getByText('tools Lead'));
     expect(within(tools()).getByRole('button', { name: 'Paste' })).toBeTruthy();
 
     mocks.state.tracks = [lead, kick];
@@ -661,8 +689,7 @@ describe('StepSequencer editor dock panes', () => {
     expect(mocks.dispatch).toHaveBeenCalledWith({ type: 'DELETE_TRACK', trackId: 'bass' });
     // The reducer is mocked, so Bass stays in state: only the delete handler
     // can have ended copy mode here.
-    fireEvent.click(screen.getByText('name Lead'));
-    if (pane() !== 'track') fireEvent.click(paneChip('Track'));
+    fireEvent.click(screen.getByText('tools Lead'));
     expect(within(tools()).queryByRole('button', { name: 'Paste' })).toBeNull();
     expect(within(tools()).getByRole('button', { name: 'Copy' })).toBeTruthy();
   });
@@ -675,41 +702,80 @@ describe('StepSequencer editor dock panes', () => {
     fireEvent.click(paneChip('Track'));
     expect(within(tools()).queryByText('Harmonicity')).toBeNull();
 
-    fireEvent.click(screen.getByText('pitch Bell'));
+    fireEvent.click(screen.getByText('tools Bell'));
     fireEvent.change(within(tools()).getByRole('slider', { name: /Harmonicity/ }), { target: { value: '4' } });
     expect(mocks.dispatch).toHaveBeenCalledWith({
       type: 'SET_FM_PARAMS', trackId: 'fm', fmParams: { harmonicity: 4, modulationIndex: 14 },
     });
   });
 
-  it('opens the instrument picker in the Track pane from the row badge and commits a choice', () => {
+  it('opens the instrument picker from the Track pane\'s Instrument button and commits a choice', () => {
     render(<StepSequencer />);
-    const badge = screen.getByText('badge Kick');
-    fireEvent.click(badge);
-
-    expect(isOpen()).toBe(true);
+    fireEvent.click(screen.getByText('tools Kick'));
     expect(pane()).toBe('track');
-    expect(badge.getAttribute('aria-expanded')).toBe('true');
+    const instrumentButton = () => within(tools()).getByTestId('dock-change-instrument-kick');
+    expect(dockEl().querySelector('#dock-instrument-picker')).toBeNull();
+
+    fireEvent.click(instrumentButton());
+    expect(instrumentButton().getAttribute('aria-expanded')).toBe('true');
     const picker = dockEl().querySelector('#dock-instrument-picker')!;
     expect(within(picker as HTMLElement).getByTestId('set-instrument-kick').getAttribute('aria-current')).toBe('true');
-    const instrumentButton = within(tools()).getByTestId('dock-change-instrument-kick');
-    expect(instrumentButton.getAttribute('aria-expanded')).toBe('true');
 
     fireEvent.click(within(picker as HTMLElement).getByTestId('set-instrument-sampled:808-kick'));
     expect(mocks.dispatch).toHaveBeenCalledWith(expect.objectContaining({
       type: 'SET_TRACK_INSTRUMENT', trackId: 'kick', sampleId: 'sampled:808-kick',
     }));
     expect(dockEl().querySelector('#dock-instrument-picker')).toBeNull();
-    expect(badge.getAttribute('aria-expanded')).toBe('false');
     act(() => { vi.advanceTimersByTime(50); });
-    expect(document.activeElement).toBe(badge);
+    expect(document.activeElement).toBe(instrumentButton());
 
-    // The badge again opens it; the badge once more closes it, keeping the dock.
-    fireEvent.click(badge);
+    // The button again opens it; once more closes it, keeping the dock.
+    fireEvent.click(instrumentButton());
     expect(dockEl().querySelector('#dock-instrument-picker')).not.toBeNull();
-    fireEvent.click(badge);
+    fireEvent.click(instrumentButton());
     expect(dockEl().querySelector('#dock-instrument-picker')).toBeNull();
     expect(isOpen()).toBe(true);
+  });
+
+  it('wires the row\'s own Copy, Paste, Clear and Delete to that row', () => {
+    render(<StepSequencer />);
+
+    // Copy on Bass makes it the source; every other row then offers Paste.
+    fireEvent.click(screen.getByText('row copy Bass'));
+    expect(screen.getByText('row copy Bass').getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByText('row paste Bass into Lead')).toBeTruthy();
+    expect(screen.getByText('row paste Bass into Kick')).toBeTruthy();
+    // The dock stays closed: copying does not navigate.
+    expect(isOpen()).toBe(false);
+
+    fireEvent.click(screen.getByText('row paste Bass into Lead'));
+    expect(mocks.dispatch).toHaveBeenCalledWith({ type: 'COPY_SEQUENCE', fromTrackId: 'bass', toTrackId: 'lead' });
+    // A paste ends copy mode.
+    expect(screen.getByText('row copy Lead')).toBeTruthy();
+    expect(screen.getByText('row copy Bass').getAttribute('aria-pressed')).toBe('false');
+
+    // Copy pressed again on the source cancels.
+    fireEvent.click(screen.getByText('row copy Bass'));
+    fireEvent.click(screen.getByText('row copy Bass'));
+    expect(screen.getByText('row copy Bass').getAttribute('aria-pressed')).toBe('false');
+    expect(screen.queryByText('row paste Bass into Lead')).toBeNull();
+
+    fireEvent.click(screen.getByText('row clear Kick'));
+    expect(mocks.dispatch).toHaveBeenCalledWith({ type: 'CLEAR_TRACK', trackId: 'kick' });
+    fireEvent.click(screen.getByText('row delete Kick'));
+    expect(mocks.dispatch).toHaveBeenCalledWith({ type: 'DELETE_TRACK', trackId: 'kick' });
+  });
+
+  it('ends copy mode when the source row is deleted from the row', () => {
+    render(<StepSequencer />);
+    fireEvent.click(screen.getByText('row copy Bass'));
+    expect(screen.getByText('row paste Bass into Lead')).toBeTruthy();
+
+    fireEvent.click(screen.getByText('row delete Bass'));
+    expect(mocks.dispatch).toHaveBeenCalledWith({ type: 'DELETE_TRACK', trackId: 'bass' });
+    // The reducer is mocked, so Bass stays in state: only the delete handler
+    // can have ended copy mode here.
+    expect(screen.queryByText('row paste Bass into Lead')).toBeNull();
   });
 
   it('renders every pane read-only in a published session', () => {
@@ -775,7 +841,8 @@ describe('StepSequencer editor dock in landscape', () => {
   it('keeps the dock and its picker across a rotation from desktop', () => {
     mocks.orientation = 'desktop';
     const { rerender } = render(<StepSequencer />);
-    fireEvent.click(screen.getByText('badge Lead'));
+    fireEvent.click(screen.getByText('tools Lead'));
+    fireEvent.click(within(tools()).getByTestId('dock-change-instrument-lead'));
     expect(dockEl().querySelector('#dock-instrument-picker')).not.toBeNull();
 
     mocks.orientation = 'landscape';

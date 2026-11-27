@@ -1,22 +1,25 @@
 import { describe, expect, it } from 'vitest';
 import {
   CELL_GAP,
-  DESKTOP_STEP_GEOMETRY as D,
-  MOBILE_STEP_GEOMETRY as M,
+  STEP_GEOMETRY as D,
   cellWidth,
   gridWidth,
   spanWidth,
   stepToX,
   xToStep,
+  type StepGeometry,
 } from './step-geometry';
 
+/** A second geometry, so the functions are shown to read theirs from the argument. */
+const M: StepGeometry = { stepPitch: 47, pageGap: 8, stepsPerPage: 16 };
+
 describe('step geometry', () => {
-  it('uses the cells of StepCell.css: 36px and 44px cells, 3px gaps, an 8px page gap', () => {
+  it('uses the cells of StepCell.css: 36px cells, 3px gaps, an 8px page gap', () => {
     expect(cellWidth(D)).toBe(36);
+    expect(D.stepPitch).toBe(39);
     expect(cellWidth(M)).toBe(44);
     expect(CELL_GAP).toBe(3);
     expect(D.pageGap).toBe(8);
-    expect(M.pageGap).toBe(8);
     expect(D.stepsPerPage).toBe(16);
   });
 

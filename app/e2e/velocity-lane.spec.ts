@@ -73,7 +73,8 @@ test.describe('Velocity Lane', () => {
   test('should display velocity toggle button on tracks', async ({ page }) => {
     const velocityToggle = page.locator('.velocity-toggle').first();
     await expect(velocityToggle).toBeVisible();
-    await expect(velocityToggle).toHaveAttribute('title', 'Velocity lane (visual dynamics editing)');
+    await expect(velocityToggle).toHaveAttribute('title', 'Velocity lane');
+    await expect(velocityToggle).toHaveAttribute('aria-expanded', 'false');
   });
 
   test('should expand velocity lane when toggle is clicked', async ({ page }) => {

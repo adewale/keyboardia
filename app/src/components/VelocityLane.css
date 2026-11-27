@@ -94,41 +94,6 @@
   box-shadow: 0 0 4px rgba(231, 76, 60, 0.4);
 }
 
-/* Velocity lane toggle button (in track controls) */
-/* Phase 31: Unified button size of 36px to match mute/solo buttons */
-.velocity-toggle {
-  width: 36px;
-  height: 36px;
-  border: 1px solid var(--color-border-hover);
-  border-radius: 4px;
-  background: transparent;
-  color: var(--color-text-muted);
-  font-size: 11px;
-  font-weight: bold;
-  cursor: pointer;
-  transition: all 0.15s ease;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.velocity-toggle:hover {
-  border-color: var(--color-text-muted);
-  color: var(--color-text-muted);
-}
-
-.velocity-toggle.expanded {
-  background: var(--color-surface-active);
-  border-color: var(--color-text-muted);
-  color: var(--color-text);
-}
-
-.velocity-toggle.expanded:hover {
-  background: var(--color-surface-active);
-  filter: brightness(1.1);
-}
-
 /* Mobile: Hide velocity lane (use per-step p-lock instead) */
 @media (max-width: 768px) {
   .velocity-lane {

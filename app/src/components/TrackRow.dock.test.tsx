@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 /**
- * Editor dock (specs/PIANO-ROLL-DOCK.md, phases 2, 6 and 7): the row no longer
- * owns a pitch panel, a p-lock strip, pattern tools or an FM panel. Its pitch
- * toggle, name and step cells ask StepSequencer to dock the track, and the row
- * shows the docked state it is given.
+ * Editor dock (specs/PIANO-ROLL-DOCK.md): the row owns no pitch panel, p-lock
+ * strip, pattern tools or FM panel. Its Notes and Tools boxes, its value
+ * chips and its step cells ask StepSequencer to dock the track, the row shows
+ * the docked state it is given, and the name previews without docking.
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -15,9 +15,16 @@ vi.mock('../audio/prepare-instrument', () => ({
   prepareInstrument: vi.fn(),
 }));
 
+const previewInstrument = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock('../audio/audioTriggers', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../audio/audioTriggers')>()),
+  previewInstrument,
+}));
+
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  previewInstrument.mockClear();
 });
 
 function makeTrack(overrides: Partial<Track> = {}): Track {
@@ -102,29 +109,48 @@ describe('TrackRow and the editor dock', () => {
     expect(selected).toEqual(['4']);
   });
 
-  it('asks to toggle the dock from the pitch toggle', () => {
-    const onToggleDock = vi.fn();
-    renderRow({ onToggleDock });
+  it('asks for Notes from the Notes box', () => {
+    const onToggleNotes = vi.fn();
+    renderRow({ onToggleNotes });
 
-    const toggle = screen.getByRole('button', { name: 'Open pitch editor' });
-    expect(toggle.getAttribute('aria-controls')).toBe('editor-dock');
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    expect(toggle.classList.contains('expanded')).toBe(false);
-    // Lesson 61: the toggle sits on the placed controls line of .track-left.
-    expect(toggle.parentElement?.classList.contains('track-disclosure-group')).toBe(true);
-    expect(toggle.closest('.track-controls')?.parentElement?.classList.contains('track-left')).toBe(true);
+    const notes = screen.getByRole('button', { name: 'Notes: the piano roll for Lead' });
+    expect(notes.getAttribute('aria-controls')).toBe('editor-dock');
+    expect(notes.getAttribute('aria-pressed')).toBe('false');
+    expect(notes.getAttribute('aria-expanded')).toBe('false');
+    expect(notes.classList.contains('expanded')).toBe(false);
+    // Lesson 61: the box sits in a placed tray of .track-left.
+    expect(notes.parentElement?.classList.contains('track-view-tray')).toBe(true);
+    expect(notes.parentElement?.parentElement?.classList.contains('track-left')).toBe(true);
 
-    fireEvent.click(toggle);
-    expect(onToggleDock).toHaveBeenCalledOnce();
+    fireEvent.click(notes);
+    expect(onToggleNotes).toHaveBeenCalledOnce();
   });
 
-  it('shows the docked state: outline class, expanded toggle', () => {
-    const { container } = renderRow({ isDocked: true });
+  it('fills the Notes box only while this track is docked in Notes', () => {
+    const { container } = renderRow({ dockedPane: 'notes' });
 
     expect(container.querySelector('.track-row-wrapper')?.classList.contains('docked')).toBe(true);
-    const toggle = screen.getByRole('button', { name: 'Close pitch editor' });
-    expect(toggle.classList.contains('expanded')).toBe(true);
-    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    const notes = screen.getByRole('button', { name: 'Notes: the piano roll for Lead' });
+    expect(notes.classList.contains('expanded')).toBe(true);
+    expect(notes.getAttribute('aria-pressed')).toBe('true');
+    const tools = screen.getByRole('button', { name: 'Tools for Lead' });
+    expect(tools.classList.contains('expanded')).toBe(false);
+    expect(tools.getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('fills the Tools box only while this track is docked in Track', () => {
+    const { container } = renderRow({ dockedPane: 'track' });
+
+    expect(container.querySelector('.track-row-wrapper')?.classList.contains('docked')).toBe(true);
+    expect(screen.getByRole('button', { name: 'Tools for Lead' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Notes: the piano roll for Lead' }).getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('is docked in Step with neither view box filled', () => {
+    const { container } = renderRow({ dockedPane: 'step' });
+
+    expect(container.querySelector('.track-row-wrapper')?.classList.contains('docked')).toBe(true);
+    expect(container.querySelectorAll('.track-view-tray .expanded')).toHaveLength(0);
   });
 
   it('is not docked by default', () => {
@@ -133,25 +159,50 @@ describe('TrackRow and the editor dock', () => {
     expect(container.querySelector('.track-row-wrapper')?.classList.contains('docked')).toBe(false);
   });
 
-  it('docks a melodic track when its name is clicked', () => {
+  it('previews from the name after the rename window, without docking', () => {
     vi.useFakeTimers();
-    const onOpenDock = vi.fn();
-    const { container } = renderRow({ onOpenDock });
+    const onToggleNotes = vi.fn();
+    const onOpenTrackPane = vi.fn();
+    const onToggleTrackPane = vi.fn();
+    const { container } = renderRow({ onToggleNotes, onOpenTrackPane, onToggleTrackPane });
 
     fireEvent.click(container.querySelector('.track-name')!);
     // The name waits out the double-click window before acting.
-    act(() => { vi.advanceTimersByTime(250); });
-    expect(onOpenDock).toHaveBeenCalledOnce();
+    act(() => { vi.advanceTimersByTime(199); });
+    expect(previewInstrument).not.toHaveBeenCalled();
+    act(() => { vi.advanceTimersByTime(1); });
+    expect(previewInstrument).toHaveBeenCalledOnce();
+    expect(previewInstrument).toHaveBeenCalledWith('preview_transpose', expect.objectContaining({ sampleId: 'synth:lead', pitch: 0 }));
+    expect(onToggleNotes).not.toHaveBeenCalled();
+    expect(onOpenTrackPane).not.toHaveBeenCalled();
+    expect(onToggleTrackPane).not.toHaveBeenCalled();
   });
 
-  it('docks a drum track from its name, but gives it no pitch toggle', () => {
+  it('previews a drum from its name too, and its Notes box cannot be pressed', () => {
     vi.useFakeTimers();
-    const onOpenDock = vi.fn();
-    const { container } = renderRow({ track: makeTrack({ id: 'kick', name: 'Kick', sampleId: 'kick' }), onOpenDock });
+    const onToggleNotes = vi.fn();
+    const { container } = renderRow({ track: makeTrack({ id: 'kick', name: 'Kick', sampleId: 'kick' }), onToggleNotes });
 
-    expect(screen.queryByRole('button', { name: 'Open pitch editor' })).toBeNull();
+    const notes = screen.getByRole('button', { name: 'No pitch view for Kick' });
+    fireEvent.click(notes);
+    expect(onToggleNotes).not.toHaveBeenCalled();
+
     fireEvent.click(container.querySelector('.track-name')!);
-    act(() => { vi.advanceTimersByTime(250); });
-    expect(onOpenDock).toHaveBeenCalledOnce();
+    act(() => { vi.advanceTimersByTime(200); });
+    expect(previewInstrument).toHaveBeenCalledWith('preview_transpose', expect.objectContaining({ sampleId: 'kick' }));
+  });
+
+  it('opens the editor from the name in landscape instead of previewing', () => {
+    vi.useFakeTimers();
+    const onToggleTrackPane = vi.fn();
+    const { container } = renderRow({ orientationMode: 'landscape', onToggleTrackPane, dockedPane: 'track' });
+
+    const name = container.querySelector('.track-name')!;
+    expect(name.getAttribute('aria-expanded')).toBe('true');
+    expect(name.getAttribute('aria-controls')).toBe('editor-dock');
+    fireEvent.click(name);
+    act(() => { vi.advanceTimersByTime(200); });
+    expect(onToggleTrackPane).toHaveBeenCalledOnce();
+    expect(previewInstrument).not.toHaveBeenCalled();
   });
 });

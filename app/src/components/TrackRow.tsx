@@ -3,8 +3,8 @@ import type { Track, ParameterLock, ScaleState, LoopRegion } from '../types';
 import { STEPS_PER_PAGE, HIDE_PLAYHEAD_ON_SILENT_TRACKS } from '../types';
 import { StepCell } from './StepCell';
 import { computeStepContours } from './step-contour';
-import { EDITOR_DOCK_ID } from './editor-dock-state';
-import { DOCK_INSTRUMENT_PICKER_ID } from './DockPanes';
+import { EDITOR_DOCK_ID, type DockPane } from './editor-dock-state';
+import { Clear, Copy, Delete, LaneView, NotesView, Paste, Tools } from '../icons';
 import { VelocityLane } from './VelocityLane';
 import { TrackNameEditor } from './TrackNameEditor';
 import { previewInstrument } from '../audio/audioTriggers';
@@ -21,7 +21,7 @@ import { features } from '../config/features';
 import { useDragToPaint } from './useDragToPaint';
 import './TrackRow.css';
 import './VelocityLane.css';
-// The transpose and step-count dropdowns moved to the dock's Track pane; their
+// The transpose and step-count dropdowns live in the dock's Track pane; their
 // styles (and the shared dropdown recipe, first) stay imported here so the
 // production stylesheet order does not depend on when the dock loads
 // (lesson 63).
@@ -29,23 +29,10 @@ import './Dropdown.css';
 import './StepCountDropdown.css';
 import './TransposeDropdown.css';
 
-/**
- * The short engine label on line two of the control block: what kind of
- * instrument plays this track. The full name is in the badge's tooltip.
- */
-function getInstrumentBadge(sampleId: string): string {
-  if (sampleId.startsWith('tone:fm-')) return 'FM';
-  if (sampleId.startsWith('tone:')) return 'TON';
-  if (sampleId.startsWith('advanced:')) return 'ADV';
-  if (sampleId.startsWith('synth:')) return 'SYN';
-  if (/^(mic:|recording-|slice-)/.test(sampleId)) return 'REC';
-  return 'SMP';
-}
-
-/** Line one's transpose readout: blank at 0, otherwise signed semitones. */
-function formatTransposeReadout(transpose: number): string | null {
-  if (!Number.isFinite(transpose) || transpose === 0) return null;
-  return transpose > 0 ? `+${transpose}` : `${transpose}`;
+/** The tile's transpose chip: signed semitones with a true minus, `+0` at rest. */
+function formatTranspose(transpose: number): string {
+  if (!Number.isFinite(transpose) || transpose === 0) return '+0';
+  return transpose > 0 ? `+${transpose}` : `\u2212${Math.abs(transpose)}`;
 }
 
 interface TrackRowProps {
@@ -65,17 +52,6 @@ interface TrackRowProps {
   scale?: ScaleState; // Phase 29E: Scale state for Key Assistant
   // Phase 31D: Editing conveniences
   onSetName?: (name: string) => void;
-  /**
-   * Change instrument (issue #63). Absent for a published session, which is
-   * what hides the control — the same mechanism that hides Delete. The badge
-   * opens the picker in the dock (onToggleInstrumentPicker); landscape hides
-   * the badge and reaches the same picker from the dock's Track pane.
-   */
-  onSetInstrument?: (sampleId: string) => void;
-  /** True while the dock's Track pane shows this track's instrument picker. */
-  isInstrumentPickerOpen?: boolean;
-  /** The badge: open (or close) this track's instrument picker in the dock. */
-  onToggleInstrumentPicker?: (opener: HTMLElement) => void;
   // Phase 31F: Multi-select support
   selectedSteps?: Set<number>; // Set of selected step indices for this track
   selectionAnchor?: number | null; // Anchor step for Shift+extend
@@ -92,22 +68,33 @@ interface TrackRowProps {
   onDragLeave?: () => void; // BUG2-FIX: Clear target when cursor leaves track
   orientationMode?: 'portrait' | 'landscape' | 'desktop';
   /**
-   * Editor dock (specs/PIANO-ROLL-DOCK.md). The pitch editor no longer opens
-   * under the row: the row asks StepSequencer to dock it.
-   * `isDocked` is true while the open dock shows this track.
+   * Editor dock (specs/PIANO-ROLL-DOCK.md). Editors never open under the row:
+   * the tile's boxes ask StepSequencer to dock this track.
+   * `dockedPane` is the pane the open dock shows for this track, or null when
+   * the dock is closed or shows another track.
    */
-  isDocked?: boolean;
-  /** The pitch toggle: dock this track, or close the dock if it already shows it. */
-  onToggleDock?: () => void;
-  /** Clicking a track's name on desktop: dock this track (never closes). */
-  onOpenDock?: () => void;
-  /** True while the open dock shows this track's Track pane. */
-  isTrackPaneDocked?: boolean;
+  dockedPane?: DockPane | null;
+  /** The Notes box: the piano roll for this track, or close it when it already shows. */
+  onToggleNotes?: () => void;
+  /** Tools, transpose and steps: this track's Track pane (never closes). */
+  onOpenTrackPane?: () => void;
   /**
    * Tapping a track's name in landscape: the dock's Track pane for this
    * track, or close it if it already shows (the landscape drawer's toggle).
    */
   onToggleTrackPane?: () => void;
+  /**
+   * Row actions (the tile's line-two tray). `copySourceName` is the name of
+   * the track a copy started from while that is another track, which turns
+   * this row's Copy into Paste.
+   */
+  copySourceName?: string | null;
+  /** Copy: start a copy from this row; pressed again on the source, cancel it. */
+  onToggleCopy?: () => void;
+  /** Paste the copy source's pattern into this row. */
+  onPaste?: () => void;
+  onClear?: () => void;
+  onDelete?: () => void;
   /**
    * The step the dock's Step pane edits on this track, or null. The cell
    * keeps its selection ring while the pane shows it.
@@ -135,9 +122,6 @@ export const TrackRow = React.memo(function TrackRow({
   onSetParameterLock,
   scale,
   onSetName,
-  onSetInstrument,
-  isInstrumentPickerOpen: isDockInstrumentPickerOpen = false,
-  onToggleInstrumentPicker,
   selectedSteps,
   selectionAnchor,
   hasSelection,
@@ -150,11 +134,15 @@ export const TrackRow = React.memo(function TrackRow({
   onDragEnd,
   onDragLeave,
   orientationMode,
-  isDocked = false,
-  onToggleDock,
-  onOpenDock,
-  isTrackPaneDocked = false,
+  dockedPane = null,
+  onToggleNotes,
+  onOpenTrackPane,
   onToggleTrackPane,
+  copySourceName = null,
+  onToggleCopy,
+  onPaste,
+  onClear,
+  onDelete,
   dockSelectedStep = null,
   onSelectDockStep,
 }: TrackRowProps) {
@@ -175,16 +163,26 @@ export const TrackRow = React.memo(function TrackRow({
     return getInstrumentCategory(track.sampleId) || 'fx';
   }, [track.sampleId]);
 
-  // Phase 31H: Calculate effective key for Per-Track Key Display
-  const effectiveKey = useMemo(() => {
-    if (!scale || isDrumInstrument(track.sampleId)) return null;
+  // Phase 31H: the root this track sounds in once transposed, for the
+  // transpose chip's tooltip.
+  const transposeTitle = useMemo(() => {
     const transpose = track.transpose ?? 0;
-    if (transpose === 0) return null; // Don't show badge if no transpose
-    return getTransposedRoot(scale.root as NoteName, transpose);
+    if (isDrumInstrument(track.sampleId)) return 'Drum tracks are not transposed';
+    if (!Number.isFinite(transpose) || transpose === 0) return 'Transpose: opens the Track pane';
+    const effectiveKey = scale ? getTransposedRoot(scale.root as NoteName, transpose) : null;
+    const amount = `Transposed ${formatTranspose(transpose)} semitones`;
+    return effectiveKey
+      ? `${amount} (effective root ${effectiveKey}, from ${scale?.root}): opens the Track pane`
+      : `${amount}: opens the Track pane`;
   }, [scale, track.sampleId, track.transpose]);
 
-  const transposeReadout = formatTransposeReadout(track.transpose ?? 0);
-  const instrumentBadge = getInstrumentBadge(track.sampleId);
+  const isDocked = dockedPane !== null;
+  const isNotesDocked = dockedPane === 'notes';
+  const isTrackPaneDocked = dockedPane === 'track';
+  const hasSteps = useMemo(
+    () => track.steps.slice(0, track.stepCount ?? STEPS_PER_PAGE).some(Boolean),
+    [track.steps, track.stepCount],
+  );
 
   // Phase 31H: Pre-compute range warnings for all steps
   // This avoids recalculating inside the render map function
@@ -235,8 +233,6 @@ export const TrackRow = React.memo(function TrackRow({
     return Array.from({ length: trackStepCount }, (_, i) => () => handleStepSelect(i));
   }, [track.stepCount, handleStepSelect]);
 
-  // Change instrument (issue #63): the badge opens the picker in the dock.
-  const canChangeInstrument = !!onSetInstrument && !readOnly;
   const isLandscape = orientationMode === 'landscape';
 
   const { handleStepsPointerMove, stepPaintStartHandlers, stepPaintEnterHandlers } = useDragToPaint({
@@ -273,13 +269,6 @@ export const TrackRow = React.memo(function TrackRow({
       duration: isSustained ? 0.3 : undefined,
     });
   }, [track.sampleId, track.id, track.transpose]);
-
-  // Editor dock: clicking a track's name previews it and docks it. A drum
-  // track docks too: its Step and Track panes apply, only Notes does not.
-  const handleNameClick = useCallback(() => {
-    void handleNamePreview();
-    onOpenDock?.();
-  }, [handleNamePreview, onOpenDock]);
 
   // Phase 31G: Drag handlers for track reordering
   // HIGH-2: Use track.id instead of trackIndex for stable references
@@ -385,133 +374,175 @@ export const TrackRow = React.memo(function TrackRow({
         className={`track-row ${track.muted ? 'muted' : ''} ${track.soloed ? 'soloed' : ''} ${isCopySource ? 'copy-source' : ''} ${isCopyTarget ? 'copy-target' : ''}`}
         data-category={instrumentCategory}
       >
-        {/* LEFT STICKY: the two-line control block (specs/PIANO-ROLL-DOCK.md).
-            Three children, each placed explicitly by TrackRow.css (lesson 61):
-            the grip spans both lines, line one is identity, line two is
-            state and disclosure. */}
-        <div className={`track-left${canChangeInstrument ? ' has-instrument-toggle' : ''}`}>
-          {/* Phase 31G: Drag handle for track reordering */}
+        {/* LEFT STICKY: the control tile (specs/PIANO-ROLL-DOCK.md, Control
+            tile). Every child is placed explicitly by TrackRow.css (lesson
+            61): the chip spans the row, line one is the name and the view
+            tray, line two is mute and solo, the two value chips and the
+            row's actions. */}
+        <div className="track-left">
+          {/* Identity chip: the category colour, and the drag handle */}
           <span
             className="track-drag-handle"
+            style={{ '--track-category-color': getInstrumentCategoryColor(track.sampleId) } as React.CSSProperties}
             title="Drag to reorder"
             aria-label="Drag to reorder track"
             onPointerDown={handleDragHandlePointerDown}
-          >
-            ⠿
-          </span>
+          />
 
-          {/* Line one, identity: category tick, name, transpose readout */}
-          <div className="track-identity">
-            <span
-              className="track-category-tick"
-              style={{ '--track-category-color': getInstrumentCategoryColor(track.sampleId) } as React.CSSProperties}
-              aria-hidden="true"
-            />
-            {/* Track name - click to preview, double-click to rename */}
-            <TrackNameEditor
-              name={track.name}
-              instrumentName={getInstrumentName(track.sampleId)}
-              sampleId={track.sampleId}
-              canRename={!!onSetName}
-              onSave={(name) => onSetName?.(name)}
-              onPreview={handleNameClick}
-              // Landscape: the name discloses the dock's Track pane, which
-              // holds the controls the row has no room for. The dock is
-              // always in the document (inert while closed).
-              onClickOverride={isLandscape ? onToggleTrackPane : undefined}
-              disclosureExpanded={isLandscape ? isTrackPaneDocked : undefined}
-              disclosureControls={isLandscape ? EDITOR_DOCK_ID : undefined}
-            />
-            {transposeReadout && (
-              <span
-                className="track-transpose-readout"
-                title={effectiveKey
-                  ? `Transposed ${transposeReadout} semitones (effective root ${effectiveKey}, from ${scale?.root})`
-                  : `Transposed ${transposeReadout} semitones`}
-                data-testid={`track-transpose-${track.id}`}
-              >
-                {transposeReadout}
-              </span>
-            )}
+          {/* Track name - click to preview, double-click to rename */}
+          <TrackNameEditor
+            name={track.name}
+            instrumentName={getInstrumentName(track.sampleId)}
+            sampleId={track.sampleId}
+            canRename={!!onSetName}
+            onSave={(name) => onSetName?.(name)}
+            onPreview={handleNamePreview}
+            // Landscape: the name discloses the dock's Track pane, which
+            // holds the controls the row has no room for. The dock is
+            // always in the document (inert while closed).
+            onClickOverride={isLandscape ? onToggleTrackPane : undefined}
+            disclosureExpanded={isLandscape ? isTrackPaneDocked : undefined}
+            disclosureControls={isLandscape ? EDITOR_DOCK_ID : undefined}
+          />
+
+          {/* Line one, right: the views. Hollow boxes that fill when open. */}
+          <div className="track-tray track-view-tray" role="group" aria-label={`${track.name} views`}>
+            <button
+              type="button"
+              className={`expand-toggle ${isNotesDocked ? 'expanded' : ''}`}
+              onClick={onToggleNotes}
+              disabled={!isMelodicTrack}
+              title={isMelodicTrack ? 'Notes' : 'No pitch view: this is a drum track'}
+              aria-label={isMelodicTrack ? `Notes: the piano roll for ${track.name}` : `No pitch view for ${track.name}`}
+              aria-pressed={isNotesDocked}
+              aria-expanded={isNotesDocked}
+              aria-controls={EDITOR_DOCK_ID}
+              data-dock-toggle={track.id}
+            >
+              <NotesView size={16} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className={`velocity-toggle ${isVelocityExpanded ? 'expanded' : ''}`}
+              onClick={() => setIsVelocityExpanded(!isVelocityExpanded)}
+              title="Velocity lane"
+              aria-label={`${track.name} velocity lane`}
+              aria-expanded={isVelocityExpanded}
+              aria-controls={`velocity-panel-${track.id}`}
+            >
+              <LaneView size={16} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className={`tools-toggle ${isTrackPaneDocked ? 'expanded' : ''}`}
+              onClick={onOpenTrackPane}
+              title="Pattern tools: opens the Track pane"
+              aria-label={`Tools for ${track.name}`}
+              aria-pressed={isTrackPaneDocked}
+              aria-controls={EDITOR_DOCK_ID}
+              data-dock-tools={track.id}
+            >
+              <Tools size={16} aria-hidden="true" />
+            </button>
           </div>
 
-          {/* Line two: the state group, then the disclosure group */}
-          <div className="track-controls">
-            <div className="track-control-group track-state-group">
-              <button
-                className={`mute-button ${track.muted ? 'active' : ''}`}
-                onClick={onToggleMute}
-                title="Mute track"
-                aria-label="Mute"
-                aria-pressed={track.muted}
-              >
-                M
-              </button>
-              <button
-                className={`solo-button ${track.soloed ? 'active' : ''}`}
-                onClick={onToggleSolo}
-                title="Solo track (hear only this)"
-                aria-label="Solo"
-                aria-pressed={track.soloed}
-              >
-                S
-              </button>
-            </div>
+          {/* Line two, left: state */}
+          <div className="track-tray track-state-tray" role="group" aria-label={`${track.name} state`}>
+            <button
+              type="button"
+              className={`mute-button ${track.muted ? 'active' : ''}`}
+              onClick={onToggleMute}
+              title="Mute track"
+              aria-label="Mute"
+              aria-pressed={track.muted}
+            >
+              M
+            </button>
+            <button
+              type="button"
+              className={`solo-button ${track.soloed ? 'active' : ''}`}
+              onClick={onToggleSolo}
+              title="Solo track (hear only this)"
+              aria-label="Solo"
+              aria-pressed={track.soloed}
+            >
+              S
+            </button>
+          </div>
 
-            <div className="track-control-group track-disclosure-group">
-              {/* The badge slot. An editable row puts the change-instrument
-                  toggle (issue #63) here, so both variants are one width. */}
-              {canChangeInstrument ? (
-                <button
-                  className={`instrument-toggle track-instrument-badge${isMelodicTrack ? '' : ' unpitched'}${isDockInstrumentPickerOpen ? ' active' : ''}`}
-                  onClick={(event) => onToggleInstrumentPicker?.(event.currentTarget)}
-                  title={`Change instrument (currently ${getInstrumentName(track.sampleId)})`}
-                  aria-label="Change instrument"
-                  aria-expanded={isDockInstrumentPickerOpen}
-                  aria-controls={isDockInstrumentPickerOpen ? DOCK_INSTRUMENT_PICKER_ID : undefined}
-                  data-testid={`change-instrument-${track.id}`}
-                >
-                  {instrumentBadge}
-                </button>
-              ) : (
-                <span
-                  className={`track-instrument-badge${isMelodicTrack ? '' : ' unpitched'}`}
-                  title={getInstrumentName(track.sampleId)}
-                >
-                  {instrumentBadge}
-                </span>
-              )}
+          {/* Line two, middle: the values, edited in the Track pane */}
+          <div className="track-tray track-value-tray" role="group" aria-label={`${track.name} values`}>
+            <button
+              type="button"
+              className="track-value-chip track-transpose-chip"
+              onClick={onOpenTrackPane}
+              disabled={!isMelodicTrack}
+              title={transposeTitle}
+              aria-label={isMelodicTrack
+                ? `Transpose ${track.name}, ${formatTranspose(track.transpose ?? 0)} semitones`
+                : `${track.name} is not transposed`}
+              data-testid={`track-transpose-${track.id}`}
+            >
+              {isMelodicTrack ? formatTranspose(track.transpose ?? 0) : '\u2014'}
+            </button>
+            <button
+              type="button"
+              className="track-value-chip track-steps-chip"
+              onClick={onOpenTrackPane}
+              title="Step count: opens the Track pane"
+              aria-label={`Step count for ${track.name}, ${track.stepCount ?? STEPS_PER_PAGE}`}
+              data-testid={`track-steps-${track.id}`}
+            >
+              {track.stepCount ?? STEPS_PER_PAGE}
+            </button>
+          </div>
 
-              {/* Pitch toggle: docks this track in the editor dock under the
-                  grid. A drum row keeps the slot so the lane toggle lines up. */}
-              {isMelodicTrack ? (
-                <button
-                  className={`expand-toggle ${isDocked ? 'expanded' : ''}`}
-                  onClick={onToggleDock}
-                  title={isDocked ? 'Close pitch editor' : 'Edit pitch in the dock'}
-                  aria-label={isDocked ? 'Close pitch editor' : 'Open pitch editor'}
-                  aria-expanded={isDocked}
-                  aria-controls={EDITOR_DOCK_ID}
-                  data-dock-toggle={track.id}
-                >
-                  <span aria-hidden="true">♪</span>
-                </button>
-              ) : (
-                <span className="track-control-slot" aria-hidden="true" />
-              )}
-
-              {/* Phase 31G: Velocity lane toggle */}
+          {/* Line two, right: this row's actions */}
+          <div className="track-tray track-action-tray" role="group" aria-label={`${track.name} actions`}>
+            {copySourceName !== null ? (
               <button
-                className={`velocity-toggle ${isVelocityExpanded ? 'expanded' : ''}`}
-                onClick={() => setIsVelocityExpanded(!isVelocityExpanded)}
-                title="Velocity lane (visual dynamics editing)"
-                aria-label="Velocity lane"
-                aria-expanded={isVelocityExpanded}
-                aria-controls={`velocity-panel-${track.id}`}
+                type="button"
+                className="track-action paste"
+                onClick={onPaste}
+                disabled={readOnly || !onPaste}
+                title={`Paste ${copySourceName}'s pattern here`}
+                aria-label={`Paste into ${track.name}`}
               >
-                V
+                <Paste size={16} aria-hidden="true" />
               </button>
-            </div>
+            ) : (
+              <button
+                type="button"
+                className={`track-action ${isCopySource ? 'copy-source' : ''}`}
+                onClick={onToggleCopy}
+                disabled={readOnly || !onToggleCopy || (!hasSteps && !isCopySource)}
+                title={isCopySource ? 'Copying: press again to cancel' : hasSteps ? 'Copy pattern' : 'Nothing to copy'}
+                aria-label={isCopySource ? `Copying ${track.name}` : `Copy ${track.name}`}
+                aria-pressed={isCopySource}
+              >
+                <Copy size={16} aria-hidden="true" />
+              </button>
+            )}
+            <button
+              type="button"
+              className="track-action"
+              onClick={onClear}
+              disabled={readOnly || !onClear || !hasSteps}
+              title="Clear pattern"
+              aria-label={`Clear ${track.name} pattern`}
+            >
+              <Clear size={16} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="track-action destructive"
+              onClick={onDelete}
+              disabled={readOnly || !onDelete}
+              title="Delete track"
+              aria-label={`Delete ${track.name} track`}
+            >
+              <Delete size={16} aria-hidden="true" />
+            </button>
           </div>
         </div>
 

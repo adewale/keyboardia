@@ -10,15 +10,16 @@ import {
   isDockInstrumentPickerOpen,
   isTrackDocked,
   openDock,
+  openDockTrackPane,
   reconcileDock,
   releaseDockedTrack,
   resolveGhostVisibility,
   selectDockStep,
   setDockDetent,
   setDockPane,
-  toggleDock,
   toggleDockDetent,
   toggleDockInstrumentPicker,
+  toggleDockNotes,
   toggleDockStep,
   toggleDockTrackPane,
   toggleGhost,
@@ -47,13 +48,34 @@ describe('editor dock state', () => {
     expect(openDock(lead, 'lead')).toBe(lead);
   });
 
-  it('toggle closes only when that track is the docked one', () => {
-    const lead = toggleDock(DOCK_CLOSED, 'lead');
-    expect(lead.open).toBe(true);
-    expect(toggleDock(lead, 'bass')).toMatchObject({ open: true, trackId: 'bass' });
-    const closed = toggleDock(lead, 'lead');
+  it('the Notes box opens Notes, and closes only when that track already shows Notes', () => {
+    const lead = toggleDockNotes(DOCK_CLOSED, 'lead');
+    expect(lead).toMatchObject({ open: true, trackId: 'lead', pane: 'notes' });
+    // Another track's Notes box switches track.
+    expect(toggleDockNotes(lead, 'bass')).toMatchObject({ open: true, trackId: 'bass', pane: 'notes' });
+    // From Step or Track, the same track's Notes box switches to Notes.
+    for (const pane of ['step', 'track'] as const) {
+      const elsewhere = setDockPane(lead, pane);
+      expect(toggleDockNotes(elsewhere, 'lead')).toMatchObject({ open: true, trackId: 'lead', pane: 'notes' });
+    }
+    // Pressed while it shows, it closes.
+    const closed = toggleDockNotes(lead, 'lead');
     expect(closed.open).toBe(false);
     expect(isTrackDocked(closed, 'lead')).toBe(false);
+    // It leaves no instrument picker behind.
+    const picking = toggleDockInstrumentPicker(lead, 'lead');
+    expect(toggleDockNotes(picking, 'lead')).toMatchObject({ pane: 'notes', instrumentPickerOpen: false });
+  });
+
+  it('Tools and the value chips open the Track pane and never close the dock', () => {
+    const tools = openDockTrackPane(DOCK_CLOSED, 'kick');
+    expect(tools).toMatchObject({ open: true, trackId: 'kick', pane: 'track' });
+    // Pressed again, nothing changes: the same object comes back.
+    expect(openDockTrackPane(tools, 'kick')).toBe(tools);
+    // From Notes on the same track, and from another track.
+    const notes = toggleDockNotes(DOCK_CLOSED, 'lead');
+    expect(openDockTrackPane(notes, 'lead')).toMatchObject({ open: true, trackId: 'lead', pane: 'track' });
+    expect(openDockTrackPane(notes, 'kick')).toMatchObject({ open: true, trackId: 'kick', pane: 'track' });
   });
 
   it('keeps the track and pane across close so the dock can collapse with content', () => {

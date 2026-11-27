@@ -1,6 +1,8 @@
+/* Desktop cells are 36 x 50px: they fill the 50px row of the tall lattice
+   (specs/PIANO-ROLL-DOCK.md). Landscape cells are 36 x 44px (TrackRow.css). */
 .step-cell {
   width: 36px;
-  height: 36px;
+  height: 50px;
   border: 2px solid var(--color-border);
   border-radius: 4px;
   background: var(--color-surface-elevated);
@@ -11,15 +13,6 @@
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
-}
-
-/* Mobile: larger touch targets (48px minimum) */
-@media (max-width: 768px) {
-  .step-cell {
-    width: 44px;
-    height: 44px;
-    border-radius: 6px;
-  }
 }
 
 /* Mobile portrait: even larger cells for easier tapping */

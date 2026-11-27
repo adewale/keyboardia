@@ -17,9 +17,14 @@
   grid-template-rows: 0fr;
   transition: grid-template-rows 200ms ease-out, margin-top 200ms ease-out;
   border-radius: 8px 8px 0 0;
-  /* Closed, the dock takes no space: cancel the 2px row gap above it so the
-     track area is exactly as tall as before the dock existed. */
+  /* Closed, the dock takes no space: cancel the row gap above it so the
+     track area is exactly as tall as before the dock existed (2px here, 3px
+     on the desktop's tall lattice, below). */
   margin-top: -2px;
+}
+
+.step-sequencer[data-orientation="desktop"] .dock:not(.open) {
+  margin-top: -3px;
 }
 
 .dock.open {
@@ -371,34 +376,26 @@
 }
 
 /*
- * Published rows block pointer events; the pitch toggle stays reachable so a
- * listener can open the read-only dock (StepSequencer withholds every edit).
+ * Published rows block pointer events; the controls that only navigate (the
+ * Notes and Tools boxes and the two value chips) stay reachable so a listener
+ * can open the read-only dock (StepSequencer withholds every edit).
  */
-.step-sequencer.published .track-row .expand-toggle {
+.step-sequencer.published .track-row :is(.expand-toggle, .tools-toggle, .track-value-chip) {
   pointer-events: auto;
 }
 
 /*
- * Row linkage, desktop and landscape: the docked row carries an accent
- * outline, its pitch toggle turns accent, and its active cells pulse once
- * when the dock opens.
+ * Row linkage, desktop and landscape: the docked row's tile lifts and its
+ * name takes the accent text colour; the open view's box fills light
+ * (TrackRow.css). No outline around the row or its cells, and the identity
+ * chip never changes. The row's active cells pulse once when the dock opens.
  */
-.step-sequencer:not([data-orientation="portrait"]) .track-row-wrapper.docked .track-row {
-  box-shadow: inset 0 0 0 2px var(--color-accent);
-}
-
 .step-sequencer:not([data-orientation="portrait"]) .track-row-wrapper.docked .track-left {
-  box-shadow:
-    inset 2px 0 0 var(--color-accent),
-    inset 0 2px 0 var(--color-accent),
-    inset 0 -2px 0 var(--color-accent),
-    4px 0 8px -4px rgba(0, 0, 0, 0.2);
+  background: var(--color-surface-elevated);
 }
 
-.step-sequencer:not([data-orientation="portrait"]) .track-row-wrapper.docked .expand-toggle.expanded {
-  background: var(--color-accent);
-  border-color: var(--color-accent-hover);
-  color: var(--color-bg);
+.step-sequencer:not([data-orientation="portrait"]) .track-row-wrapper.docked .track-name {
+  color: var(--color-accent-text);
 }
 
 .step-sequencer:not([data-orientation="portrait"]) .track-row-wrapper.docked .step-cell.pulse {

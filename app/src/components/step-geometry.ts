@@ -21,16 +21,14 @@ export interface StepGeometry {
 /** Gap between two cells of the same page, in px (TrackRow.css `.steps`). */
 export const CELL_GAP = 3;
 
-/** Desktop: 36px cells, 8px page gap (StepCell.css). */
-export const DESKTOP_STEP_GEOMETRY: StepGeometry = {
+/**
+ * The one step geometry: 36px cells on a 39px pitch with an 8px page gap, on
+ * desktop and in landscape alike (StepCell.css, TrackRow.css). Cell height
+ * differs by device (50px and 44px); width never does, so the ruler, the
+ * rows, the lanes and the roll share these numbers everywhere.
+ */
+export const STEP_GEOMETRY: StepGeometry = {
   stepPitch: 39,
-  pageGap: 8,
-  stepsPerPage: STEPS_PER_PAGE,
-};
-
-/** Under 768px: 44px cells; the page gap stays 8px (StepCell.css). */
-export const MOBILE_STEP_GEOMETRY: StepGeometry = {
-  stepPitch: 47,
   pageGap: 8,
   stepsPerPage: STEPS_PER_PAGE,
 };

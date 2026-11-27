@@ -29,8 +29,9 @@ import {
   releaseDockedTrack,
   resolveGhostVisibility,
   setDockPane,
-  toggleDock,
+  openDockTrackPane,
   toggleDockDetent,
+  toggleDockNotes,
   toggleDockInstrumentPicker,
   toggleDockStep,
   toggleDockTrackPane,
@@ -71,6 +72,12 @@ import './PortraitGrid.css';
  * Focus the first candidate that is in the document and rendered; returns
  * whether one took focus.
  */
+/**
+ * Where focus lands on a row, in order: its Notes box, its Tools box (a drum
+ * row's Notes box is disabled and cannot take focus), then its name.
+ */
+const ROW_FOCUS_FALLBACK = ['[data-dock-toggle]', '[data-dock-tools]', '.track-name'];
+
 function focusFirstVisible(candidates: ReadonlyArray<HTMLElement | null | undefined>): boolean {
   for (const element of candidates) {
     if (!element?.isConnected || element.hidden) continue;
@@ -334,7 +341,7 @@ export function StepSequencer() {
       const ids = getState().tracks.map(t => t.id);
       const index = ids.indexOf(trackId);
       const neighbour = index < 0 ? undefined : ids[index + 1] ?? ids[index - 1];
-      if (neighbour) focusRowControl(neighbour, ['[data-dock-toggle]', '.track-name']);
+      if (neighbour) focusRowControl(neighbour, ROW_FOCUS_FALLBACK);
     }
     // Deleting the docked track closes the dock, and deleting the copy source
     // ends copy mode (a collaborator's delete is caught during render).
@@ -527,8 +534,9 @@ export function StepSequencer() {
   }, [state.tracks]);
 
   // Copy flow: track initiates copy, becomes source, then selects destination
+  // Copy on the source again cancels, as Escape does.
   const handleStartCopy = useCallback((trackId: string) => {
-    setCopySource(trackId);
+    setCopySource(prev => (prev === trackId ? null : trackId));
   }, []);
 
   const handleCopyTo = useCallback((toTrackId: string) => {
@@ -550,17 +558,25 @@ export function StepSequencer() {
     commitDock(openDock(getDock(), trackId));
   }, [commitDock, getDock]);
 
-  const handleToggleDock = useCallback((trackId: string) => {
-    commitDock(toggleDock(getDock(), trackId));
+  // A row's Notes box: the roll for that track, or close it when it shows.
+  // The box had focus, and closing leaves it there.
+  const handleToggleDockNotes = useCallback((trackId: string) => {
+    commitDock(toggleDockNotes(getDock(), trackId));
+  }, [commitDock, getDock]);
+
+  // A row's Tools box and its transpose and step-count chips.
+  const handleOpenDockTrackPane = useCallback((trackId: string) => {
+    commitDock(openDockTrackPane(getDock(), trackId));
   }, [commitDock, getDock]);
 
   const handleCloseDock = useCallback(({ restoreFocus }: { restoreFocus: boolean }) => {
-    const { trackId } = getDock();
+    const { trackId, pane } = getDock();
     setDock(closeDock);
     // Focus was inside the dock, which is about to become inert: hand it back
-    // to the row the dock was editing (its pitch toggle, or a drum's name).
+    // to the box on the row that opens the pane the dock was showing (Tools
+    // for Track, otherwise Notes), then to the row's other controls.
     if (restoreFocus && trackId) {
-      focusRowControl(trackId, ['[data-dock-toggle]', '.track-name']);
+      focusRowControl(trackId, pane === 'track' ? ['[data-dock-tools]', ...ROW_FOCUS_FALLBACK] : ROW_FOCUS_FALLBACK);
     }
   }, [getDock, focusRowControl]);
 
@@ -774,6 +790,9 @@ export function StepSequencer() {
   // Copy mode ends, as Escape ends it, when its source track is gone: there is
   // nothing left to paste, and a later track must not inherit the source.
   if (copySource !== null && !trackIds.has(copySource)) setCopySource(null);
+  const copySourceName = copySource === null
+    ? null
+    : state.tracks.find(t => t.id === copySource)?.name ?? null;
   const dockedTrack = reconciledDock.trackId
     ? state.tracks.find(t => t.id === reconciledDock.trackId) ?? null
     : null;
@@ -833,11 +852,27 @@ export function StepSequencer() {
       });
     }
     if (orientationMode === 'landscape') return;
-    const reveal = setTimeout(() => {
-      const dockElement = tracksRef.current?.querySelector<HTMLElement>(`#${EDITOR_DOCK_ID}`);
+    // Reveal once the dock has finished growing. Measured a frame early, it
+    // is still a few pixels short, and the scroll stops with its bottom edge
+    // below the fold; so wait for its own transition, and keep the timer for
+    // where transitions cannot be observed.
+    const dockElement = tracksRef.current?.querySelector<HTMLElement>(`#${EDITOR_DOCK_ID}`);
+    let cancelled = false;
+    const reveal = () => {
+      if (cancelled) return;
       dockElement?.scrollIntoView?.({ block: 'nearest', behavior: reducedMotion ? 'auto' : 'smooth' });
-    }, reducedMotion ? 0 : DOCK_TRANSITION_MS);
-    return () => clearTimeout(reveal);
+    };
+    const opening = reducedMotion ? [] : dockElement?.getAnimations?.() ?? [];
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    if (opening.length > 0) {
+      void Promise.all(opening.map(animation => animation.finished.catch(() => undefined))).then(reveal);
+    } else {
+      timer = setTimeout(reveal, reducedMotion ? 0 : DOCK_TRANSITION_MS);
+    }
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [dock, orientationMode]);
 
   // Landscape: the dock covers the bottom 45% of the viewport, so whenever it
@@ -1053,9 +1088,6 @@ export function StepSequencer() {
                   onSetParameterLock={(step, lock) => handleSetParameterLock(track.id, step, lock)}
                   scale={state.scale}
                   onSetName={(name) => handleSetName(track.id, name)}
-                  onSetInstrument={isPublished
-                    ? undefined
-                    : (sampleId) => handleSetInstrument(track.id, sampleId)}
                   selectedSteps={features.advancedStepInput ? selectedSteps : undefined}
                   selectionAnchor={features.advancedStepInput ? selectionAnchor : undefined}
                   hasSelection={features.advancedStepInput && selectionCount > 0}
@@ -1067,15 +1099,17 @@ export function StepSequencer() {
                   onDragOver={() => handleDragOver(track.id)}
                   onDragLeave={handleDragLeave}
                   onDragEnd={handleDragEnd}
-                  isDocked={isTrackDocked(reconciledDock, track.id)}
-                  onToggleDock={() => handleToggleDock(track.id)}
-                  onOpenDock={() => handleOpenDock(track.id)}
-                  isTrackPaneDocked={isTrackDocked(reconciledDock, track.id) && dockPane === 'track'}
+                  dockedPane={isTrackDocked(reconciledDock, track.id) ? dockPane : null}
+                  onToggleNotes={() => handleToggleDockNotes(track.id)}
+                  onOpenTrackPane={() => handleOpenDockTrackPane(track.id)}
                   onToggleTrackPane={() => handleToggleDockTrackPane(track.id)}
                   dockSelectedStep={dockSelectedStep(reconciledDock, track.id)}
                   onSelectDockStep={(step) => handleSelectDockStep(track.id, step)}
-                  isInstrumentPickerOpen={isDockInstrumentPickerOpen(reconciledDock, track.id)}
-                  onToggleInstrumentPicker={(opener) => handleToggleInstrumentPicker(track.id, opener)}
+                  copySourceName={isCopyTarget ? copySourceName : null}
+                  onToggleCopy={() => handleStartCopy(track.id)}
+                  onPaste={() => handleCopyTo(track.id)}
+                  onClear={() => handleClearTrack(track.id)}
+                  onDelete={() => handleDeleteTrack(track.id)}
                 />
               );
             })}

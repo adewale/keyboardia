@@ -24,191 +24,27 @@
 }
 
 /*
- * TRACK ROW LAYOUT
+ * TRACK ROW LAYOUT (specs/PIANO-ROLL-DOCK.md, Visual Representation)
  *
- * | control block (sticky) | steps | actions (sticky) |
+ * | control tile (sticky) | 8px | steps |
  *
- * The control block is 44px tall; the row's 2px block padding keeps the row
- * at 48px and the 36px step cells exactly where they were before the block.
+ * Desktop rows sit on the tall lattice: the tile and the step cells are both
+ * 50px high with no block padding, and .tracks-inner's 3px gap gives the 53px
+ * row pitch.
  */
 .track-row {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 2px 0;
+  padding: 0;
   border-radius: 4px;
   transition: background 0.15s ease;
   /* Row expands to fit longest track's steps */
   min-width: max-content;
 }
 
-/*
- * LEFT STICKY: THE TWO-LINE CONTROL BLOCK (specs/PIANO-ROLL-DOCK.md)
- *
- *            [drag] 16px  [body] 110px
- * [identity]  ⠿           ▍ name ............ +7
- * [controls]  ⠿           M S  BADGE ♪ V
- *
- * 4px left padding + 16px + 4px gap + 110px = 134px = --track-left-width,
- * the one width the ruler spacer, the dock and the roll's keyboard share.
- * The body column ends on the block's right edge, so there is no right
- * padding. Line two is 2 + (18 + 2 + 18) + 4 + (26 + 2 + 18 + 2 + 18) = 110px.
- *
- * An editable row's change-instrument toggle takes the badge slot, so the
- * editable (.has-instrument-toggle) and published rows share this template
- * and are the same width (lesson 62 coda).
- */
-.track-left {
-  --ctl-h: 18px;
-  --ctl-identity-h: 18px;
-  display: grid;
-  grid-template-columns: [drag] 16px [body] 110px;
-  grid-template-rows: [identity] var(--ctl-identity-h) [controls] var(--ctl-h);
-  row-gap: 2px;
-  column-gap: 4px;
-  align-content: center;
-  align-items: center;
-  box-sizing: border-box;
-  width: var(--track-left-width);
-  min-width: var(--track-left-width);
-  height: 44px;
-  padding: 0 0 0 4px;
-  flex-shrink: 0;
-  /* Sticky positioning */
-  position: sticky;
-  left: 0;
-  z-index: 3;
-  background: var(--color-surface);
-  /* Subtle shadow to show content scrolling behind */
-  box-shadow: 4px 0 8px -4px rgba(0, 0, 0, 0.2);
-}
-
-/*
- * Two invariants, both learned the hard way (docs/LESSONS-LEARNED.md 61, 62):
- *
- * 1. Every child of .track-left MUST have an explicit grid placement. The
- *    template is fully allocated, so an unplaced child is auto-placed into an
- *    implicit THIRD row and silently grows every track row by its own height.
- *    A new control goes inside .track-identity or .track-controls.
- * 2. The block's width moves every row's centre, where the reorder tests
- *    drop. Lesson 62's "width" failure was a drop point inside a step cell's
- *    playhead indicator: the indicator appearing under a still cursor
- *    re-targets the drag with dragenter only, and the row accepted the drop on
- *    dragover only. The row now cancels dragenter too (TrackRow.tsx), and the
- *    508 -> 134px change was re-validated with the reorder specs run
- *    repeatedly against a real Worker. Re-run them if this width changes.
- */
-.track-drag-handle { grid-column: drag; grid-row: identity / span 2; }
-.track-identity { grid-column: body; grid-row: identity; }
-.track-controls { grid-column: body; grid-row: controls; }
-
-/* Phase 31G: Drag handle for track reordering; spans both lines */
-.track-drag-handle {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  align-self: stretch;
-  width: 16px;
-  color: var(--color-text-muted);
-  opacity: 0.4;
-  cursor: grab;
-  transition: opacity 0.15s ease, color 0.15s ease;
-  user-select: none;
-  font-size: 12px;
-  letter-spacing: -1px;
-}
-
-.track-drag-handle:hover {
-  opacity: 0.8;
-  color: var(--color-text);
-}
-
-.track-drag-handle:active {
-  cursor: grabbing;
-  opacity: 1;
-  color: var(--color-accent-text);
-}
-
-/* Group containers removed - CSS Grid on .track-left handles alignment */
-/* .track-transpose-group kept for connected border styling */
-
-/* Under 768px wide (mobile landscape; portrait renders no rows):
- * horizontally scrolling rows. The landscape section below refines these.
- */
-@media (max-width: 768px) {
-  .track-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-    padding: 10px 0;
-    border-bottom: 1px solid var(--color-surface-elevated);
-  }
-
-  /* Hide desktop-only controls on mobile */
-  .transpose-control,
-  .step-count-select {
-    display: none;
-  }
-
-  /* Mute button - always visible, larger touch target */
-  .mute-button {
-    width: 36px;
-    height: 36px;
-    font-size: 13px;
-    flex-shrink: 0;
-  }
-
-  /* Solo button - always visible, larger touch target */
-  .solo-button {
-    width: 36px;
-    height: 36px;
-    font-size: 13px;
-    flex-shrink: 0;
-  }
-
-  /* Track name - tappable (landscape: opens the dock's Track pane) */
-  .track-name {
-    flex: 0 0 auto;
-    min-width: 60px;
-    max-width: 80px;
-    padding: 8px 4px;
-    border-radius: 4px;
-    cursor: pointer;
-    transition: background 0.1s ease;
-  }
-
-  .track-name:active {
-    background: var(--color-surface-hover);
-  }
-
-  /* Expand toggle for synth tracks */
-  .expand-toggle {
-    flex-shrink: 0;
-    order: 3;
-  }
-
-  .expand-placeholder {
-    display: none;
-  }
-
-  /* Steps container - horizontal scroll */
-  .steps {
-    flex: 1;
-    min-width: 0;
-    overflow-x: auto;
-    overflow-y: hidden;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none; /* Firefox */
-    padding: 4px 0;
-  }
-
-  .steps::-webkit-scrollbar {
-    display: none;
-  }
-}
-
-.track-row.muted {
+/* Muting dims the music, never the controls, names or values beside it. */
+.track-row.muted .steps {
   opacity: 0.5;
 }
 
@@ -226,67 +62,128 @@
   background: var(--color-blue-muted);
 }
 
-
-/* ===== Control block, line one: identity ===== */
-
-/* Category tick, name, transpose readout. Category colour lives only in the
-   3px tick (specs/PIANO-ROLL-DOCK.md, Layout Principles: Contrast). */
-.track-identity {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  height: var(--ctl-identity-h);
-  padding: 0 2px;
+/*
+ * LEFT STICKY: THE CONTROL TILE, 231 x 50px
+ *
+ *   x0   x14                  x100      x152            x224
+ *   |chip| name (130px) ................ [Notes|Lane|Tools]    line one, y0
+ *   |    | [ M | S ]          [tr|steps] [Copy|Clear] [Del]    line two, y26
+ *
+ * 231 = 6 x 39 - 3: six step pitches less one gap, so the tile is a whole
+ * number of cells wide and the dock's keyboard, which fills the same column,
+ * starts where the names start. The left half is the track, the right half
+ * is the pattern.
+ *
+ * Two invariants, both learned the hard way (docs/LESSONS-LEARNED.md 61, 62):
+ *
+ * 1. Every child of .track-left is placed explicitly, here by position. The
+ *    tile's height is fixed, so a new control cannot grow the row; it would
+ *    land on the name instead. Put it in a tray.
+ * 2. The tile's width moves every row's centre, where the reorder tests
+ *    drop. Lesson 62's "width" failure was a drop point inside a step cell's
+ *    playhead indicator: the indicator appearing under a still cursor
+ *    re-targets the drag with dragenter only, and the row accepted the drop on
+ *    dragover only. The row cancels dragenter too (TrackRow.tsx). Re-run the
+ *    reorder specs against a real Worker if this width changes.
+ */
+.track-left {
+  --tile-ctl: 24px;
+  position: sticky;
+  left: 0;
+  z-index: 3;
+  box-sizing: border-box;
+  flex-shrink: 0;
+  width: var(--track-left-width);
+  min-width: var(--track-left-width);
+  height: 50px;
+  border-radius: 0 4px 4px 0;
+  background: var(--color-surface);
+  /* Subtle shadow to show content scrolling behind */
+  box-shadow: 4px 0 8px -4px rgba(0, 0, 0, 0.2);
 }
 
-.track-category-tick {
-  flex: 0 0 auto;
-  width: 3px;
-  height: 12px;
-  border-radius: 2px;
+.track-left > * { position: absolute; }
+
+.track-left > .track-drag-handle { left: 0; top: 0; bottom: 0; }
+.track-left > .track-name,
+.track-left > .track-name-input { left: 14px; top: 0; }
+.track-left > .track-view-tray { left: 152px; top: 0; }
+.track-left > .track-state-tray { left: 14px; top: 26px; }
+.track-left > .track-value-tray { left: 100px; top: 26px; }
+.track-left > .track-action-tray { left: 152px; top: 26px; }
+
+/*
+ * Identity chip: a 6px straight strip in the track's category colour, full
+ * row height, with three dark dots as the drag grip. It is the drag handle,
+ * and it never changes with mute, solo or docking.
+ */
+.track-drag-handle {
+  width: 6px;
   background: var(--track-category-color, var(--color-fx));
+  cursor: grab;
+  user-select: none;
 }
 
+.track-drag-handle::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 50%;
+  width: 4px;
+  height: 12px;
+  margin-top: -6px;
+  background-image: radial-gradient(circle at 1px 2px, rgba(0, 0, 0, 0.6) 1px, transparent 1.3px);
+  background-size: 4px 4px;
+}
+
+.track-drag-handle:active {
+  cursor: grabbing;
+}
+
+/* ===== Line one: the name ===== */
+
+/* Information: bare text. A click previews, a double-click renames. */
 .track-name {
   display: block;
-  flex: 1 1 auto;
-  min-width: 0;
-  max-width: none;
-  height: var(--ctl-identity-h);
-  line-height: var(--ctl-identity-h);
+  box-sizing: border-box;
+  width: 130px;
+  height: var(--tile-ctl);
+  line-height: var(--tile-ctl);
   font-size: 13px;
   font-weight: 500;
   color: var(--color-text);
   text-transform: capitalize;
-  padding: 0 2px;
-  border-radius: 3px;
+  border-radius: 4px;
   cursor: pointer;
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .track-name:hover {
-  background: var(--color-surface-elevated);
   color: var(--color-text-bright);
+}
+
+/* A name wider than its box fades out over its last 20px instead of ending in
+   an ellipsis; TrackNameEditor measures it and puts the full name first in
+   the tooltip. */
+.track-name.clipped {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent);
 }
 
 /* Phase 31D: Track name inline editing input, in the name's place */
 .track-name-input {
-  flex: 1 1 auto;
-  min-width: 0;
-  width: auto;
-  height: var(--ctl-identity-h);
+  box-sizing: border-box;
+  width: 130px;
+  height: var(--tile-ctl);
   font-size: 12px;
   font-weight: 500;
   color: var(--color-text);
   background: var(--color-surface-elevated);
   border: 1px solid var(--color-accent);
-  border-radius: 3px;
+  border-radius: 4px;
   padding: 0 4px;
   outline: none;
-  box-sizing: border-box;
 }
 
 .track-name-input:focus {
@@ -294,81 +191,174 @@
   box-shadow: 0 0 0 2px rgba(var(--color-selection-glow-rgb, 255, 160, 100), 0.2);
 }
 
-/* Signed semitones, shown only when the track is transposed */
-.track-transpose-readout {
+/* ===== Trays: three classes of control, one look each ===== */
+
+/* Related controls touch inside a tray; the tray has a 4px outer radius. */
+.track-tray {
+  display: inline-flex;
+}
+
+/* One box, one type style: 24 x 24px, 11px / 600, tabular numbers, 16px glyphs. */
+.track-tray > button {
+  box-sizing: border-box;
   flex: 0 0 auto;
-  font-family: var(--font-mono);
-  font-size: 10px;
-  line-height: var(--ctl-identity-h);
-  font-variant-numeric: tabular-nums;
-  color: var(--color-info-text);
-}
-
-/* ===== Control block, line two: state, then disclosure ===== */
-
-/* 2px inside a group, 4px between the two groups: the only gap wider than
-   2px inside the block (Layout Principles: Proximity). */
-.track-controls {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  height: var(--ctl-h);
-  padding-left: 2px;
-}
-
-.track-control-group {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-}
-
-/* Keeps a drum row's lane toggle in line with the melodic rows' */
-.track-control-slot {
-  flex: 0 0 auto;
-  width: 18px;
-  height: var(--ctl-h);
-}
-
-/* Pitch toggle (♪). Scoped to the block so it wins over the older
-   .expand-toggle rules that load after this stylesheet. */
-.track-left .expand-toggle {
-  box-sizing: border-box;
-  width: 18px;
-  height: var(--ctl-h);
+  justify-content: center;
+  width: var(--tile-ctl);
+  height: var(--tile-ctl);
+  margin: 0;
   padding: 0;
-  border: 1px solid var(--color-surface-active);
-  border-radius: 3px;
-  background: var(--color-surface-elevated);
-  color: var(--color-text-muted);
-  font-size: 12px;
+  border-radius: 0;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
   line-height: 1;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 
-.track-left .expand-toggle:hover {
-  background: var(--color-surface-hover);
-  border-color: var(--color-text-muted);
+.track-tray > button svg {
+  display: block;
+}
+
+.track-tray > button:first-child { border-radius: 4px 0 0 4px; }
+.track-tray > button:last-child { border-radius: 0 4px 4px 0; }
+
+/*
+ * State: a hollow box with a 1px outline that fills when on. Mute fills red,
+ * solo yellow, and an open view fills light (no hue, so it never reads as an
+ * instrument category or as the orange of the notes).
+ */
+.track-state-tray > button,
+.track-view-tray > button {
+  border: 1px solid var(--color-border-hover);
+  background: transparent;
+  color: var(--color-text-muted);
+}
+
+/* Neighbours share one 1px seam */
+.track-state-tray > button + button,
+.track-view-tray > button + button {
+  border-left: 0;
+}
+
+.track-state-tray > button:hover,
+.track-view-tray > button:hover:not(:disabled) {
+  background: var(--color-surface-elevated);
   color: var(--color-text);
 }
 
-/* State is the one use of the accent on chrome: the docked track's toggle. */
-.track-left .expand-toggle.expanded,
-.track-left .expand-toggle.expanded:hover {
-  background: var(--color-accent);
-  border-color: var(--color-accent-hover);
-  color: var(--color-bg);
-  filter: none;
+/* M and S are 36 x 24px each: one 72px tray, like the two on the right. */
+.track-left .mute-button,
+.track-left .solo-button {
+  width: 36px;
 }
 
-/* Lane toggle (V). VelocityLane.css owns its colours and expanded state. */
-.track-left .velocity-toggle {
-  box-sizing: border-box;
-  width: 18px;
-  height: var(--ctl-h);
-  padding: 0;
-  border-radius: 3px;
-  font-size: 10px;
-  line-height: 1;
+.track-left .mute-button.active {
+  background: var(--color-red);
+  border-color: var(--color-red);
+  color: var(--color-state-on-ink);
+}
+
+.track-left .solo-button.active {
+  background: var(--color-yellow);
+  border-color: var(--color-yellow);
+  color: var(--color-state-on-ink);
+  /* The seam it shares with M takes its colour too */
+  box-shadow: -1px 0 0 var(--color-yellow);
+}
+
+.track-view-tray > button.expanded,
+.track-view-tray > button.expanded:hover {
+  background: var(--color-state-on);
+  border-color: var(--color-state-on);
+  color: var(--color-state-on-ink);
+  box-shadow: -1px 0 0 var(--color-state-on);
+}
+
+.track-view-tray > button.expanded:first-child {
+  box-shadow: none;
+}
+
+/* A drum row has no pitch view: the Notes box keeps its place, disabled, its
+   glyph dimmed, so every tile has the same shape. */
+.track-view-tray > button:disabled {
+  cursor: default;
+}
+
+.track-view-tray > button:disabled svg {
+  opacity: 0.3;
+}
+
+/*
+ * Command or value: a solid chip with no outline. Two chips in a tray keep a
+ * 1px seam in the tile's surface so two values never read as one.
+ */
+.track-value-tray > button,
+.track-action-tray > button {
+  border: 0;
+  background: var(--color-border);
+  color: var(--color-text);
+}
+
+.track-value-tray > button + button,
+.track-action-tray > button + button {
+  box-shadow: inset 1px 0 0 var(--color-surface);
+}
+
+.track-value-tray > button:hover:not(:disabled),
+.track-action-tray > button:hover:not(:disabled) {
+  background: var(--color-surface-active);
+}
+
+/* A drum row is not transposed: the chip shows a dash, dimmed. */
+.track-value-tray > button:disabled {
+  color: rgb(255 255 255 / 30%);
+  cursor: default;
+}
+
+.track-action-tray > button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* The row a copy started from, and the rows that can take it */
+.track-action-tray > button.copy-source {
+  color: var(--color-accent-text);
+}
+
+.track-action-tray > button.paste {
+  color: var(--color-info-text);
+}
+
+/*
+ * Delete stands apart from Copy and Clear at rest without colour: a 3px gap
+ * (the lattice gutter) and a 21px chip, so 24 + 24 + 3 + 21 keeps the tray at
+ * 72px with both edges on the tray above. Red only on hover and press; no row
+ * shows red at rest, where red means muted.
+ */
+.track-action-tray > button:nth-child(2) {
+  border-radius: 0 4px 4px 0;
+}
+
+.track-action-tray > button.destructive {
+  width: 21px;
+  margin-left: 3px;
+  border-radius: 4px;
+  box-shadow: none;
+}
+
+.track-action-tray > button.destructive:hover:not(:disabled) {
+  background: var(--color-border);
+  color: var(--color-error-text);
+}
+
+.track-action-tray > button.destructive:active:not(:disabled) {
+  background: var(--color-red);
+  color: var(--color-state-on-ink);
 }
 
 /* Steps are in the middle, flex to fill available space */
@@ -400,184 +390,6 @@
 /* Step count dropdown in group - rounded right side */
 .track-pitch-step-group .step-count-dropdown .step-count-trigger {
   border-radius: 0 4px 4px 0;
-}
-
-/* Mute and solo: the state group on line two */
-.mute-button {
-  box-sizing: border-box;
-  width: 18px;
-  height: var(--ctl-h);
-  padding: 0;
-  border: 1px solid var(--color-border-hover);
-  border-radius: 3px;
-  background: transparent;
-  flex-shrink: 0;
-  color: var(--color-text-muted);
-  font-size: 10px;
-  font-weight: bold;
-  line-height: 1;
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-
-.mute-button:hover {
-  border-color: var(--color-text-muted);
-  color: var(--color-text-muted);
-}
-
-.mute-button.active {
-  background: var(--color-error);
-  border-color: var(--color-error);
-  color: var(--color-on-bright);
-}
-
-/* Solo button - industry standard yellow when active */
-.solo-button {
-  box-sizing: border-box;
-  width: 18px;
-  height: var(--ctl-h);
-  padding: 0;
-  border: 1px solid var(--color-border-hover);
-  border-radius: 3px;
-  background: transparent;
-  flex-shrink: 0;
-  color: var(--color-text-muted);
-  font-size: 10px;
-  font-weight: bold;
-  line-height: 1;
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-
-.solo-button:hover {
-  border-color: var(--color-text-muted);
-  color: var(--color-text-muted);
-}
-
-.solo-button.active {
-  background: var(--color-yellow);
-  border-color: var(--color-yellow);
-  color: var(--color-bg);
-}
-
-/* Track Volume Control - Phase 25 */
-.track-volume-control {
-  grid-column: volume;
-  display: flex;
-  align-items: center;
-  height: 26px;
-}
-
-.track-volume-slider {
-  width: 100%;
-  height: 4px;
-  -webkit-appearance: none;
-  appearance: none;
-  background: linear-gradient(90deg, var(--color-surface-active) 0%, var(--color-text-muted) 100%);
-  border-radius: 2px;
-  outline: none;
-  cursor: pointer;
-}
-
-.track-volume-slider::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: var(--color-blue);
-  cursor: pointer;
-  transition: transform 0.1s ease, box-shadow 0.1s ease;
-}
-
-.track-volume-slider::-webkit-slider-thumb:hover {
-  transform: scale(1.15);
-  box-shadow: 0 0 6px var(--color-blue-muted);
-}
-
-.track-volume-slider::-moz-range-thumb {
-  width: 12px;
-  height: 12px;
-  border: none;
-  border-radius: 50%;
-  background: var(--color-blue);
-  cursor: pointer;
-}
-
-/* Transpose control - 36px height to match step cells for implicit grid */
-.transpose-control {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  height: 36px;
-}
-
-.transpose-btn {
-  width: 36px;
-  height: 36px;
-  border: 1px solid var(--color-surface-active);
-  border-radius: 4px;
-  background: var(--color-surface-elevated);
-  color: var(--color-text-muted);
-  font-size: 18px;
-  font-weight: bold;
-  line-height: 1;
-  cursor: pointer;
-  transition: all 0.15s ease;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.transpose-btn:hover:not(:disabled) {
-  background: var(--color-surface-hover);
-  border-color: var(--color-text-muted);
-  color: var(--color-text);
-}
-
-.transpose-btn:disabled {
-  opacity: 0.3;
-  cursor: not-allowed;
-}
-
-/* Note: .transpose-value styles are in TransposeDropdown.css */
-
-/* Step count dropdown */
-.step-count-select {
-  grid-column: step-count;
-  width: 60px;
-  height: 36px;
-  padding: 0 6px;
-  border: 1px solid var(--color-surface-active);
-  border-radius: 4px;
-  background: var(--color-surface-elevated);
-  color: var(--color-text-muted);
-  font-size: 12px;
-  font-weight: 600;
-  font-family: monospace;
-  cursor: pointer;
-  transition: all 0.15s ease;
-  -webkit-appearance: none;
-  appearance: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8' viewBox='0 0 8 8'%3E%3Cpath fill='%23888' d='M0 2l4 4 4-4z'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 8px center;
-  padding-right: 20px;
-}
-
-.step-count-select:hover {
-  background-color: var(--color-surface-hover);
-  border-color: var(--color-text-muted);
-  color: var(--color-text);
-}
-
-.step-count-select:focus {
-  outline: none;
-  border-color: var(--color-purple);
-}
-
-.step-count-select option {
-  background: var(--color-surface);
-  color: var(--color-text);
 }
 
 /* Steps grid - no individual scrollbar, parent .tracks scrolls all together */
@@ -617,14 +429,6 @@
   overflow: visible;
 }
 
-/* ===== Phase 31C: Category Color Coding ===== */
-
-/* Category colour is no longer a row edge: it is the 3px tick on line one of
-   the control block (.track-category-tick), so class and state never compete
-   and the block starts on the row's left edge. */
-
-/* Phase 31H's pitch view tabs moved to the editor dock (EditorDock.css). */
-
 /* Reduced motion */
 @media (prefers-reduced-motion: reduce) {
   .panel-animation-container {
@@ -633,85 +437,97 @@
 }
 
 /* ==========================================================================
-   LANDSCAPE MOBILE - Compact Track Row Layout
+   LANDSCAPE: one 216px line, in production's order
 
-   In landscape mobile mode, we restructure the track row for maximum grid visibility:
-   - Layout: the desktop two-line control block (134px) | 8px | Steps(1fr),
-     so the step edge sits at 134 + 8px as on desktop
-   - Cells are 36px on the desktop's 39px step pitch, so the landscape dock's
-     roll (EditorDock.css) shares the rows' step geometry
-   - Badge and lane toggle hidden (their content is in the dock)
-   - Track name tap discloses the dock's Track pane, with a chevron indicator
-   - M/S buttons work instantly; ♪ opens the dock on Notes
-   - Each row's steps scroll on their own
+     4 | M 44 | 4 | S 44 | 4 | name 112 (with chevron) | 4      = 216px
+
+   Controls are 44px high inside a 48px row; .tracks-inner's 2px gap gives the
+   50px pitch, and cells are 36 x 44px on the desktop's 39px step pitch. The
+   row carries no views, values or actions: a tap on the name opens the track's
+   editor, whose Track pane holds them, as production's drawer did.
+
+   Driven by JS orientation detection (the data-orientation attribute), so CSS
+   and JS share one source of truth.
    ========================================================================== */
 
-/* Landscape styles driven by JS orientation detection (data-orientation attribute)
-   instead of CSS media queries, so CSS and JS use a single source of truth. */
-
-/* Track row wrapper - compact layout */
-.step-sequencer[data-orientation="landscape"] .track-row-wrapper {
-  margin-bottom: 2px;
+/* One width for the row's left block, the ruler spacer and (until the
+   landscape editor gets its own 84px key column) the dock's keyboard. */
+.step-sequencer[data-orientation="landscape"] {
+  --track-left-width: 216px;
 }
 
-/* Track row - simple flex layout for landscape. The 48px control block sets
-   the row's height, so the row has no block padding. */
 .step-sequencer[data-orientation="landscape"] .track-row {
+  min-width: unset; /* Each row's steps scroll on their own */
+}
+
+.step-sequencer[data-orientation="landscape"] .track-left {
+  --tile-ctl: 44px;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 0;
-  min-width: unset; /* Don't expand to fit content */
-}
-
-/*
- * The same two-line block at the same 134px width, so the ruler spacer, the
- * dock and the keyboard are one size on both devices. Line one is identical
- * to desktop; line two carries mute, solo and the pitch toggle 28px tall, so
- * the block is 18 + 2 + 28 = 48px. The template and every placement come
- * from the desktop rules; only the controls line's height changes here.
- */
-.step-sequencer[data-orientation="landscape"] .track-left {
-  --ctl-h: 28px;
+  gap: 4px;
   height: 48px;
+  /* The identity chip takes the 4px left padding */
+  padding: 0 4px;
+  border-radius: 0;
   box-shadow: 2px 0 4px -2px rgba(0, 0, 0, 0.2);
 }
 
-/* Badge and lane toggle are hidden: their content is in the dock (the Track
-   pane's instrument control). A drum row's empty pitch slot has nothing after
-   it to align. */
-.step-sequencer[data-orientation="landscape"] .track-left .track-instrument-badge,
-.step-sequencer[data-orientation="landscape"] .track-left .track-control-slot,
-.step-sequencer[data-orientation="landscape"] .track-left .velocity-toggle {
+.step-sequencer[data-orientation="landscape"] .track-left > :not(.track-drag-handle) {
+  position: static;
+  left: auto;
+  top: auto;
+}
+
+.step-sequencer[data-orientation="landscape"] .track-left > .track-drag-handle {
+  width: 4px;
+}
+
+.step-sequencer[data-orientation="landscape"] .track-left > .track-drag-handle::before {
+  left: 0;
+}
+
+.step-sequencer[data-orientation="landscape"] .track-left > .track-view-tray,
+.step-sequencer[data-orientation="landscape"] .track-left > .track-value-tray,
+.step-sequencer[data-orientation="landscape"] .track-left > .track-action-tray {
   display: none;
 }
 
-/* 32 x 28px touch targets: 2 + 32 + 2 + 32 + 4 + 32 = 104px of the 110px line */
+/* M and S first, 44px apart by the 4px gap, each its own box */
+.step-sequencer[data-orientation="landscape"] .track-left > .track-state-tray {
+  order: 0;
+  gap: 4px;
+}
+
 .step-sequencer[data-orientation="landscape"] .track-left .mute-button,
-.step-sequencer[data-orientation="landscape"] .track-left .solo-button,
-.step-sequencer[data-orientation="landscape"] .track-left .expand-toggle {
-  width: 32px;
-  font-size: 11px;
+.step-sequencer[data-orientation="landscape"] .track-left .solo-button {
+  width: 44px;
+  font-size: 12px;
+  border: 1px solid var(--color-border-hover);
   border-radius: 4px;
+  box-shadow: none;
 }
 
-.step-sequencer[data-orientation="landscape"] .track-left .expand-toggle {
-  font-size: 14px;
+/* The name discloses the editor's Track pane; the chevron shows its state */
+.step-sequencer[data-orientation="landscape"] .track-left > .track-name,
+.step-sequencer[data-orientation="landscape"] .track-left > .track-name-input {
+  order: 1;
+  flex: 0 0 112px;
+  width: 112px;
 }
 
-/* Track name - tappable, discloses the dock's Track pane; the chevron shows its state */
-.step-sequencer[data-orientation="landscape"] .track-left .track-name {
+.step-sequencer[data-orientation="landscape"] .track-left > .track-name {
   position: relative;
-  padding-right: 14px;
-  transition: background 0.1s ease;
+  padding-right: 16px;
+  text-overflow: ellipsis;
+  -webkit-mask-image: none;
+  mask-image: none;
 }
 
-.step-sequencer[data-orientation="landscape"] .track-left .track-name:active {
+.step-sequencer[data-orientation="landscape"] .track-left > .track-name:active {
   background: var(--color-surface-hover);
 }
 
-/* Chevron indicator on track name */
-.step-sequencer[data-orientation="landscape"] .track-left .track-name::after {
+.step-sequencer[data-orientation="landscape"] .track-left > .track-name::after {
   content: '▾';
   position: absolute;
   right: 2px;
@@ -723,7 +539,7 @@
 }
 
 /* Rotate the chevron while the dock shows this track's Track pane */
-.step-sequencer[data-orientation="landscape"] .track-left .track-name[aria-expanded="true"]::after {
+.step-sequencer[data-orientation="landscape"] .track-left > .track-name[aria-expanded="true"]::after {
   transform: translateY(-50%) rotate(180deg);
 }
 
@@ -735,7 +551,7 @@
   overflow-y: hidden;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
-  padding: 0; /* No vertical padding - align with M/S buttons */
+  padding: 0;
   gap: 3px; /* 36 + 3 = the desktop's 39px step pitch (step-geometry.ts) */
 }
 
@@ -743,10 +559,10 @@
   display: none;
 }
 
-/* Compact step cells for landscape - 36px for better touch targets */
+/* Landscape cells: 36px wide on the shared step pitch, 44px high */
 .step-sequencer[data-orientation="landscape"] .track-row .step-cell {
   width: 36px;
-  height: 36px;
+  height: 44px;
   min-width: 36px;
   border-radius: 4px;
   border-width: 2px;
@@ -763,92 +579,4 @@
 /* Hide row panels (the velocity lane) in landscape - too cramped. */
 .step-sequencer[data-orientation="landscape"] .panel-animation-container {
   display: none;
-}
-
-/* ===== Change Instrument (issue #63) ===== */
-
-/*
- * The badge slot on line two: a 26 x 18px engine label (FM, SMP, ...). A
- * published or read-only row renders it as a plain label; an editable row
- * renders the change-instrument toggle in the same slot with the same face,
- * so both template variants are one width. Hidden in landscape by the rule in
- * the landscape section; that mode opens the same picker from the dock's
- * Track pane.
- */
-.track-instrument-badge {
-  box-sizing: border-box;
-  flex: 0 0 auto;
-  width: 26px;
-  height: var(--ctl-h);
-  padding: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid transparent;
-  border-radius: 3px;
-  background: var(--color-purple-muted);
-  color: var(--color-purple-text);
-  font-family: var(--font-mono);
-  font-size: 9px;
-  line-height: 1;
-  white-space: nowrap;
-}
-
-.track-instrument-badge.unpitched {
-  background: var(--color-surface-elevated);
-  color: var(--color-text-muted);
-}
-
-.instrument-toggle {
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-
-.instrument-toggle:hover {
-  border-color: var(--color-text-muted);
-}
-
-.instrument-toggle.active {
-  background: var(--color-accent-muted);
-  border-color: var(--color-accent);
-  color: var(--color-accent-text);
-}
-
-/*
- * Pitch toggle (♪) base face. These rules lived at the end of the old
- * ChromaticGrid.css, which loaded right after this file; they stay last here
- * so the cascade is unchanged. The control block's rules above
- * (.track-left .expand-toggle) refine them.
- */
-.expand-toggle {
-  width: 24px;
-  height: 24px;
-  border: 1px solid var(--color-surface-active);
-  border-radius: 3px;
-  background: var(--color-surface-elevated);
-  color: var(--color-text-muted);
-  font-size: 12px;
-  cursor: pointer;
-  transition: all 0.15s ease;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.expand-toggle:hover {
-  background: var(--color-surface-hover);
-  border-color: var(--color-text-muted);
-  color: var(--color-text);
-}
-
-.expand-toggle.expanded {
-  background: var(--color-cyan-muted);
-  border-color: var(--color-cyan);
-  color: var(--color-cyan-text);
-}
-
-.expand-toggle.expanded:hover {
-  background: var(--color-cyan-muted);
-  filter: brightness(1.1);
 }

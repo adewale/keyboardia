@@ -191,8 +191,7 @@
   }
 }
 
-/* Mobile: slightly taller for easier touch. LoopRuler.tsx switches to the
-   wider cells' geometry (44px cells, StepCell.css) at the same width. */
+/* Mobile: slightly taller for easier touch. The step pitch does not change. */
 @media (max-width: 768px) {
   .loop-ruler {
     height: 32px;

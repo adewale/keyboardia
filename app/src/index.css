@@ -163,6 +163,14 @@
   --color-on-purple: #ffffff;
   --color-on-pink: #000000;
 
+  /* ===== OPEN-VIEW STATE =====
+   * A state box that is on because its view is open (a row's Notes or Tools
+   * box, a selected tab) fills light. It carries no hue, so it never reads as
+   * an instrument category or as the orange of the notes. Mute and solo keep
+   * red and yellow. */
+  --color-state-on: #e6e6e6;
+  --color-state-on-ink: #121212;
+
   /* ===== INSTRUMENT CATEGORY COLORS ===== */
   /* Semantic aliases for instrument picker */
   --color-drums: var(--color-orange);
@@ -185,10 +193,10 @@
 
   /* ===== 8. LAYOUT DIMENSIONS ===== */
   /* MEDIUM-6: Centralized layout values to avoid magic numbers */
-  /* The two-line control block (specs/PIANO-ROLL-DOCK.md): 4px padding +
-     drag(16) + 4px gap + body(110). One width for the control column, the
-     ruler spacer, the dock's left panel and the roll's keyboard. */
-  --track-left-width: 134px;
+  /* The control tile (specs/PIANO-ROLL-DOCK.md): 6 x 39 - 3, six step
+     pitches less one gap. One width for the control column, the ruler
+     spacer, the dock's left panel and the roll's keyboard. */
+  --track-left-width: 231px;
   --flex-gap: 8px;
 
   /* ===== 9. MOTION ===== */

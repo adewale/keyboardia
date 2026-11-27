@@ -5,9 +5,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 0;
-  /* Match TrackRow height */
-  min-height: 44px;
+  /* Match TrackRow: a 50px row, no block padding (TrackRow.css) */
+  min-height: 50px;
   /* Staggered fade-in animation */
   animation: skeleton-fade-in 0.3s ease-out forwards;
   animation-delay: var(--skeleton-delay, 0s);
@@ -54,7 +53,11 @@
   left: 0;
   background: var(--color-surface);
   z-index: 1;
-  padding-right: 8px;
+  /* The control tile's column, so the placeholder cells start where the real
+     ones will: after the tile and the row's 8px gap. */
+  box-sizing: border-box;
+  width: var(--track-left-width);
+  padding-left: 14px;
 }
 
 .skeleton-drag {
@@ -75,14 +78,15 @@
 /* Steps grid */
 .skeleton-steps {
   display: flex;
-  gap: 4px;
+  gap: 3px;
   flex: 1;
   min-width: 0;
 }
 
+/* One 36 x 50px cell, on the rows' 39px step pitch */
 .skeleton-step {
-  width: 40px;
-  height: 32px;
+  width: 36px;
+  height: 50px;
   flex-shrink: 0;
 }
 
@@ -93,8 +97,7 @@
   }
 
   .skeleton-step {
-    width: 36px;
-    height: 36px;
+    height: 44px;
   }
 
   .track-skeleton {

@@ -5,7 +5,7 @@ import { MAX_STEPS } from '../shared/constants';
 import type { ParameterLock, Track } from '../types';
 import { previewInstrument } from '../audio/audioTriggers';
 import { MIDI_MAX, ROW_H } from './piano-roll-bars';
-import { DESKTOP_STEP_GEOMETRY, stepToX } from './step-geometry';
+import { STEP_GEOMETRY, stepToX } from './step-geometry';
 import { PianoRollEditor, type PianoRollEditorProps } from './PianoRollEditor';
 
 vi.mock('../audio/audioTriggers', () => ({
@@ -41,7 +41,7 @@ function makeTrack(
 
 // jsdom lays nothing out, so the hit layer's rect sits at the origin and
 // client coordinates are grid coordinates.
-const xOf = (step: number) => stepToX(step, DESKTOP_STEP_GEOMETRY);
+const xOf = (step: number) => stepToX(step, STEP_GEOMETRY);
 const at = (step: number, midi: number, dx = 10) => ({
   clientX: xOf(step) + dx,
   clientY: (MIDI_MAX - midi) * ROW_H + 9,
