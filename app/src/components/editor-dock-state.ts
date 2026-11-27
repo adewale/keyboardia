@@ -35,7 +35,7 @@ export interface DockState {
    * Ghost toggles the person has pressed, keyed by the ghost's track id. A
    * track with no entry (including one added later) follows the default:
    * visible when it is one of the GHOST_DEFAULT_COUNT melodic tracks nearest
-   * the docked track in row order.
+   * the docked track by row distance.
    */
   ghostVisibility: Record<string, boolean>;
   /**
@@ -181,18 +181,25 @@ export function toggleDockDetent(state: DockState): DockState {
   return setDockDetent(state, state.detent === 'tall' ? 'compact' : 'tall');
 }
 
+/** A melodic track and the row it occupies among all the session's tracks. */
+export interface MelodicRow {
+  id: string;
+  /** Zero-based index in the full track list, drum rows included. */
+  row: number;
+}
+
 /**
  * The melodic tracks whose ghosts show by default with `dockedId` docked: the
- * GHOST_DEFAULT_COUNT nearest it in row order, the row above winning a tie.
- * `melodicIds` lists every melodic track in row order.
+ * GHOST_DEFAULT_COUNT nearest it by row distance, counting the drum rows in
+ * between, the row above winning a tie (specs/PIANO-ROLL-DOCK.md, decision
+ * E3). `melodic` lists every melodic track with its row.
  */
-export function defaultGhostIds(melodicIds: readonly string[], dockedId: string | null): Set<string> {
-  const docked = dockedId === null ? -1 : melodicIds.indexOf(dockedId);
-  if (docked < 0) return new Set();
-  const nearest = melodicIds
-    .map((id, index) => ({ id, index }))
-    .filter(entry => entry.index !== docked)
-    .sort((a, b) => (Math.abs(a.index - docked) - Math.abs(b.index - docked)) || a.index - b.index)
+export function defaultGhostIds(melodic: readonly MelodicRow[], dockedId: string | null): Set<string> {
+  const docked = dockedId === null ? undefined : melodic.find(entry => entry.id === dockedId);
+  if (!docked) return new Set();
+  const nearest = melodic
+    .filter(entry => entry.id !== docked.id)
+    .sort((a, b) => (Math.abs(a.row - docked.row) - Math.abs(b.row - docked.row)) || a.row - b.row)
     .slice(0, GHOST_DEFAULT_COUNT);
   return new Set(nearest.map(entry => entry.id));
 }
@@ -202,10 +209,10 @@ export function defaultGhostIds(melodicIds: readonly string[], dockedId: string 
  * there is one, the nearest-tracks default otherwise. The docked track is
  * never its own ghost.
  */
-export function resolveGhostVisibility(state: DockState, melodicIds: readonly string[]): Record<string, boolean> {
-  const defaults = defaultGhostIds(melodicIds, state.trackId);
+export function resolveGhostVisibility(state: DockState, melodic: readonly MelodicRow[]): Record<string, boolean> {
+  const defaults = defaultGhostIds(melodic, state.trackId);
   const visibility: Record<string, boolean> = {};
-  for (const id of melodicIds) {
+  for (const { id } of melodic) {
     if (id === state.trackId) continue;
     visibility[id] = state.ghostVisibility[id] ?? defaults.has(id);
   }
@@ -213,8 +220,8 @@ export function resolveGhostVisibility(state: DockState, melodicIds: readonly st
 }
 
 /** Show or hide `ghostId`'s ghosts, recording the choice. */
-export function toggleGhost(state: DockState, ghostId: string, melodicIds: readonly string[]): DockState {
-  const visible = resolveGhostVisibility(state, melodicIds)[ghostId] ?? false;
+export function toggleGhost(state: DockState, ghostId: string, melodic: readonly MelodicRow[]): DockState {
+  const visible = resolveGhostVisibility(state, melodic)[ghostId] ?? false;
   return { ...state, ghostVisibility: { ...state.ghostVisibility, [ghostId]: !visible } };
 }
 

@@ -37,6 +37,7 @@ import {
   toggleGhost,
   type DockPane,
   type DockState,
+  type MelodicRow,
 } from './editor-dock-state';
 import { isDrumInstrument } from '../shared/instrument-classification';
 import { TrackSkeleton } from './TrackSkeleton';
@@ -761,7 +762,12 @@ export function StepSequencer() {
     () => state.tracks.filter(t => !isDrumInstrument(t.sampleId)),
     [state.tracks],
   );
-  const melodicTrackIds = useMemo(() => melodicTracks.map(t => t.id), [melodicTracks]);
+  // Each melodic track with its row among all tracks: ghosts default to the
+  // nearest by row distance, so the drum rows in between count.
+  const melodicRows = useMemo<MelodicRow[]>(
+    () => state.tracks.flatMap((t, row) => (isDrumInstrument(t.sampleId) ? [] : [{ id: t.id, row }])),
+    [state.tracks],
+  );
   const trackIds = useMemo(() => new Set(state.tracks.map(t => t.id)), [state.tracks]);
   const reconciledDock = reconcileDock(dock, trackIds);
   if (reconciledDock !== dock) setDock(reconciledDock);
@@ -777,12 +783,12 @@ export function StepSequencer() {
     dockedTrack !== null && !isDrumInstrument(dockedTrack.sampleId),
   );
   const ghostVisibility = useMemo(
-    () => resolveGhostVisibility(reconciledDock, melodicTrackIds),
-    [reconciledDock, melodicTrackIds],
+    () => resolveGhostVisibility(reconciledDock, melodicRows),
+    [reconciledDock, melodicRows],
   );
   const handleToggleGhost = useCallback((ghostId: string) => {
-    setDock(prev => toggleGhost(prev, ghostId, melodicTrackIds));
-  }, [melodicTrackIds]);
+    setDock(prev => toggleGhost(prev, ghostId, melodicRows));
+  }, [melodicRows]);
 
   // The Track pane's edits, by track id. A published session gets none that
   // change state: its controls render disabled and the picker is absent.

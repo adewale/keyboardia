@@ -109,20 +109,52 @@ describe('editor dock state', () => {
     expect(openDock(closeDock(tall), 'bass').detent).toBe('tall');
   });
 
+  /** Melodic tracks on consecutive rows: a session with no drums between them. */
+  const rows = (...ids: string[]) => ids.map((id, row) => ({ id, row }));
+
   it('shows ghosts for the two melodic tracks nearest the docked one by default', () => {
-    const order = ['a', 'b', 'c', 'd', 'e'];
+    const order = rows('a', 'b', 'c', 'd', 'e');
     expect(defaultGhostIds(order, 'a')).toEqual(new Set(['b', 'c']));
     expect(defaultGhostIds(order, 'c')).toEqual(new Set(['b', 'd']));
     expect(defaultGhostIds(order, 'e')).toEqual(new Set(['d', 'c']));
     expect(defaultGhostIds(order, null)).toEqual(new Set());
-    expect(defaultGhostIds(['a'], 'a')).toEqual(new Set());
+    expect(defaultGhostIds(rows('a'), 'a')).toEqual(new Set());
 
     const docked = openDock(DOCK_CLOSED, 'a');
     expect(resolveGhostVisibility(docked, order)).toEqual({ b: true, c: true, d: false, e: false });
   });
 
+  it('measures nearest in rows, counting the drum rows between melodic tracks', () => {
+    // Rows 0-2 are melodic, rows 3-8 are drums, rows 9-10 are melodic. Docked
+    // on row 2, the two rows above are one and two rows away; the next
+    // melodic track below is seven rows away, though it is the next melodic
+    // track in order.
+    const melodic = [
+      { id: 'a', row: 0 }, { id: 'b', row: 1 }, { id: 'c', row: 2 },
+      { id: 'd', row: 9 }, { id: 'e', row: 10 },
+    ];
+    expect(defaultGhostIds(melodic, 'c')).toEqual(new Set(['b', 'a']));
+    expect(resolveGhostVisibility(openDock(DOCK_CLOSED, 'c'), melodic))
+      .toEqual({ a: true, b: true, d: false, e: false });
+  });
+
+  it('gives a tie in row distance to the track above', () => {
+    // Docked on row 4; rows 2 and 6 are both two away, rows 1 and 7 three.
+    const melodic = [
+      { id: 'far-above', row: 1 }, { id: 'above', row: 2 }, { id: 'docked', row: 4 },
+      { id: 'below', row: 6 }, { id: 'far-below', row: 7 },
+    ];
+    expect([...defaultGhostIds(melodic, 'docked')]).toEqual(['above', 'below']);
+    // With one slot left after a nearer track, the row above takes it.
+    const oneSlot = [
+      { id: 'near', row: 3 }, { id: 'docked', row: 4 },
+      { id: 'above', row: 2 }, { id: 'below', row: 6 },
+    ];
+    expect(defaultGhostIds(oneSlot, 'docked')).toEqual(new Set(['near', 'above']));
+  });
+
   it('records a ghost toggle and lets later tracks follow the default', () => {
-    const order = ['a', 'b', 'c'];
+    const order = rows('a', 'b', 'c');
     const docked = openDock(DOCK_CLOSED, 'b');
     expect(resolveGhostVisibility(docked, order)).toEqual({ a: true, c: true });
 
@@ -133,7 +165,7 @@ describe('editor dock state', () => {
 
     // Tracks added later follow the rule (d is third nearest, so hidden), and
     // a far track shows once toggled on.
-    const later = ['a', 'b', 'c', 'd', 'e'];
+    const later = rows('a', 'b', 'c', 'd', 'e');
     expect(resolveGhostVisibility(hidden, later)).toEqual({ a: false, c: true, d: false, e: false });
     const shown = toggleGhost(hidden, 'e', later);
     expect(resolveGhostVisibility(shown, later)).toEqual({ a: false, c: true, d: false, e: true });
