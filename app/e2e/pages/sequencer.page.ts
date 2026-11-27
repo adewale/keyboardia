@@ -279,14 +279,11 @@ export class SequencerPage {
   }
 
   /**
-   * Delete a track from the editor dock's Track pane (the row has no actions).
+   * Delete a track from its own row (the control tile's Delete).
    */
   async deleteTrack(trackIndex: number): Promise<void> {
     const track = this.getTrack(trackIndex);
-    await track.locator('.track-name').click();
-    const dock = this.page.getByTestId('editor-dock');
-    await dock.getByRole('group', { name: 'Dock pane' }).getByRole('button', { name: 'Track', exact: true }).click();
-    await dock.getByRole('group', { name: 'Track actions' }).getByRole('button', { name: 'Delete' }).click();
+    await track.getByRole('button', { name: /^Delete .+ track$/ }).click();
   }
 
   // ===== Velocity Lane =====

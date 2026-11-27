@@ -66,15 +66,13 @@ async function createTestSession(request: APIRequestContext) {
 
 /**
  * Helper to open pattern tools for a track: they live in the editor dock's
- * Track pane (specs/PIANO-ROLL-DOCK.md, phase 7). Clicking a track's name
- * docks it; the Track chip shows its pane.
+ * Track pane (specs/PIANO-ROLL-DOCK.md), which the row's Tools box opens.
  */
 async function openPatternTools(page: Page, trackIndex = 0) {
   const trackRow = page.locator('.track-row-wrapper').nth(trackIndex);
-  await trackRow.locator('.track-name').click();
+  await trackRow.locator('.tools-toggle').click();
   const dock = page.getByTestId('editor-dock');
   await expect(dock).toHaveClass(/\bopen\b/);
-  await dock.getByRole('group', { name: 'Dock pane' }).getByRole('button', { name: 'Track', exact: true }).click();
   await expect(dock).toHaveAttribute('data-pane', 'track');
   await expect(dock.locator('.pattern-tools-panel')).toBeVisible();
 }
@@ -551,12 +549,9 @@ test.describe('Track operations', () => {
     const activeBefore = await getActiveStepIndices(page);
     expect(activeBefore.length).toBe(4);
 
-    // Clear lives in the editor dock's Track pane (specs/PIANO-ROLL-DOCK.md);
-    // a track's name docks it, and a drum track docks on Track.
-    await page.locator('.track-row .track-name').first().click();
-    const dock = page.getByTestId('editor-dock');
-    await dock.getByRole('group', { name: 'Dock pane' }).getByRole('button', { name: 'Track', exact: true }).click();
-    await dock.getByRole('group', { name: 'Track actions' }).getByRole('button', { name: 'Clear' }).click();
+    // Clear is on the row itself (specs/PIANO-ROLL-DOCK.md, Control tile),
+    // icon-only and named for the track.
+    await page.locator('.track-row').first().getByRole('button', { name: /^Clear .+ pattern$/ }).click();
 
     // All steps should be cleared
     await expectActiveStepIndices(page, []);
