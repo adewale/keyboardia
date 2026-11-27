@@ -13,7 +13,7 @@ import {
   noteName,
   rowClasses,
   snapToScale,
-  velocityColor,
+  noteLevel,
 } from './piano-roll-bars';
 
 function makeTrack(notes: Array<[number, ParameterLock | null]>, overrides: Partial<Track> = {}): Track {
@@ -62,9 +62,9 @@ describe('computeBars', () => {
     expect(computeBars(track).map(b => b.midi)).toEqual([55, 48]);
   });
 
-  it('takes velocity from the first step volume lock, defaulting to 0.8', () => {
+  it('takes velocity from the first step volume lock, defaulting to full volume', () => {
     const track = makeTrack([[0, { volume: 0.3 }], [1, { volume: 1, tie: true }], [4, null]]);
-    expect(computeBars(track).map(b => b.vel)).toEqual([0.3, 0.8]);
+    expect(computeBars(track).map(b => b.vel)).toEqual([0.3, 1]);
   });
 
   it('only reads steps inside the track length', () => {
@@ -108,10 +108,26 @@ describe('scale and rows', () => {
     expect(noteName(67)).toBe('G4');
   });
 
-  it('mixes velocity between the dark base and the accent', () => {
-    expect(velocityColor(0)).toBe('rgb(96, 40, 26)');
-    expect(velocityColor(1)).toBe('rgb(232, 90, 48)');
-    expect(velocityColor(2)).toBe('rgb(232, 90, 48)');
+  it('plays an unlocked step at full volume, the same as an explicit 1.0', () => {
+    expect(DEFAULT_VELOCITY).toBe(1);
+    const steps = Array(128).fill(false);
+    steps[0] = true;
+    steps[2] = true;
+    const parameterLocks = Array(128).fill(null);
+    parameterLocks[2] = { volume: 1 };
+    const [unlocked, explicit] = computeBars({ steps, parameterLocks, transpose: 0, stepCount: 16 });
+    expect(unlocked.vel).toBe(1);
+    expect(explicit.vel).toBe(unlocked.vel);
+  });
+
+  it('draws a bar\'s level as its volume, clamped to 0..1', () => {
+    expect(noteLevel(0)).toBe(0);
+    expect(noteLevel(0.3)).toBe(0.3);
+    expect(noteLevel(1)).toBe(1);
+    // There is no "above 100%" state: a stored 1.4 draws as 1.
+    expect(noteLevel(1.4)).toBe(1);
+    expect(noteLevel(-0.2)).toBe(0);
+    expect(noteLevel(Number.NaN)).toBe(1);
   });
 });
 

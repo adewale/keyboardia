@@ -384,7 +384,8 @@ test.describe('Piano roll dock', () => {
     const status = page.getByTestId('copy-status');
     await expect(status).toHaveAttribute('role', 'status');
     await expect(status).toBeHidden();
-    const gridTop = () => page.locator('.tracks').evaluate(el => el.getBoundingClientRect().top);
+    // Measured in the document, so a page scroll is not mistaken for a shift.
+    const gridTop = () => page.locator('.tracks').evaluate(el => el.getBoundingClientRect().top + window.scrollY);
     const restingTop = await gridTop();
 
     await row(page, 'Bass').getByRole('button', { name: 'Copy Bass' }).click();
@@ -632,9 +633,17 @@ test.describe('Piano roll dock', () => {
     await expect(ghosts('keys')).toHaveCount(3);
     await expect(ghosts()).toHaveCount(4);
 
-    // Ghosts wear their track's category colour as a dashed border.
-    const border = await ghosts('pad').first().evaluate(el => getComputedStyle(el).borderTopStyle);
-    expect(border).toBe('dashed');
+    // Ghosts wear their track's category colour as a solid 1px outline over a
+    // faint fill of it. Dashed is kept for a lock on a step that is off.
+    const ghost = await ghosts('pad').first().evaluate((el) => {
+      const style = getComputedStyle(el);
+      return { border: `${style.borderTopWidth} ${style.borderTopStyle}`, outline: style.borderTopColor, fill: style.backgroundColor };
+    });
+    expect(ghost.border).toBe('1px solid');
+    // --color-pads is the green #2ecc71.
+    expect(ghost.outline).toBe('rgb(46, 204, 113)');
+    expect(ghost.fill).not.toBe('rgba(0, 0, 0, 0)');
+    expect(ghost.fill).not.toBe(ghost.outline);
   });
 
   test('keeps the roll columns on the row columns and the keyboard pinned while scrolling', async ({ page, request }) => {

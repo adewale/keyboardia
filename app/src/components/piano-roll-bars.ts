@@ -9,7 +9,7 @@
  * shared with the loop ruler.
  *
  * @see specs/PIANO-ROLL-DOCK.md (Visual Representation)
- * @see specs/mocks/piano-roll-dock.html (computeBars, rowClasses, velColor)
+ * @see specs/mocks/piano-roll-dock.html (computeBars, rowClasses)
  */
 import type { Track, ScaleState } from '../types';
 import { STEPS_PER_PAGE } from '../types';
@@ -31,8 +31,12 @@ export const ROW_COUNT = MIDI_MAX - MIDI_MIN + 1;
 export const ROW_H = 18;
 /** MIDI note a step plays with no transpose and no pitch lock (C4). */
 export const BASE_MIDI = 60;
-/** Volume a step plays at when its lock carries none. */
-export const DEFAULT_VELOCITY = 0.8;
+/**
+ * Volume a step plays at when its lock carries none: the full multiplier, as
+ * the scheduler applies it. An unlocked note and an explicit 1.0 look the
+ * same, in a cell and in a bar.
+ */
+export const DEFAULT_VELOCITY = 1;
 
 export interface NoteBar {
   /** First step of the bar. */
@@ -156,21 +160,13 @@ export function rowClasses(midi: number, sampleId: string, scale: ScaleState | u
   return classes;
 }
 
-// Velocity gradient endpoints: a dark base mixed toward the accent orange
-// (#e85a30). Hardcoded because CSS variables cannot be interpolated per bar.
-const VEL_LO = [96, 40, 26] as const;
-const VEL_HI = [232, 90, 48] as const;
-
-const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
-
-export function velocityColor(vel: number): string {
-  const v = clamp01(vel);
-  const [r, g, b] = VEL_LO.map((lo, i) => Math.round(lo + (VEL_HI[i] - lo) * v));
-  return `rgb(${r}, ${g}, ${b})`;
-}
-
-export function velocityGlow(vel: number): string {
-  return `rgba(232, 90, 48, ${(0.15 + clamp01(vel) * 0.45).toFixed(2)})`;
+/**
+ * The level a bar draws, 0..1: its volume clamped, so a stored value above 1
+ * draws as 1. CSS turns it into the fill (--note-velocity); no colour is
+ * computed here.
+ */
+export function noteLevel(vel: number): number {
+  return Number.isFinite(vel) ? Math.min(1, Math.max(0, vel)) : DEFAULT_VELOCITY;
 }
 
 /**

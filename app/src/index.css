@@ -178,6 +178,20 @@
   --note-velocity-accent: var(--color-accent);
   --note-velocity-dim: color-mix(in srgb, var(--color-accent) 32%, var(--color-surface-elevated));
 
+  /* ===== PIANO ROLL =====
+   * A dark keyboard, so the notes are the brightest marks in the dock. */
+  --piano-key-white: #2c2c2c;
+  --piano-key-white-hover: #363636;
+  --piano-key-black: #121212;
+  --piano-key-black-hover: #1f1f1f;
+  --piano-key-label: var(--color-text-muted);
+  --piano-key-surface: #1a1a1a;
+  --piano-grid-step: rgb(255 255 255 / 4.5%);
+  --piano-grid-beat: rgb(255 255 255 / 10%);
+  --piano-grid-bar: rgb(255 255 255 / 22%);
+  --piano-grid-octave: rgb(255 255 255 / 16%);
+  --piano-grid-black-row: rgb(0 0 0 / 22%);
+
   /* ===== INSTRUMENT CATEGORY COLORS ===== */
   /* Semantic aliases for instrument picker */
   --color-drums: var(--color-orange);

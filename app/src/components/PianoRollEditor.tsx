@@ -36,8 +36,7 @@ import {
   snapToScale,
   isPitchInScale,
   trackLength,
-  velocityColor,
-  velocityGlow,
+  noteLevel,
   type NoteBar,
 } from './piano-roll-bars';
 import {
@@ -75,6 +74,11 @@ const LONG_PRESS_MS = 400;
 const KEY_PRESS_MS = 160;
 
 const GRID_HEIGHT = ROW_COUNT * ROW_H;
+/** A bar is 14/18 of its pitch row, a ghost 12/18, each centred in the row. */
+const BAR_H = Math.max(1, (14 / 18) * ROW_H);
+const BAR_INSET = (ROW_H - BAR_H) / 2;
+const GHOST_H = Math.max(1, (12 / 18) * ROW_H);
+const GHOST_INSET = (ROW_H - GHOST_H) / 2;
 
 /** The roll's 36px cells sit on the desktop rows' geometry. */
 const GEOMETRY = STEP_GEOMETRY;
@@ -508,7 +512,7 @@ export const PianoRollEditor = memo(function PianoRollEditor({
   if (hover) {
     const below = hover.midi < range.minMidi ? ' · below the instrument' : '';
     tipText = hoverBar
-      ? ` · ${hoverBar.len} ${hoverBar.len === 1 ? 'step' : 'steps'} · vel ${Math.round(hoverBar.vel * 127)}${below}`
+      ? ` · ${hoverBar.len} ${hoverBar.len === 1 ? 'step' : 'steps'} · vol ${Math.round(noteLevel(hoverBar.vel) * 100)}%${below}`
       : ` · step ${hover.step + 1}${below}`;
   }
   const tipName = hover ? noteName(hoverBar ? hoverBar.midi : hover.midi) : '';
@@ -621,8 +625,8 @@ export const PianoRollEditor = memo(function PianoRollEditor({
                   '--gc': g.color,
                   left: xOf(b.start),
                   width: spanWidth(b.start, b.len, GEOMETRY),
-                  top: rowOf(b.midi) * ROW_H + 3,
-                  height: ROW_H - 6,
+                  top: rowOf(b.midi) * ROW_H + GHOST_INSET,
+                  height: GHOST_H,
                 } as CSSProperties}
               />
             )))}
@@ -644,12 +648,11 @@ export const PianoRollEditor = memo(function PianoRollEditor({
                   data-len={b.len}
                   data-midi={b.midi}
                   style={{
-                    '--glow': velocityGlow(b.vel),
+                    '--note-velocity': noteLevel(b.vel),
                     left: xOf(b.start),
                     width: spanWidth(b.start, b.len, GEOMETRY),
-                    top: rowOf(b.midi) * ROW_H + 2,
-                    height: ROW_H - 4,
-                    background: velocityColor(b.vel),
+                    top: rowOf(b.midi) * ROW_H + BAR_INSET,
+                    height: BAR_H,
                   } as CSSProperties}
                 >
                   {b.len >= 2 ? noteName(b.midi) : null}

@@ -457,7 +457,11 @@ describe('PianoRollEditor hover', () => {
     const track = makeTrack('lead', [[0, { volume: 0.8 }], [1, { tie: true }], [2, { tie: true }]]);
     const { hit, container } = setup({ track });
     fireEvent.pointerMove(hit, at(1, 60));
-    expect(container.querySelector('.tip')!.textContent).toBe('C4 · 3 steps · vel 102');
+    expect(container.querySelector('.tip')!.textContent).toBe('C4 · 3 steps · vol 80%');
+    // The bar carries that volume as its level, and no colour of its own.
+    const bar = container.querySelector<HTMLElement>('.note[data-start="0"]')!;
+    expect(bar.style.getPropertyValue('--note-velocity')).toBe('0.8');
+    expect(bar.style.background).toBe('');
     expect(hit.style.cursor).toBe('grab');
     fireEvent.pointerMove(hit, at(2, 60, 33));
     expect(hit.style.cursor).toBe('ew-resize');
