@@ -105,6 +105,8 @@ const RESIZE_ZONE_PX = 9;
 const LONG_PRESS_MS = 400;
 /** How long a clicked key shows as pressed. */
 const KEY_PRESS_MS = 160;
+/** Space kept between a revealed cursor and the edge of the visible grid. */
+const CURSOR_REVEAL_GAP_PX = 8;
 /** A resized body is measured once it has stopped changing for this long. */
 const BODY_SETTLE_MS = 160;
 
@@ -209,6 +211,7 @@ export const PianoRollEditor = memo(function PianoRollEditor({
   const scrollRef = useRef<HTMLDivElement>(null);
   const railRef = useRef<HTMLDivElement>(null);
   const keycolRef = useRef<HTMLDivElement>(null);
+  const leftRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<DragState | null>(null);
   const longPressRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const keyPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -844,12 +847,37 @@ export const PianoRollEditor = memo(function PianoRollEditor({
     say(describeCursor(nextStep, nextMidi));
   };
 
-  // Reveal the cursor without recentring: the marker's scroll margin keeps it
-  // clear of the sticky keyboard column.
+  // Reveal the cursor by the least scroll that shows it, without recentring.
+  // The visible grid is measured, not left to scrollIntoView: it excludes the
+  // sticky keyboard column, so Home shows step 1 beside the keys and not
+  // behind them, and nothing but the roll's own two scrollers moves.
   useLayoutEffect(() => {
-    if (!gridFocused || !cursor) return;
-    cursorRef.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-  }, [gridFocused, cursor, rowH]);
+    const marker = cursorRef.current;
+    const scroller = scrollRef.current;
+    if (!gridFocused || !cursor || !marker || !scroller) return;
+    const jump = (element: HTMLElement, axis: 'scrollTop' | 'scrollLeft', value: number) => {
+      const previous = element.style.scrollBehavior;
+      element.style.scrollBehavior = 'auto';
+      element[axis] = Math.max(0, value);
+      element.style.scrollBehavior = previous;
+    };
+    if (scroller.clientHeight > 0) {
+      const top = cursorRow * rowH;
+      if (top < scroller.scrollTop) jump(scroller, 'scrollTop', top);
+      else if (top + rowH > scroller.scrollTop + scroller.clientHeight) jump(scroller, 'scrollTop', top + rowH - scroller.clientHeight);
+      syncKeyboard();
+    }
+    const across = horizontalScroller(scroller);
+    if (!across) return;
+    const mark = marker.getBoundingClientRect();
+    const box = across.getBoundingClientRect();
+    const keys = leftRef.current?.getBoundingClientRect();
+    const edge = box.left + across.clientLeft;
+    const visibleLeft = Math.max(edge, keys?.right ?? edge) + CURSOR_REVEAL_GAP_PX;
+    const visibleRight = edge + across.clientWidth - CURSOR_REVEAL_GAP_PX;
+    if (mark.left < visibleLeft) jump(across, 'scrollLeft', across.scrollLeft - (visibleLeft - mark.left));
+    else if (mark.right > visibleRight) jump(across, 'scrollLeft', across.scrollLeft + (mark.right - visibleRight));
+  }, [gridFocused, cursor, cursorRow, rowH, syncKeyboard]);
 
   const handleGridKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     const bar = barAt(bars, cursorStep, cursorMidi);
@@ -1059,6 +1087,7 @@ export const PianoRollEditor = memo(function PianoRollEditor({
         : viewToolsSlot && createPortal(viewTools, viewToolsSlot)}
       <div
         className="piano-roll-editor__left"
+        ref={leftRef}
         onPointerDown={handleKeysPointerDown}
         onPointerMove={handleKeysPointerMove}
         onPointerUp={handleKeysPointerEnd}

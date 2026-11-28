@@ -1128,3 +1128,78 @@ describe('PianoRollEditor Fit comparison on a ghost toggle', () => {
     expect(height(container)).toBe(18);
   });
 });
+
+describe('PianoRollEditor cursor reveal', () => {
+  // jsdom lays nothing out, so the scroller, the key column and the cursor
+  // are given the geometry a 1280px desktop has: a 231px sticky key column,
+  // an 8px gap, then the grid, inside a scroller 1000px wide.
+  const KEYS = 231;
+  const GRID_LEFT = KEYS + 8;
+  const VIEW = 1000;
+
+  function mount(stepCount: number) {
+    const host = document.createElement('div');
+    host.style.overflowX = 'auto';
+    document.body.appendChild(host);
+    Object.defineProperty(host, 'clientWidth', { configurable: true, get: () => VIEW });
+    Object.defineProperty(host, 'scrollWidth', { configurable: true, get: () => GRID_LEFT + xOf(stepCount) });
+    const rect = (left: number, width: number) => ({ left, right: left + width, top: 0, bottom: 18, width, height: 18, x: left, y: 0, toJSON: () => ({}) });
+    const original = HTMLElement.prototype.getBoundingClientRect;
+    const spy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains('cursor-cell')) return rect(GRID_LEFT + xOf(Number(this.dataset.step)) - host.scrollLeft, 36) as DOMRect;
+      if (this.classList.contains('piano-roll-editor__left')) return rect(0, KEYS) as DOMRect;
+      if (this === host) return rect(0, VIEW) as DOMRect;
+      return original.call(this);
+    });
+    const utils = render(
+      <PianoRollEditor
+        track={makeTrack('lead', [[0, null]], { stepCount })}
+        currentStep={-1}
+        anySoloed={false}
+        onToggleStep={vi.fn()}
+        onSetParameterLock={vi.fn()}
+      />,
+      { container: host },
+    );
+    const hit = host.querySelector('.hit') as HTMLElement;
+    const cursorLeft = () => (host.querySelector('.cursor-cell') as HTMLElement).getBoundingClientRect().left;
+    return { host, hit, cursorLeft, restore: () => { spy.mockRestore(); utils.unmount(); host.remove(); } };
+  }
+
+  it('End shows the last step inside the scroller; Home shows step 1 beside the keys, not behind them', () => {
+    const { host, hit, cursorLeft, restore } = mount(64);
+    fireEvent.focus(hit);
+    expect(host.scrollLeft).toBe(0);
+
+    fireEvent.keyDown(hit, { key: 'End' });
+    // The last cell's right edge sits 8px inside the scroller's right edge.
+    expect(cursorLeft() + 36).toBe(VIEW - 8);
+    expect(host.scrollLeft).toBeGreaterThan(1000);
+
+    fireEvent.keyDown(hit, { key: 'Home' });
+    // Not at the scroller's left edge, which the sticky key column covers.
+    expect(cursorLeft()).toBeGreaterThanOrEqual(KEYS + 8);
+    expect(host.scrollLeft).toBe(0);
+    restore();
+  });
+
+  it('moves the least it can: a cursor already in the visible grid scrolls nothing', () => {
+    const { host, hit, restore } = mount(64);
+    fireEvent.focus(hit);
+    for (let step = 0; step < 9; step += 1) fireEvent.keyDown(hit, { key: 'ArrowRight' });
+    expect(host.scrollLeft).toBe(0);
+
+    // Scrolled by hand: step 10 is at 239 + 351 - 300 = 290, beside the keys and inside the view.
+    host.scrollLeft = 300;
+    fireEvent.keyDown(hit, { key: 'ArrowRight' });
+    expect(host.scrollLeft).toBe(300);
+    // Step 9 (251) still shows. Step 8 would sit at 212, under the key column:
+    // it is brought out to 8px beside it, and no further.
+    fireEvent.keyDown(hit, { key: 'ArrowLeft' });
+    fireEvent.keyDown(hit, { key: 'ArrowLeft' });
+    expect(host.scrollLeft).toBe(300);
+    fireEvent.keyDown(hit, { key: 'ArrowLeft' });
+    expect(host.scrollLeft).toBe(GRID_LEFT + xOf(7) - (KEYS + 8));
+    restore();
+  });
+});

@@ -486,8 +486,7 @@
 }
 
 /* The keyboard cursor: one step and pitch, outlined while the timeline has
-   focus. Its scroll margin keeps a revealed cursor clear of the sticky
-   keyboard column and the page's edge. */
+   focus. PianoRollEditor scrolls it into the visible grid. */
 .piano-roll-editor .cursor-cell {
   position: absolute;
   width: 36px;
@@ -496,8 +495,6 @@
   border-radius: 4px;
   pointer-events: none;
   z-index: 6;
-  scroll-margin-left: calc(var(--roll-left-width) + 16px);
-  scroll-margin-right: 16px;
 }
 
 .piano-roll-editor .hit:focus-visible {
