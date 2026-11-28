@@ -1283,7 +1283,7 @@
     const mids=initial===true?(computeBars(dock.track),dock.track.bars.map(b=>b.midi)):comparisonMidis();if(!mids.length){setPitchHeight(18);centreOn(dock.track);return;}
     // Work in rows, not semitones: chromatic rows are semitones; a fold's rows are its shown pitches.
     const hiR=rowOf(Math.max(...mids)),loR=rowOf(Math.min(...mids)),viewport=parseFloat(getComputedStyle(ui.scroll).height)||252;
-    const folded=effectiveFold()!=='off',unit=folded?'row':'semitone';
+    const folded=effectiveFold()!=='off';
     // Two rows of padding at each end. Chromatic keeps the +5 budget even at the MIDI bounds (the spec's zoom
     // formula); a fold budgets only the rows it has, so seven used pitches need seven rows, not eleven.
     const first=folded?Math.max(0,hiR-2):hiR-2,last=folded?Math.min(viewRows.length-1,loR+2):loR+2,need=last-first+1;
@@ -1298,11 +1298,19 @@
       setPitchHeight(folded?clamp(Math.floor(view/need),18,36):18);
       const centre=((hiR+loR)/2)*H+H/2;
       ui.scroll.style.scrollBehavior='auto';ui.scroll.scrollTop=Math.max(0,fits(view,H)?first*H-Math.max(0,(view-need*H)/2):centre-view/2);ui.scroll.dispatchEvent(new Event('scroll'));
-      setStatus('Showing '+dock.track.name+' at '+H+'px per '+unit+(folded?', folded to '+(effectiveFold()==='scale'?'the scale':'the pitches in use')+' ('+viewRows.length+' rows)':'')+(fits(view,H)?'.':'; scroll for the rest of its range, or Fit comparison for all of it.'));return;
+      setStatus(viewStatus(!fits(view,H)));return;
     }
     setPitchHeight(clamp(viewport/need,2,36)); // fractional: the padded extent fills the body exactly
     ui.scroll.style.scrollBehavior='auto';ui.scroll.scrollTop=Math.max(0,first*H);ui.scroll.dispatchEvent(new Event('scroll'));
-    setStatus('Showing '+dock.track.name+' and enabled comparison tracks. Zoom in for detail.');
+    setStatus(viewStatus(false));
+  }
+  // The Notes status sentence, word for word what the app says (PianoRollEditor.tsx): the row height, the fold
+  // and, when the opening view could not show the whole part, where the rest is.
+  function viewStatus(clipped){
+    const fold=effectiveFold();
+    return 'Showing '+dock.track.name+' at '+(Number.isInteger(H)?H:H.toFixed(1))+'px per row'
+      +(fold!=='off'?', folded to '+(fold==='scale'?'the scale':'the pitches in use')+' ('+viewRows.length+' rows)':'')
+      +(clipped?'; scroll for the rest of its range, or Fit comparison for all of it.':'.');
   }
   function setFold(mode) {
     dock.fold=mode;fitComparison(true);renderPane();
@@ -1311,7 +1319,7 @@
     const mid=(ui.scroll.scrollTop+ui.scroll.clientHeight/2)/H;
     const stops=[2,4,6,9,12,18,24,36],next=direction>0?stops.find(h=>h>H):[...stops].reverse().find(h=>h<H);
     if(!next)return;setPitchHeight(next);ui.scroll.scrollTop=Math.max(0,mid*H-ui.scroll.clientHeight/2);ui.scroll.dispatchEvent(new Event('scroll'));
-    setStatus('Pitch zoom changed. Arrow keys and Step controls remain available.');
+    setStatus(viewStatus(false));
   }
   function centreOn(t) {
     computeBars(t);const mids=t.bars.map(b=>b.midi);const mid=mids.length?(rowOf(Math.min(...mids))+rowOf(Math.max(...mids)))/2:rowOf(BASE_MIDI);
@@ -1357,6 +1365,13 @@
   // Rendered into the dock's Track pane; `refresh` re-renders it.
   // The Track pane uses the tile's three classes: values and commands are solid chips, state is a hollow box that
   // fills when on, labels are bare text. Related controls share a tray. Actions show icon and word here (room allows).
+  // Step-count labels (issue #118). A power of two, or a whole number of half bars, reads in bars of 4/4;
+  // any other length reads as the time signature whose bar it fills. The app derives the same labels.
+  const STEP_COUNT_GROUPS=[['Standard',[4,8,16,32,64,128]],['Groups of 3',[3,6,12,24,48,96]],['Odd lengths',[5,7,9,10,11,13,14,15,18,20,21,27,28,36]]];
+  function stepCountLabel(n){
+    if((n&(n-1))===0||n%8===0){const bars=n/16,whole=Math.floor(bars),part={0.25:'¼',0.5:'½'}[bars-whole]||'';return (whole>0?whole:'')+part+(bars>1?' bars':' bar');}
+    const gcd=(a,b)=>b?gcd(b,a%b):a,d=gcd(n,16);return (n/d)+'/'+(16/d);
+  }
   function renderTrackTools(p,t,refresh){
     const group=label=>{const g=el('rowc',p);el('k',g,'span').textContent=label;return el('tray',g);};
     const button=(parent,label,handler,o={})=>{const b=el('cbtn'+(o.cls?' '+o.cls:''),parent,'button');b.innerHTML=(o.icon||'')+(o.iconOnly?'':'<span>'+label+'</span>');if(o.aria)b.setAttribute('aria-label',o.aria);b.addEventListener('click',handler);return b;};
@@ -1434,6 +1449,10 @@
       const instr=el('detail-info',controls,'span');instr.innerHTML='<span class="k">Instrument</span> '+esc(t.inst)+' <span class="id">'+esc(t.sid)+'</span>';
       const label2=el('',controls,'label');label2.textContent='Steps ';
       const count=el('',label2,'select');count.disabled=true;count.setAttribute('aria-label','Step count integration preview');el('',count,'option').textContent=STEPS;
+      el('id',controls,'span').textContent=stepCountLabel(STEPS);
+      // Issue #118: a step is always a sixteenth, so a step count is a length. No label names a tuplet.
+      const wording=el('step-wording',ui.details,'details');el('',wording,'summary').textContent='How step counts are labelled';
+      STEP_COUNT_GROUPS.forEach(([name,values])=>{const row=el('',wording,'p');el('k',row,'span').textContent=name;row.append(' '+values.map(v=>v+' · '+stepCountLabel(v)).join(',  '));});
       el('',ui.details,'p').textContent='Integration preview: step count, envelope/FM parameters and pattern tools require the real app. These controls are disabled here.';
     }else if(t.kind!=='melodic'){
       el('',ui.details,'p').textContent=sel===null?'Choose a step above to edit this drum pattern.':'Edit pitch and volume above. This one-shot preview does not sustain ties.';

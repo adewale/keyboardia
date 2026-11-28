@@ -389,7 +389,7 @@ Source provenance: reuse the verified `getOrientationMode`/`useOrientationMode` 
 
 - **Portrait consumption preview:** only `(width <768px) AND (orientation: portrait) AND (height ≥500px)` hides the full sequencer. Show session/pattern/track context, listening preview and an explicit rotate-to-edit instruction. No editable track rows, dock or hidden focusable editing controls in that mode. PortraitGrid labels can reuse identity-chip/name presentation without a dock opener or rename action. A short geometrically portrait viewport at height499 selects the landscape sequencer through the shared JS rule.
 - **Landscape rows:** 216px single horizontal left block in production's order: M and S at 44px, then the name at 112px with a chevron, 3×4px gaps, 8px padding; 48px row / 50px pitch. Cells 36px wide × 44px high. Copy/Paste, Clear and Delete live in the landscape editor's Track pane, as production keeps them in its drawer. A tap on the name opens the editor on Track (production's override); disclosure/picker opens Step; Notes is melodic-only. The Track pane's Velocity lane toggle must work before the row's lane access is absent on mobile; as on desktop there is no audition control. Landscape controls use the same three classes, the same 4px radius and the same Lucide-rule glyphs at 44px targets.
-- **Landscape expanded dock:** fixed `inset: 8px` within the current sequencer, no route change. Header 44px (one row: track tabs, pane tabs, close; no vertical padding), toolbar 48px (44px controls + 4px total padding), status 16px, total borders 2px. Planned main CSS: `--dock-grid-h: calc(100dvh - 126px)`. At 568×320 the body is 194px and must remain at least 150px across Notes, Step and Track: `320 - 16 - 44 - 48 - 16 - 2 = 194`. No extra ruler/header/margin steals that budget. Body fills remaining height with internal scrolling. Chrome targets 44px, radius 4px; track/pane tabs and close remain visible, with horizontally scrolling chips/tools and 44px overflow controls.
+- **Landscape expanded dock:** fixed `inset: 8px` within the current sequencer, no route change. While it is open it covers the sequencer, so nothing behind it is in the tab order or the accessibility tree; its header's track tabs switch tracks, and closing hands focus back to the name that opened it with every row's scroll unchanged. Header 44px (one row: track tabs, pane tabs, close; no vertical padding), toolbar 48px (44px controls + 4px total padding), status 16px, total borders 2px. Planned main CSS: `--dock-grid-h: calc(100dvh - 126px)`. At 568×320 the body is 194px and must remain at least 150px across Notes, Step and Track: `320 - 16 - 44 - 48 - 16 - 2 = 194`. No extra ruler/header/margin steals that budget. Body fills remaining height with internal scrolling. Chrome targets 44px, radius 4px; track/pane tabs and close remain visible, with horizontally scrolling chips/tools and 44px overflow controls.
 - **Landscape editor timeline:** key column 84px = rail 18px + keys 66px. Own horizontal body scroller; status16 bar.beat labels at `92 + stepX(s) - body.scrollLeft`, visible title updates on cursor movement and visually hidden live track/step/pitch context. The timeline has no body-height cost. Same stepX/page spacing as the 216px row timeline, different origin; no synchronized row/editor scroll. Native Pan (`touch-action: auto`) and explicit Draw are visible modes; 44px Step picker always available. Close restores invoking control and unchanged row horizontal/vertical scroll. Orientation exit cancels gestures and pending name openers; conditional portrait preview hides editing only when its full viewport conjunction applies.
 - **Release gate and shared mode:** row/drawer/panel changes ship atomically with working replacements, resolving the pitch-editor gap in MOBILE-INTERFACE-SIMPLIFICATION.md. The single JS decision above governs all three modes and the root CSS attribute. Desktop takes priority at least 768px wide with at least 500px height; otherwise height below 500px OR width greater than height selects landscape. Preserve the portrait-preview conjunction and reuse the app's exact768px desktop boundary unchanged.
 
@@ -511,7 +511,7 @@ Recorded so the decision trail lives with the spec. All were settled with the ma
 | E2 | Fit comparison rounding | Fractional, as this spec says; the mock no longer floors it |
 | E3 | Which melodic tracks are the two default ghosts | Row distance; on a tie, the track above |
 | E4 | Notes, Lane and Tools glyphs in ICON-SYSTEM.md | Recorded there with the Copy/Clear/Delete amendment |
-| E5 | Step-count label wording | Open, in issue #118 |
+| E5 | Step-count label wording | Settled 28 November 2026. A step is always a sixteenth, so every label is the loop's length and none names a tuplet. A power of two, or a whole number of half bars, reads in bars of 4/4 ("½ bar", "1½ bars"); any other length reads as the time signature whose bar it fills (12 → "3/4", 5 → "5/16", 20 → "5/4"). The groups are Standard, Groups of 3 and Odd lengths. Labels are derived from the count in `step-count-labels.ts`; issue #118's swing comments and older specs stay open there |
 | E6 | Merge order with PR #87 and the PR #61 companions | Unchanged: #87 first; companions reconciled before rollout |
 | E7 | Identity-harness prerequisite (PR #130) | Authority renewed and kept; merges before PR #127 |
 | I1 | Tile refinements | All four: M and S 36px wide, name from x14 at 130px, fade for clipped names, full name first in a clipped name's tooltip |
@@ -526,7 +526,7 @@ Recorded so the decision trail lives with the spec. All were settled with the ma
 
 ## Open Questions
 
-- Step-count label wording (issue #118), to settle before the Track pane renders the control.
+None. The step-count wording (issue #118) was settled on 28 November 2026; see Decisions, E5.
 
 ## Interactions with Roadmap Features
 
@@ -536,7 +536,7 @@ Recorded so the decision trail lives with the spec. All were settled with the ma
 - **ICON-SYSTEM.md.** Amended for the tile's icon-only Copy/Paste, Clear and Delete, the Notes and Lane glyphs, the Tools gear, and Delete's resting distinction (gap and narrower chip).
 - **Issue #92 (MCP pitched notes).** The dock is its UI counterpart; share the domain operation.
 - **Issues #119 and #121.** Covered above; neither blocks the dock.
-- **Issue #118 (step-count labels).** Settle the wording before the Track pane renders the control.
+- **Issue #118 (step-count labels).** The labels are settled (Decisions, E5) and the Track pane shows the docked track's length beside its step count. The issue's swing comments, the pinned-ratio unit test and the corrections to `SPEC.md` and `POLYRHYTHM-SUPPORT.md` remain open in the issue.
 - **Branch `claude/keyboardia-take-five-8brx26`** (tracks run free): the dock's playhead wrap assumes it.
 
 ## Evidence and Source Changes
