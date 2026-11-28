@@ -15,6 +15,9 @@
   --dock-grid-h: 252px;
   --pre-step-w: 36px;
   --pre-row-h: 18px;
+  /* The key column: as wide as the rows' control tile on desktop, so the
+     grid starts on the step edge; 84px in the landscape editor. */
+  --roll-left-width: var(--track-left-width);
 
   display: flex;
   gap: 8px; /* Matches .track-row gap so the grid starts on the step edge */
@@ -31,8 +34,8 @@
    ========================================================================== */
 
 .piano-roll-editor__left {
-  width: var(--track-left-width);
-  min-width: var(--track-left-width);
+  width: var(--roll-left-width);
+  min-width: var(--roll-left-width);
   height: var(--dock-grid-h);
   position: sticky;
   left: 0;
@@ -445,9 +448,11 @@
   width: 100%;
   z-index: 1;
   background: var(--piano-key-white);
-  border-bottom: 1px solid var(--piano-key-surface);
+  /* The seam is drawn inside the row, not as a border: a border would lift
+     the label a pixel off the centre line it shares with the bars' labels. */
+  border-bottom: 0;
   border-radius: 0 2px 2px 0;
-  box-shadow: none;
+  box-shadow: inset 0 -1px 0 var(--piano-key-surface);
 }
 
 .piano-roll-editor .key.folded.black {
@@ -474,3 +479,27 @@
   display: none;
 }
 
+
+/* Pan: a drag scrolls the roll and edits nothing. Touch scrolls natively. */
+.piano-roll-editor--pan .hit {
+  touch-action: auto;
+}
+
+/* The keyboard cursor: one step and pitch, outlined while the timeline has
+   focus. Its scroll margin keeps a revealed cursor clear of the sticky
+   keyboard column and the page's edge. */
+.piano-roll-editor .cursor-cell {
+  position: absolute;
+  width: 36px;
+  box-sizing: border-box;
+  border: 2px solid var(--color-state-on);
+  border-radius: 4px;
+  pointer-events: none;
+  z-index: 6;
+  scroll-margin-left: calc(var(--roll-left-width) + 16px);
+  scroll-margin-right: 16px;
+}
+
+.piano-roll-editor .hit:focus-visible {
+  outline: none;
+}

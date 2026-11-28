@@ -819,6 +819,19 @@ describe('PianoRollEditor zoom and Fit', () => {
     fireEvent.click(foldChip(container, 'Scale'));
     expect(onStatus).toHaveBeenLastCalledWith('Showing lead at 18px per row, folded to the scale (41 rows).');
   });
+
+  it('says when the opening view leaves part of the range off screen, until a Fit or zoom', () => {
+    bodyHeight = 252;
+    const onStatus = vi.fn();
+    // Two octaves need 29 rows of 18px: more than the 252px body, and this roll cannot raise its dock.
+    const track = makeTrack('lead', [[0, null], [2, { pitch: 24 }]]);
+    const { container } = setup({ track, onStatus });
+    expect(onStatus).toHaveBeenLastCalledWith(
+      'Showing lead at 18px per row; scroll for the rest of its range, or Fit comparison for all of it.',
+    );
+    fireEvent.click(Array.from(container.querySelectorAll('button')).find(button => button.textContent === 'Fit comparison')!);
+    expect(onStatus).toHaveBeenLastCalledWith('Showing lead at 8.7px per row.');
+  });
 });
 
 describe('PianoRollEditor scale lock', () => {
@@ -895,5 +908,223 @@ describe('PianoRollEditor hover', () => {
     // synth:lead plays from C3: rows below it are hatched as out of range.
     expect(container.querySelector('.key[data-midi="47"]')!.classList.contains('out')).toBe(true);
     expect(container.querySelector('.key[data-midi="48"]')!.classList.contains('out')).toBe(false);
+  });
+});
+
+describe('PianoRollEditor insertion volume and Pan', () => {
+  const slider = (container: HTMLElement) =>
+    container.querySelector<HTMLInputElement>('input[aria-label="Insertion volume"]')!;
+  const panToggle = (container: HTMLElement) =>
+    container.querySelector<HTMLButtonElement>('.roll-pan-toggle')!;
+
+  it('gives a newly placed note the insertion volume, and no lock at full volume on C4', () => {
+    const { container, hit, onToggleStep, onSetParameterLock } = setup();
+    click(hit, 2, 60);
+    expect(onToggleStep).toHaveBeenCalledWith(2);
+    expect(onSetParameterLock).not.toHaveBeenCalled();
+
+    fireEvent.change(slider(container), { target: { value: '60' } });
+    click(hit, 5, 64);
+    expect(onToggleStep).toHaveBeenCalledWith(5);
+    expect(onSetParameterLock).toHaveBeenLastCalledWith(5, { pitch: 4, volume: 0.6 });
+  });
+
+  it('Pan: a drag on the grid scrolls it and edits nothing; switching Pan off draws again', () => {
+    const { container, hit, onToggleStep, onSetParameterLock } = setup();
+    const scroller = container.querySelector<HTMLElement>('.dock-scroll')!;
+    expect(panToggle(container).getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(panToggle(container));
+    expect(panToggle(container).getAttribute('aria-pressed')).toBe('true');
+    expect(container.querySelector('.piano-roll-editor')!.classList.contains('piano-roll-editor--pan')).toBe(true);
+
+    scroller.scrollTop = 200;
+    fireEvent.pointerDown(hit, { clientX: 100, clientY: 300, button: 0, pointerId: 1, pointerType: 'mouse' });
+    fireEvent.pointerMove(hit, { clientX: 100, clientY: 240, button: 0, pointerId: 1, pointerType: 'mouse' });
+    fireEvent.pointerUp(hit, { clientX: 100, clientY: 240, button: 0, pointerId: 1, pointerType: 'mouse' });
+    // Dragging up by 60px scrolls the roll down by 60px.
+    expect(scroller.scrollTop).toBe(260);
+    expect(onToggleStep).not.toHaveBeenCalled();
+    expect(onSetParameterLock).not.toHaveBeenCalled();
+
+    fireEvent.click(panToggle(container));
+    click(hit, 2, 60);
+    expect(onToggleStep).toHaveBeenCalledWith(2);
+  });
+
+  it('opens in Pan when asked to, as the landscape editor does', () => {
+    const { container, hit, onToggleStep } = setup({ startInPan: true });
+    expect(panToggle(container).getAttribute('aria-pressed')).toBe('true');
+    click(hit, 2, 60);
+    expect(onToggleStep).not.toHaveBeenCalled();
+  });
+});
+
+describe('PianoRollEditor keyboard cursor', () => {
+  const cursor = (container: HTMLElement) => container.querySelector<HTMLElement>('[data-testid="roll-cursor"]');
+  const at = (container: HTMLElement) => {
+    const marker = cursor(container)!;
+    return [Number(marker.dataset.step), Number(marker.dataset.midi)];
+  };
+  const track = () => makeTrack('lead', [[0, null], [1, { tie: true }], [4, { pitch: 2, volume: 0.5 }]]);
+
+  it('shows the cursor only while the timeline has focus, starting on the first note', () => {
+    const { container, hit } = setup({ track: track() });
+    expect(cursor(container)).toBeNull();
+    fireEvent.focus(hit);
+    expect(at(container)).toEqual([0, 60]);
+    expect(hit.getAttribute('role')).toBe('group');
+    expect(hit.tabIndex).toBe(0);
+    fireEvent.blur(hit);
+    expect(cursor(container)).toBeNull();
+  });
+
+  it('moves by step and semitone, to both ends, and announces where it is', () => {
+    const onStatus = vi.fn();
+    const { container, hit } = setup({ track: track(), onStatus });
+    fireEvent.focus(hit);
+    fireEvent.keyDown(hit, { key: 'ArrowRight' });
+    fireEvent.keyDown(hit, { key: 'ArrowUp' });
+    expect(at(container)).toEqual([1, 61]);
+    expect(onStatus).toHaveBeenLastCalledWith(expect.stringContaining('lead · Step 2 · C#4 · empty'));
+    fireEvent.keyDown(hit, { key: 'End' });
+    expect(at(container)).toEqual([15, 61]);
+    fireEvent.keyDown(hit, { key: 'ArrowRight' });
+    expect(at(container)).toEqual([15, 61]);
+    fireEvent.keyDown(hit, { key: 'Home' });
+    fireEvent.keyDown(hit, { key: 'ArrowDown' });
+    expect(at(container)).toEqual([0, 60]);
+    // The tied second step reports the attack it inherits from.
+    fireEvent.keyDown(hit, { key: 'ArrowRight' });
+    expect(onStatus).toHaveBeenLastCalledWith(expect.stringContaining('Step 2 · C4 · active · volume 100% · inherits step 1'));
+  });
+
+  it('Enter places on an empty cell, toggles a note off, and Shift+Enter discloses the step', () => {
+    const { hit, onToggleStep, onSetParameterLock, onSelectStep } = setup({ track: track() });
+    fireEvent.focus(hit);
+    // On the note at step 1: Enter silences its two steps and keeps the attack's lock.
+    fireEvent.keyDown(hit, { key: 'Enter' });
+    expect(onToggleStep.mock.calls).toEqual([[0], [1]]);
+    onToggleStep.mockClear();
+    onSetParameterLock.mockClear();
+
+    fireEvent.keyDown(hit, { key: 'ArrowRight' });
+    fireEvent.keyDown(hit, { key: 'ArrowRight' });
+    fireEvent.keyDown(hit, { key: 'ArrowUp' });
+    fireEvent.keyDown(hit, { key: 'Enter' });
+    expect(onToggleStep).toHaveBeenCalledWith(2);
+    expect(onSetParameterLock).toHaveBeenCalledWith(2, { pitch: 1 });
+    expect(previewInstrument).toHaveBeenCalledWith('preview_pitch', expect.objectContaining({ pitch: 1 }));
+
+    fireEvent.keyDown(hit, { key: 'Enter', shiftKey: true });
+    expect(onSelectStep).toHaveBeenCalledWith(2);
+  });
+
+  it('Delete erases only the addressed note and never reaches a handler outside the roll', () => {
+    const outside = vi.fn();
+    document.body.addEventListener('keydown', outside);
+    const { hit, onToggleStep, onSetParameterLock } = setup({ track: track() });
+    fireEvent.focus(hit);
+
+    // An empty pitch on an occupied step addresses nothing.
+    fireEvent.keyDown(hit, { key: 'ArrowUp' });
+    fireEvent.keyDown(hit, { key: 'Delete' });
+    expect(onToggleStep).not.toHaveBeenCalled();
+
+    // On the note: both of its steps go off and the tie's lock clears.
+    fireEvent.keyDown(hit, { key: 'ArrowDown' });
+    fireEvent.keyDown(hit, { key: 'Delete' });
+    expect(onToggleStep.mock.calls).toEqual([[0], [1]]);
+    expect(onSetParameterLock.mock.calls).toEqual([[1, null]]);
+
+    fireEvent.keyDown(hit, { key: ' ' });
+    expect(previewInstrument).toHaveBeenLastCalledWith('preview_pitch', expect.objectContaining({ pitch: 0 }));
+    // Arrows, Delete and Space all stop at the roll: no row is deleted, no transport toggles.
+    expect(outside).not.toHaveBeenCalled();
+    fireEvent.keyDown(hit, { key: 'Escape' });
+    expect(outside).toHaveBeenCalledTimes(1);
+    document.body.removeEventListener('keydown', outside);
+  });
+
+  it('takes no edits when read-only, and still consumes Delete', () => {
+    const outside = vi.fn();
+    document.body.addEventListener('keydown', outside);
+    const { hit, onToggleStep, onSetParameterLock } = setup({ track: track(), readOnly: true });
+    fireEvent.focus(hit);
+    fireEvent.keyDown(hit, { key: 'Enter' });
+    fireEvent.keyDown(hit, { key: 'Delete' });
+    expect(onToggleStep).not.toHaveBeenCalled();
+    expect(onSetParameterLock).not.toHaveBeenCalled();
+    expect(outside).not.toHaveBeenCalled();
+    document.body.removeEventListener('keydown', outside);
+  });
+
+  it('in a fold, Up and Down walk the shown rows and the cursor snaps to one', () => {
+    const { container, hit } = setup({
+      track: makeTrack('lead', [[0, null]]),
+      scale: { root: 'C', scaleId: 'major', locked: true },
+    });
+    fireEvent.focus(hit);
+    expect(at(container)).toEqual([0, 60]);
+    fireEvent.keyDown(hit, { key: 'ArrowUp' });
+    expect(at(container)).toEqual([0, 62]);
+    fireEvent.keyDown(hit, { key: 'ArrowUp' });
+    expect(at(container)).toEqual([0, 64]);
+    fireEvent.keyDown(hit, { key: 'ArrowDown' });
+    fireEvent.keyDown(hit, { key: 'ArrowDown' });
+    fireEvent.keyDown(hit, { key: 'ArrowDown' });
+    expect(at(container)).toEqual([0, 59]);
+
+    // Unfolded on C#: folding back snaps the marker to a row the fold shows.
+    unfold(container);
+    fireEvent.keyDown(hit, { key: 'ArrowUp' });
+    fireEvent.keyDown(hit, { key: 'ArrowUp' });
+    expect(at(container)).toEqual([0, 61]);
+    fireEvent.click(foldChip(container, 'Scale'));
+    expect(rowMidis(container)).toContain(at(container)[1]);
+    expect(at(container)[1]).not.toBe(61);
+  });
+
+  it('the keys are one tab stop: Up and Down walk them, Enter plays the key', () => {
+    const { container } = setup({ track: makeTrack('lead', [[0, null]]) });
+    const key = (midi: number) => container.querySelector<HTMLButtonElement>(`.key[data-midi="${midi}"]`)!;
+    expect(container.querySelectorAll('.key[tabindex="0"]')).toHaveLength(1);
+    expect(key(60).tabIndex).toBe(0);
+
+    key(60).focus();
+    fireEvent.keyDown(key(60), { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(key(61));
+    expect(key(61).tabIndex).toBe(0);
+    fireEvent.keyDown(key(61), { key: 'Enter' });
+    expect(previewInstrument).toHaveBeenLastCalledWith('preview_pitch', expect.objectContaining({ pitch: 1 }));
+  });
+});
+
+describe('PianoRollEditor Fit comparison on a ghost toggle', () => {
+  const height = (container: HTMLElement) =>
+    parseFloat(container.querySelector<HTMLElement>('.piano-roll-editor')!.style.getPropertyValue('--pitch-row-height'));
+
+  it('reframes the comparison when a ghost is shown, and not when the track changes', () => {
+    bodyHeight = 252;
+    const lead = makeTrack('lead', [[0, null], [4, { pitch: 12 }]]);
+    const ghost = makeTrack('ghost', [[0, { pitch: -12 }]]);
+    const props = (track: Track, visible: boolean) => ({
+      track,
+      currentStep: -1,
+      anySoloed: false,
+      onToggleStep: vi.fn(),
+      onSetParameterLock: vi.fn(),
+      ghostTracks: [{ track: track === lead ? ghost : lead, color: '#9b59b6', visible }],
+    });
+    const { container, rerender } = render(<PianoRollEditor {...props(lead, false)} />);
+    // The opening view never squeezes below the default.
+    expect(height(container)).toBe(18);
+
+    // C3 to C5 with two rows of padding either side is 29 rows in 252px.
+    rerender(<PianoRollEditor {...props(lead, true)} />);
+    expect(height(container)).toBeCloseTo(252 / 29, 5);
+
+    // A track switch changes the ghost set too, but it gets the opening view.
+    rerender(<PianoRollEditor {...props(ghost, true)} />);
+    expect(height(container)).toBe(18);
   });
 });

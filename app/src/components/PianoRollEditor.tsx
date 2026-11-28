@@ -14,7 +14,7 @@
  * @see specs/mocks/piano-roll-dock.html (renderDock, drawNotes, drawGhosts, bindHit)
  */
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react';
+import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import type { Track, ParameterLock, ScaleState, LoopRegion } from '../types';
 import { HIDE_PLAYHEAD_ON_SILENT_TRACKS } from '../types';
@@ -90,6 +90,11 @@ export interface PianoRollEditorProps {
   viewToolsSlot?: HTMLElement | null;
   /** The Notes status sentence: what the roll is showing, for the dock's status strip. */
   onStatus?: (status: string) => void;
+  /**
+   * Open in Pan rather than Draw. The landscape editor does: a finger on its
+   * grid scrolls until Pan is switched off.
+   */
+  startInPan?: boolean;
 }
 
 /** Audition length for keys and edits, in seconds. */
@@ -100,6 +105,8 @@ const RESIZE_ZONE_PX = 9;
 const LONG_PRESS_MS = 400;
 /** How long a clicked key shows as pressed. */
 const KEY_PRESS_MS = 160;
+/** A resized body is measured once it has stopped changing for this long. */
+const BODY_SETTLE_MS = 160;
 
 /** The grid viewport's two heights (PianoRollEditor.css, --dock-grid-h). */
 const COMPACT_BODY_PX = 252;
@@ -161,6 +168,15 @@ interface HoverState {
   nearEdge: boolean;
 }
 
+/** The nearest ancestor that scrolls sideways: `.tracks` on desktop, the editor body in landscape. */
+function horizontalScroller(element: HTMLElement | null): HTMLElement | null {
+  for (let node = element?.parentElement ?? null; node; node = node.parentElement) {
+    const overflowX = getComputedStyle(node).overflowX;
+    if ((overflowX === 'auto' || overflowX === 'scroll') && node.scrollWidth > node.clientWidth) return node;
+  }
+  return null;
+}
+
 type DragState =
   | { kind: 'paint'; pointerId: number; lastStep: number; midi: number; placed: Map<number, number> }
   | { kind: 'move'; pointerId: number; bar: NoteBar; midi: number; moved: boolean; locks: (ParameterLock | null)[] }
@@ -184,6 +200,7 @@ export const PianoRollEditor = memo(function PianoRollEditor({
   onRaiseDetent,
   viewToolsSlot,
   onStatus,
+  startInPan = false,
 }: PianoRollEditorProps) {
   const length = trackLength(track);
   const gridWidth = stepsWidth(length, GEOMETRY);
@@ -199,6 +216,17 @@ export const PianoRollEditor = memo(function PianoRollEditor({
   const [hover, setHover] = useState<HoverState | null>(null);
   const [pressedKey, setPressedKey] = useState<number | null>(null);
   const [dragging, setDragging] = useState<{ kind: DragKind; start: number } | null>(null);
+  // The volume a newly placed note takes (0..1). Local to the dock, like zoom.
+  const [insertVolume, setInsertVolume] = useState(1);
+  // Pan: a drag on the grid scrolls it and edits nothing. Off is Draw.
+  const [pan, setPan] = useState(startInPan);
+  const panRef = useRef<{ pointerId: number; x: number; y: number; top: number; left: number; across: HTMLElement | null } | null>(null);
+  // The keyboard cursor: one logical step and pitch, moved with the arrows.
+  const [cursor, setCursor] = useState<{ step: number; midi: number } | null>(null);
+  const [gridFocused, setGridFocused] = useState(false);
+  const cursorRef = useRef<HTMLDivElement>(null);
+  // A sentence that stands in for the view status until the view changes.
+  const [notice, setNotice] = useState<{ text: string; view: string } | null>(null);
 
   const bars = useMemo(() => computeBars(track, length), [track, length]);
   const range = useMemo(() => getInstrumentRange(track.sampleId), [track.sampleId]);
@@ -253,6 +281,9 @@ export const PianoRollEditor = memo(function PianoRollEditor({
   // pointer.
   // They belong to the fold that showed them: another fold starts clean.
   const [kept, setKept] = useState<{ fold: RollFold; rows: readonly number[] }>({ fold: 'none', rows: [] });
+  // The opening view could not show the whole part at the default height:
+  // the status says the rest is a scroll, or a Fit comparison, away.
+  const [openClipped, setOpenClipped] = useState(false);
 
   const contentMidis = useMemo(() => {
     const midis = new Set<number>(bars.map(bar => bar.midi));
@@ -326,9 +357,11 @@ export const PianoRollEditor = memo(function PianoRollEditor({
    * active track and the enabled ghosts at the largest height that shows them
    * all, fractional, revealed from the upper edge.
    */
+  const framedRef = useRef<{ body: number; raising: boolean } | null>(null);
   const frameView = useCallback((kind: 'open' | 'fit', nextFold: RollFold, smooth: boolean) => {
     const scroller = scrollRef.current;
     if (!scroller) return;
+    framedRef.current = { body: scroller.clientHeight, raising: false };
     const built = buildRows(nextFold, scale, contentMidis);
     const isFolded = built.length > 0 && nextFold !== 'none';
     const fresh = isFolded ? built : ALL_MIDI;
@@ -338,6 +371,7 @@ export const PianoRollEditor = memo(function PianoRollEditor({
     if (framed.length === 0) {
       // Nothing to frame: the default height, centred on C4.
       setRowH(DEFAULT_ROW_HEIGHT);
+      setOpenClipped(false);
       const centre = (nearestRowIndex(fresh, BASE_MIDI) + 0.5) * DEFAULT_ROW_HEIGHT;
       scrollTo(centre - scroller.clientHeight / 2, smooth);
       return;
@@ -346,16 +380,18 @@ export const PianoRollEditor = memo(function PianoRollEditor({
     let body = scroller.clientHeight;
     let height: number;
     if (kind === 'open') {
-      if (detent === 'compact' && frame.budget * DEFAULT_ROW_HEIGHT > COMPACT_BODY_PX) {
-        onRaiseDetent?.();
+      if (detent === 'compact' && onRaiseDetent && frame.budget * DEFAULT_ROW_HEIGHT > COMPACT_BODY_PX) {
+        onRaiseDetent();
         // The body grows over 200ms after a raise: frame for where it will be.
         body = TALL_BODY_PX;
+        framedRef.current = { body, raising: true };
       }
       height = openingRowHeight(isFolded, frame.budget, body);
     } else {
       height = fitRowHeight(frame.budget, body);
     }
     setRowH(height);
+    setOpenClipped(kind === 'open' && body > 0 && frame.budget * height > body);
     const shown = (frame.last - frame.first + 1) * height;
     scrollTo(kind === 'fit' ? frame.first * height : frame.first * height - (body - shown) / 2, smooth);
   }, [scale, contentMidis, bars, detent, onRaiseDetent, scrollTo]);
@@ -371,6 +407,52 @@ export const PianoRollEditor = memo(function PianoRollEditor({
     frameView('open', fold, opened !== null && opened.trackId !== track.id);
   }, [track.id, fold, frameView]);
 
+  // Fit comparison also runs when a ghost is shown or hidden, and when the
+  // body changes height (Tall/Compact, a viewport resize). The body animates,
+  // so it is measured once it has settled, never assumed. A body that settles
+  // short of the tall height an opening view asked for gets the opening view
+  // again, at its real height.
+  const ghostKey = ghosts.map(ghost => ghost.id).join(' ');
+  const ghostKeyRef = useRef({ trackId: track.id, key: ghostKey });
+  useEffect(() => {
+    const previous = ghostKeyRef.current;
+    ghostKeyRef.current = { trackId: track.id, key: ghostKey };
+    // A track switch changes the ghost set too; that is the opening view's.
+    if (previous.trackId !== track.id || previous.key === ghostKey) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Intentional: a ghost toggle reframes the comparison, which sets the row height
+    frameView('fit', fold, false);
+  }, [track.id, ghostKey, fold, frameView]);
+
+  const refitRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    refitRef.current = () => {
+      const scroller = scrollRef.current;
+      const framed = framedRef.current;
+      if (!scroller || !framed || scroller.clientHeight === 0) return;
+      if (Math.abs(scroller.clientHeight - framed.body) < 1) {
+        // The body reached the height the view was framed for. A raise the
+        // opening view asked for is over: the next change is the person's.
+        framed.raising = false;
+        return;
+      }
+      frameView(framed.raising ? 'open' : 'fit', fold, false);
+    };
+  }, [frameView, fold]);
+  useEffect(() => {
+    const scroller = scrollRef.current;
+    if (!scroller || typeof ResizeObserver === 'undefined') return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const observer = new ResizeObserver(() => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => refitRef.current(), BODY_SETTLE_MS);
+    });
+    observer.observe(scroller);
+    return () => {
+      if (timer) clearTimeout(timer);
+      observer.disconnect();
+    };
+  }, []);
+
   const chooseFold = (choice: Exclude<RollFold, 'none'>) => {
     // Pressing the fold that is on unfolds.
     setFoldChoice(fold === choice ? 'none' : choice);
@@ -383,6 +465,7 @@ export const PianoRollEditor = memo(function PianoRollEditor({
     if (!scroller || next === rowH) return;
     const centreRow = (scroller.scrollTop + scroller.clientHeight / 2) / rowH;
     setRowH(next);
+    setOpenClipped(false);
     scrollTo(centreRow * next - scroller.clientHeight / 2, false);
   };
 
@@ -390,10 +473,13 @@ export const PianoRollEditor = memo(function PianoRollEditor({
 
   // What the roll is showing, for the dock's status strip.
   const statusText = `Showing ${track.name} at ${Number.isInteger(rowH) ? rowH : rowH.toFixed(1)}px per row`
-    + (folded ? `, folded to ${fold === 'scale' ? 'the scale' : 'the pitches in use'} (${rows.length} rows).` : '.');
+    + (folded ? `, folded to ${fold === 'scale' ? 'the scale' : 'the pitches in use'} (${rows.length} rows)` : '')
+    + (openClipped ? '; scroll for the rest of its range, or Fit comparison for all of it.' : '.');
+  const shownStatus = notice && notice.view === statusText ? notice.text : statusText;
   useEffect(() => {
-    onStatus?.(statusText);
-  }, [onStatus, statusText]);
+    onStatus?.(shownStatus);
+  }, [onStatus, shownStatus]);
+  const say = (text: string) => setNotice({ text, view: statusText });
 
   // Touch: the hit layer takes every gesture on the grid (touch-action: none)
   // for placing and dragging notes, so the grid cannot be swiped to another
@@ -495,8 +581,18 @@ export const PianoRollEditor = memo(function PianoRollEditor({
   const placeStep = (step: number, midi: number, alreadyOn: boolean) => {
     const pitch = pitchLockFor(track, midi);
     if (!alreadyOn) onToggleStep?.(step);
-    if (pitch !== 0 || track.parameterLocks[step] || alreadyOn) {
-      onSetParameterLock(step, pitch === 0 ? null : { pitch });
+    const lock: ParameterLock = {};
+    if (pitch !== 0) lock.pitch = pitch;
+    if (insertVolume < 1) lock.volume = insertVolume;
+    const next = Object.keys(lock).length > 0 ? lock : null;
+    if (next || track.parameterLocks[step] || alreadyOn) onSetParameterLock(step, next);
+  };
+
+  /** Erase a note outright: its steps go off and every lock on them clears. */
+  const eraseBar = (bar: NoteBar) => {
+    for (let s = bar.start; s < bar.start + bar.len; s++) {
+      if (track.steps[s]) onToggleStep?.(s);
+      if (track.parameterLocks[s]) onSetParameterLock(s, null);
     }
   };
 
@@ -509,6 +605,19 @@ export const PianoRollEditor = memo(function PianoRollEditor({
   };
 
   const handlePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (pan) {
+      // Touch scrolls natively (touch-action: auto). A mouse or pen drags.
+      const scroller = scrollRef.current;
+      if (e.pointerType === 'touch' || e.button !== 0 || !scroller) return;
+      const across = horizontalScroller(scroller);
+      panRef.current = { pointerId: e.pointerId, x: e.clientX, y: e.clientY, top: scroller.scrollTop, left: across?.scrollLeft ?? 0, across };
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // The drag still works while the pointer stays inside the layer.
+      }
+      return;
+    }
     if (readOnly || e.button !== 0) return;
     // One drag at a time: a second finger landing mid-drag must not replace
     // the drag the first finger owns.
@@ -626,6 +735,17 @@ export const PianoRollEditor = memo(function PianoRollEditor({
   };
 
   const handlePointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const panning = panRef.current;
+    if (panning) {
+      const scroller = scrollRef.current;
+      if (panning.pointerId !== e.pointerId || !scroller) return;
+      scroller.style.scrollBehavior = 'auto';
+      scroller.scrollTop = panning.top - (e.clientY - panning.y);
+      scroller.style.scrollBehavior = '';
+      if (panning.across) panning.across.scrollLeft = panning.left - (e.clientX - panning.x);
+      return;
+    }
+    if (pan) return;
     const drag = dragRef.current;
     // Another pointer moving during a drag neither edits nor moves the hover.
     if (drag && drag.pointerId !== e.pointerId) return;
@@ -641,7 +761,19 @@ export const PianoRollEditor = memo(function PianoRollEditor({
     updateHover(p.step, p.midi, p.x);
   };
 
+  const endPan = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (panRef.current?.pointerId !== e.pointerId) return false;
+    panRef.current = null;
+    try {
+      if (e.currentTarget.hasPointerCapture?.(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // Capture already gone.
+    }
+    return true;
+  };
+
   const handlePointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (endPan(e)) return;
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== e.pointerId) return;
     endDrag(e.currentTarget, e.pointerId);
@@ -658,6 +790,7 @@ export const PianoRollEditor = memo(function PianoRollEditor({
   // but only when it is the pointer that owns the drag: another finger's
   // cancel must leave the first finger's drag (and its capture) alone.
   const handlePointerCancel = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (endPan(e)) return;
     const drag = dragRef.current;
     if (drag && drag.pointerId !== e.pointerId) return;
     if (drag) endDrag(e.currentTarget, drag.pointerId);
@@ -665,6 +798,7 @@ export const PianoRollEditor = memo(function PianoRollEditor({
   };
 
   const handleLostPointerCapture = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (endPan(e)) return;
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== e.pointerId) return;
     endDrag(e.currentTarget, drag.pointerId);
@@ -672,6 +806,106 @@ export const PianoRollEditor = memo(function PianoRollEditor({
 
   const handlePointerLeave = () => {
     if (!dragRef.current) setHover(null);
+  };
+
+  const togglePan = () => {
+    // Switching mode ends whatever the pointer was doing, without a tap.
+    dragRef.current = null;
+    panRef.current = null;
+    setDragging(null);
+    cancelLongPress();
+    setHover(null);
+    setPan(on => !on);
+    say(pan ? 'Draw: click to place a note, drag to paint or change pitch.' : 'Pan: drag to scroll. Switch Pan off to draw.');
+  };
+
+  // ---------------------------------------------------------------------------
+  // Keyboard cursor
+  // ---------------------------------------------------------------------------
+
+  // The cursor always sits on a shown row: when a fold hides its pitch it
+  // snaps to the nearest one, so the marker and the announced pitch agree.
+  const cursorStep = Math.min(length - 1, cursor?.step ?? (selectedStep != null && selectedStep >= 0 ? selectedStep : 0));
+  const cursorRow = indexOfMidi(cursor?.midi ?? bars.find(bar => bar.start >= cursorStep)?.midi ?? bars[0]?.midi ?? BASE_MIDI);
+  const cursorMidi = rows[cursorRow];
+
+  const describeCursor = (step: number, midi: number): string => {
+    const bar = barAt(bars, step, midi);
+    const volume = Math.round(noteLevel(bar?.vel ?? track.parameterLocks[step]?.volume ?? 1) * 100);
+    const inherits = bar && bar.start !== step ? ` · inherits step ${bar.start + 1}` : '';
+    return `${track.name} · Step ${step + 1} · ${noteName(midi)} · ${bar ? 'active' : 'empty'} · volume ${volume}%${inherits}. `
+      + 'Enter toggles; Shift+Enter edits the step; Space plays.';
+  };
+
+  const moveCursor = (step: number, row: number) => {
+    const nextStep = Math.min(length - 1, Math.max(0, step));
+    const nextMidi = rows[Math.min(rows.length - 1, Math.max(0, row))];
+    setCursor({ step: nextStep, midi: nextMidi });
+    say(describeCursor(nextStep, nextMidi));
+  };
+
+  // Reveal the cursor without recentring: the marker's scroll margin keeps it
+  // clear of the sticky keyboard column.
+  useLayoutEffect(() => {
+    if (!gridFocused || !cursor) return;
+    cursorRef.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [gridFocused, cursor, rowH]);
+
+  const handleGridKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    const bar = barAt(bars, cursorStep, cursorMidi);
+    switch (e.key) {
+      case 'ArrowLeft': moveCursor(cursorStep - 1, cursorRow); break;
+      case 'ArrowRight': moveCursor(cursorStep + 1, cursorRow); break;
+      case 'ArrowUp': moveCursor(cursorStep, cursorRow - 1); break;
+      case 'ArrowDown': moveCursor(cursorStep, cursorRow + 1); break;
+      case 'Home': moveCursor(0, cursorRow); break;
+      case 'End': moveCursor(length - 1, cursorRow); break;
+      case ' ':
+        void signalMusicIntent('chromatic_click');
+        audition(cursorMidi);
+        break;
+      case 'Enter':
+        if (e.shiftKey) {
+          onSelectStep?.(bar ? bar.start : cursorStep);
+        } else if (!readOnly && bar) {
+          removeBar(bar);
+        } else if (!readOnly && onToggleStep && canWrite(cursorMidi)) {
+          const midi = snapToScale(cursorMidi, scale, writable.lo, writable.hi);
+          void signalMusicIntent('chromatic_click');
+          placeStep(cursorStep, midi, !!track.steps[cursorStep]);
+          audition(midi);
+          setCursor({ step: cursorStep, midi });
+        }
+        break;
+      case 'Delete':
+      case 'Backspace':
+        // Only the addressed note: an empty cursor pitch erases nothing, and
+        // the key never reaches a handler that deletes a track.
+        if (!readOnly && bar) eraseBar(bar);
+        break;
+      default:
+        return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+  };
+
+  /** Keys: one tab stop; Up and Down walk the shown rows, Enter or Space plays. */
+  const handleKeyColumnKeyDown = (e: ReactKeyboardEvent<HTMLButtonElement>, midi: number) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      e.stopPropagation();
+      handleKeyDown(midi);
+      return;
+    }
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+    e.preventDefault();
+    e.stopPropagation();
+    const row = Math.min(rows.length - 1, Math.max(0, indexOfMidi(midi) + (e.key === 'ArrowUp' ? -1 : 1)));
+    const next = keycolRef.current?.querySelector<HTMLElement>(`[data-midi="${rows[row]}"]`);
+    setCursor({ step: cursorStep, midi: rows[row] });
+    next?.focus();
+    next?.scrollIntoView?.({ block: 'nearest' });
   };
 
   // ---------------------------------------------------------------------------
@@ -683,9 +917,10 @@ export const PianoRollEditor = memo(function PianoRollEditor({
   const showHoverGhost = !!hover && !hoverBar && !readOnly && !dragging
     && canWrite(hover.midi) && isPitchInScale(hover.midi, scale);
 
-  let cursor: CSSProperties['cursor'] = 'crosshair';
-  if (readOnly) cursor = 'default';
-  else if (hoverBar) cursor = hover?.nearEdge ? 'ew-resize' : 'grab';
+  let pointer: CSSProperties['cursor'] = 'crosshair';
+  if (pan) pointer = 'grab';
+  else if (readOnly) pointer = 'default';
+  else if (hoverBar) pointer = hover?.nearEdge ? 'ew-resize' : 'grab';
 
   let tipText = '';
   if (hover) {
@@ -712,6 +947,7 @@ export const PianoRollEditor = memo(function PianoRollEditor({
     detent === 'tall' && 'piano-roll-editor--tall',
     readOnly && 'piano-roll-editor--readonly',
     folded && 'piano-roll-editor--folded',
+    pan && 'piano-roll-editor--pan',
     // Below 12px a row is an overview: labels hide, outlines stay.
     rowH < OVERVIEW_BELOW && 'piano-roll-editor--overview',
   ].filter(Boolean).join(' ');
@@ -719,7 +955,26 @@ export const PianoRollEditor = memo(function PianoRollEditor({
   // The View controls. Commands are solid chips; the Fold choices are state
   // boxes, at most one on, and pressing the one that is on unfolds.
   const bestRange = hasBracket ? `${noteName(optLo)}\u2013${noteName(optHi)} best` : null;
+  const insertPercent = Math.round(insertVolume * 100);
   const viewTools = (
+    <>
+    <label className="dock-tool-group roll-insert-volume">
+      <span className="dock-tool-label">Insertion volume</span>
+      <input
+        type="range"
+        className="dock-tool-slider"
+        min={0}
+        max={100}
+        step={1}
+        value={insertPercent}
+        disabled={readOnly}
+        onChange={event => setInsertVolume(Number(event.target.value) / 100)}
+        aria-label="Insertion volume"
+        aria-valuetext={`${insertPercent}%`}
+        title="The volume a newly placed note takes"
+      />
+      <span className="dock-tool-readout roll-insert-readout">{insertPercent}%</span>
+    </label>
     <div className="dock-tool-group roll-view-tools" role="group" aria-label="View">
       <span className="dock-tool-label" aria-hidden="true">View</span>
       <button
@@ -770,8 +1025,18 @@ export const PianoRollEditor = memo(function PianoRollEditor({
           </button>
         ))}
       </div>
+      <button
+        type="button"
+        className="dock-chip roll-pan-toggle"
+        aria-pressed={pan}
+        onClick={togglePan}
+        title={pan ? 'Pan is on: a drag scrolls the roll. Switch off to draw' : 'Drag to scroll the roll instead of drawing'}
+      >
+        Pan
+      </button>
       {bestRange && <span className="dock-tool-readout roll-best-range">{bestRange}</span>}
     </div>
+    </>
   );
 
   const gridClass = [
@@ -830,13 +1095,14 @@ export const PianoRollEditor = memo(function PianoRollEditor({
               <button
                 key={midi}
                 type="button"
-                tabIndex={-1}
+                tabIndex={midi === cursorMidi ? 0 : -1}
                 className={cls}
                 style={{ top, height }}
                 title={name}
                 aria-label={`Play ${name}`}
                 data-midi={midi}
                 onPointerDown={() => handleKeyDown(midi)}
+                onKeyDown={event => handleKeyColumnKeyDown(event, midi)}
               >
                 <span className="lbl">{name}</span>
               </button>
@@ -935,9 +1201,29 @@ export const PianoRollEditor = memo(function PianoRollEditor({
             </>
           )}
 
+          {gridFocused && (
+            <div
+              ref={cursorRef}
+              className="cursor-cell"
+              data-testid="roll-cursor"
+              data-step={cursorStep}
+              data-midi={cursorMidi}
+              style={{ left: xOf(cursorStep), top: cursorRow * rowH, height: rowH }}
+            />
+          )}
+
           <div
             className="hit"
-            style={{ cursor }}
+            style={{ cursor: pointer }}
+            tabIndex={0}
+            role="group"
+            aria-label={`Notes timeline: ${track.name}. Arrows move the cursor; Enter toggles a note; Shift+Enter edits the step; Delete erases; Space plays the pitch.`}
+            onFocus={() => {
+              setGridFocused(true);
+              if (!cursor) setCursor({ step: cursorStep, midi: cursorMidi });
+            }}
+            onBlur={() => setGridFocused(false)}
+            onKeyDown={handleGridKeyDown}
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}

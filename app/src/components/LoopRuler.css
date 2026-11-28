@@ -32,10 +32,15 @@
   z-index: 3;
   background: var(--color-surface);
   display: flex;
-  align-items: center;
+  /* On the bar numbers' line, not the middle of the row: the strip's labels
+     hang 2px from its top in a 13px line, and "Loop" shares that line. */
+  align-items: flex-start;
   justify-content: flex-end;
+  box-sizing: border-box;
+  padding-top: 2px;
   padding-right: 8px;
   font-size: 11px;
+  line-height: 13px;
   color: var(--color-text-muted);
   user-select: none;
   -webkit-user-select: none;
@@ -101,6 +106,7 @@
   top: 2px;
   left: 4px;
   font-size: 10px;
+  line-height: 13px;
   color: var(--color-text-muted);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
