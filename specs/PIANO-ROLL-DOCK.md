@@ -521,6 +521,7 @@ Recorded so the decision trail lives with the spec. All were settled with the ma
 | I5 | A fold that fits the compact body | Does not lower the detent |
 | I6 | How the app catches up with this spec | Inside PR #127, before it merges |
 | I7 | Landscape step width | 36px, as specified; the app's 44px geometry under 768px changes in the catch-up |
+| I8 | Instrument picker in the dock's Track pane | Removed 28 November 2026. The instrument is information only, as this spec says; no control in the app changes it. The session protocol and the MCP endpoint keep the operation, so a browser still applies a change a collaborator's client or an agent makes |
 | — | Fold (Scale / Used) in the View group | Adopted 18 October 2026 |
 | — | Whole-page identity states in the Stack A gate | Retired 18 October 2026 (PR #130) |
 

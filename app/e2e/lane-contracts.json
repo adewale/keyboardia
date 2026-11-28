@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "lanes": {
     "mock-required": {
-      "expected": 118,
+      "expected": 114,
       "skipped": 0
     },
     "offline-functional": {
@@ -22,11 +22,11 @@
       "skipped": 0
     },
     "real-chromium": {
-      "expected": 243,
+      "expected": 239,
       "skipped": 30
     },
     "real-webkit": {
-      "expected": 196,
+      "expected": 192,
       "skipped": 60
     },
     "visual-linux": {

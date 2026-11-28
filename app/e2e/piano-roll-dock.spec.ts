@@ -944,7 +944,9 @@ test.describe('Piano roll dock: Step and Track panes', () => {
     // The track is named Lead; its instrument is the catalogue's Classic.
     await expect(details(page).getByTestId('dock-instrument-name')).toHaveText('Classic');
     await expect(details(page).locator('.step-count-trigger')).toBeVisible();
-    await expect(details(page).getByTestId('dock-change-instrument-lead')).toBeVisible();
+    // The instrument is information: nothing in the dock changes it.
+    await expect(dock(page).getByRole('button', { name: /instrument|change/i })).toHaveCount(0);
+    await expect(dock(page).locator('.sample-picker')).toHaveCount(0);
     await expect(details(page).locator('.pattern-tools-panel')).toBeVisible();
     // FM parameters only for an FM track.
     await expect(details(page).locator('.fm-slider')).toHaveCount(0);
@@ -1009,8 +1011,7 @@ test.describe('Piano roll dock: Step and Track panes', () => {
     const controls = dock(page).locator('.dock-tools button, .dock-details button, .dock-details input');
     expect(await controls.count()).toBeGreaterThan(10);
     for (const control of await controls.all()) await expect(control).toBeDisabled();
-    // The instrument is a readout: no picker in a published session.
-    await expect(dock(page).getByTestId('dock-change-instrument-lead')).toHaveCount(0);
+    // The instrument is a readout, as it is in a session that can be edited.
     await expect(details(page).getByTestId('dock-instrument-name')).toHaveText('Classic');
 
     await paneChip(page, 'Step').click();

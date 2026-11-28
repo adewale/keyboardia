@@ -369,11 +369,6 @@
   cursor: default;
 }
 
-/* The Instrument button while its picker shows */
-.dock-tool-button.active {
-  color: var(--color-accent-text);
-}
-
 /* Paste: a copy is waiting for this track */
 .dock-tool-button.paste {
   color: var(--color-info-text);
@@ -489,11 +484,6 @@
 
 .dock-fm-controls .fm-slider:disabled {
   cursor: default;
-}
-
-/* The Track pane's instrument picker, in its details. */
-.dock-instrument-picker .sample-picker.variant-change {
-  max-width: none;
 }
 
 /* A drum track's Step: its body says why there is no roll. */

@@ -6,7 +6,8 @@
  * Step: a picker that is always usable, the step's pitch, volume and tie
  * (inherited values shown as inherited), and one tray of step actions.
  * Track: Transpose, View, State, Pattern and Name in the toolbar; the
- * instrument, step count, FM parameters and pattern tools in the body.
+ * instrument (as information), step count, FM parameters and pattern tools
+ * in the body.
  */
 
 import { memo, useCallback, useMemo } from 'react';
@@ -14,7 +15,6 @@ import type { FMParams, ParameterLock, Track } from '../types';
 import { STEPS_PER_PAGE } from '../types';
 import { ParameterLockEditor } from './ParameterLockEditor';
 import { PatternToolsPanel } from './PatternToolsPanel';
-import { SamplePicker } from './SamplePicker';
 import { StepCountDropdown } from './StepCountDropdown';
 import { stepCountLabel } from './step-count-labels';
 import { formatTranspose, TRANSPOSE_LIMIT } from './transpose-format';
@@ -22,10 +22,7 @@ import { computeBars } from './piano-roll-bars';
 import { getInstrumentCategory, getInstrumentName } from './sample-constants';
 import { previewInstrument } from '../audio/audioTriggers';
 import { isDrumInstrument } from '../shared/instrument-classification';
-import { Add, ChevronDown, ChevronUp, Clear, Copy, Delete, LaneView, Minus, Paste } from '../icons';
-
-/** DOM id of the Track pane's instrument picker, for aria-controls. */
-export const DOCK_INSTRUMENT_PICKER_ID = 'dock-instrument-picker';
+import { Add, Clear, Copy, Delete, LaneView, Minus, Paste } from '../icons';
 
 // ---------------------------------------------------------------------------
 // Step pane
@@ -182,8 +179,6 @@ export const DockStepTools = memo(function DockStepTools({
 export interface DockTrackActions {
   onSetTranspose: (trackId: string, transpose: number) => void;
   onSetStepCount: (trackId: string, stepCount: number) => void;
-  /** Absent in a published session, which hides the instrument picker. */
-  onSetInstrument?: (trackId: string, sampleId: string) => void;
   onSetFMParams: (trackId: string, fmParams: FMParams) => void;
   onRotatePattern: (trackId: string, direction: 'left' | 'right') => void;
   onInvertPattern: (trackId: string) => void;
@@ -382,18 +377,18 @@ export const DockTrackTools = memo(function DockTrackTools({
 interface DockTrackDetailsProps {
   track: Track;
   readOnly: boolean;
-  instrumentPickerOpen: boolean;
   actions: DockTrackActions;
-  onToggleInstrumentPicker: (trackId: string, opener: HTMLElement) => void;
 }
 
-/** The Track pane's body: the instrument, step count, FM parameters and pattern tools. */
+/**
+ * The Track pane's body: the instrument, step count, FM parameters and
+ * pattern tools. The instrument is information: nothing here, on the row or
+ * anywhere else in the app changes it (specs/PIANO-ROLL-DOCK.md, Decisions).
+ */
 export const DockTrackDetails = memo(function DockTrackDetails({
   track,
   readOnly,
-  instrumentPickerOpen,
   actions,
-  onToggleInstrumentPicker,
 }: DockTrackDetailsProps) {
   const trackId = track.id;
   const stepCount = track.stepCount ?? STEPS_PER_PAGE;
@@ -402,7 +397,6 @@ export const DockTrackDetails = memo(function DockTrackDetails({
     () => track.steps.slice(0, stepCount).filter(Boolean).length,
     [track.steps, stepCount],
   );
-  const canChangeInstrument = !!actions.onSetInstrument && !readOnly;
 
   const handleStepCountChange = useCallback(
     (count: number) => actions.onSetStepCount(trackId, count),
@@ -433,22 +427,6 @@ export const DockTrackDetails = memo(function DockTrackDetails({
           <span className="dock-tool-label">Instrument</span>
           <span className="dock-tool-readout" data-testid="dock-instrument-name">{instrumentName}</span>
           <span className="dock-detail-meta">{category} · {track.sampleId}</span>
-          {canChangeInstrument && (
-            <button
-              type="button"
-              className={`dock-tool-button dock-instrument-button${instrumentPickerOpen ? ' active' : ''}`}
-              onClick={(event) => onToggleInstrumentPicker(trackId, event.currentTarget)}
-              aria-expanded={instrumentPickerOpen}
-              aria-controls={instrumentPickerOpen ? DOCK_INSTRUMENT_PICKER_ID : undefined}
-              title={`Change instrument (currently ${instrumentName})`}
-              data-testid={`dock-change-instrument-${trackId}`}
-            >
-              Change
-              {instrumentPickerOpen
-                ? <ChevronUp size={12} aria-hidden="true" />
-                : <ChevronDown size={12} aria-hidden="true" />}
-            </button>
-          )}
         </div>
         <div className="dock-tool-group">
           <span className="dock-tool-label">Steps</span>
@@ -456,20 +434,6 @@ export const DockTrackDetails = memo(function DockTrackDetails({
           <span className="dock-detail-meta" data-testid="dock-step-length">{stepCountLabel(stepCount)}</span>
         </div>
       </div>
-      {canChangeInstrument && instrumentPickerOpen && actions.onSetInstrument && (
-        <div id={DOCK_INSTRUMENT_PICKER_ID} className="dock-instrument-picker">
-          {/* Mounted only while open: a closed picker must not leave ~100
-              instrument buttons in the document, duplicating the Add Track
-              picker's accessible names. */}
-          <SamplePicker
-            variant="change"
-            selectedSampleId={track.sampleId}
-            onSelectSample={(sampleId) => actions.onSetInstrument?.(trackId, sampleId)}
-            disabled={readOnly}
-            previewsDisabled={readOnly}
-          />
-        </div>
-      )}
       {isFMSynth(track.sampleId) && (
         <div className="dock-detail-row dock-tool-group dock-fm-controls">
           <label className="fm-control">

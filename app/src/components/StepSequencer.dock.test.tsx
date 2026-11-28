@@ -815,32 +815,17 @@ describe('StepSequencer editor dock panes', () => {
     });
   });
 
-  it('opens the instrument picker from the Track pane\'s Instrument button and commits a choice', () => {
+  it('shows the instrument as information: no control changes it, on any track', () => {
     render(<StepSequencer />);
-    fireEvent.click(screen.getByText('tools Kick'));
-    expect(pane()).toBe('track');
-    const instrumentButton = () => within(details()).getByTestId('dock-change-instrument-kick');
-    expect(dockEl().querySelector('#dock-instrument-picker')).toBeNull();
-
-    fireEvent.click(instrumentButton());
-    expect(instrumentButton().getAttribute('aria-expanded')).toBe('true');
-    const picker = dockEl().querySelector('#dock-instrument-picker')!;
-    expect(within(picker as HTMLElement).getByTestId('set-instrument-kick').getAttribute('aria-current')).toBe('true');
-
-    fireEvent.click(within(picker as HTMLElement).getByTestId('set-instrument-sampled:808-kick'));
-    expect(mocks.dispatch).toHaveBeenCalledWith(expect.objectContaining({
-      type: 'SET_TRACK_INSTRUMENT', trackId: 'kick', sampleId: 'sampled:808-kick',
-    }));
-    expect(dockEl().querySelector('#dock-instrument-picker')).toBeNull();
-    act(() => { vi.advanceTimersByTime(50); });
-    expect(document.activeElement).toBe(instrumentButton());
-
-    // The button again opens it; once more closes it, keeping the dock.
-    fireEvent.click(instrumentButton());
-    expect(dockEl().querySelector('#dock-instrument-picker')).not.toBeNull();
-    fireEvent.click(instrumentButton());
-    expect(dockEl().querySelector('#dock-instrument-picker')).toBeNull();
-    expect(isOpen()).toBe(true);
+    for (const [opener, sampleId] of [['tools Kick', 'kick'], ['tools Lead', 'synth:lead']] as const) {
+      fireEvent.click(screen.getByText(opener));
+      expect(pane()).toBe('track');
+      expect(within(details()).getByTestId('dock-instrument-name').textContent).toBe(getInstrumentName(sampleId));
+      expect(within(details()).getByText(new RegExp(`· ${sampleId}$`))).toBeTruthy();
+      expect(within(dockEl()).queryByRole('button', { name: /instrument|change/i })).toBeNull();
+      expect(dockEl().querySelector('.sample-picker')).toBeNull();
+    }
+    expect(mocks.dispatch).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'SET_TRACK_INSTRUMENT' }));
   });
 
   it('wires the row\'s own Copy, Paste, Clear and Delete to that row', () => {
@@ -936,8 +921,7 @@ describe('StepSequencer editor dock panes', () => {
       .concat(within(details()).getAllByRole('slider'));
     expect(controls.length).toBeGreaterThan(10);
     for (const control of controls) expect(control.hasAttribute('disabled')).toBe(true);
-    // No instrument picker: the instrument is a readout.
-    expect(within(dockEl()).queryByTestId('dock-change-instrument-lead')).toBeNull();
+    // The instrument is a readout, as it is when the session can be edited.
     expect(within(details()).getByTestId('dock-instrument-name').textContent).toBe(getInstrumentName('synth:lead'));
     expect(mocks.dispatch).not.toHaveBeenCalled();
   });
@@ -982,17 +966,17 @@ describe('StepSequencer editor dock in landscape', () => {
     expect(within(dockEl()).queryByRole('button', { name: /Tall|Compact/ })).toBeNull();
   });
 
-  it('keeps the dock and its picker across a rotation from desktop', () => {
+  it('keeps the dock and its pane across a rotation from desktop', () => {
     mocks.orientation = 'desktop';
     const { rerender } = render(<StepSequencer />);
     fireEvent.click(screen.getByText('tools Lead'));
-    fireEvent.click(within(details()).getByTestId('dock-change-instrument-lead'));
-    expect(dockEl().querySelector('#dock-instrument-picker')).not.toBeNull();
+    expect(pane()).toBe('track');
 
     mocks.orientation = 'landscape';
     rerender(<StepSequencer />);
     expect(isOpen()).toBe(true);
-    expect(dockEl().querySelector('#dock-instrument-picker')).not.toBeNull();
+    expect(pane()).toBe('track');
+    expect(details()).toBeTruthy();
   });
 
   it('closes in portrait, which renders no rows and no dock, and stays closed on return', () => {

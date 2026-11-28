@@ -20,11 +20,9 @@ import {
   DOCK_CLOSED,
   EDITOR_DOCK_ID,
   closeDock,
-  closeDockInstrumentPicker,
   dismissDockPane,
   dockSelectedStep,
   effectiveDockPane,
-  isDockInstrumentPickerOpen,
   isTrackDocked,
   openDock,
   reconcileDock,
@@ -35,7 +33,6 @@ import {
   openDockTrackPane,
   toggleDockDetent,
   toggleDockNotes,
-  toggleDockInstrumentPicker,
   toggleDockStep,
   selectDockStep,
   toggleDockTrackPane,
@@ -435,14 +432,6 @@ export function StepSequencer() {
     dispatch({ type: 'SET_TRACK_NAME', trackId, name });
   }, [dispatch]);
 
-  // Change instrument (issue #63). Only the state change happens here: the
-  // audio engine is reconciled by useTrackInstrumentReconcile, which sees this
-  // change and a collaborator's or an agent's identically.
-  const handleSetInstrument = useCallback((trackId: string, sampleId: string) => {
-    const name = state.tracks.find((track) => track.id === trackId)?.name ?? sampleId;
-    dispatch({ type: 'SET_TRACK_INSTRUMENT', trackId, sampleId, name });
-  }, [dispatch, state.tracks]);
-
   // Phase 31D: Per-track swing handler
   const handleSetTrackSwing = useCallback((trackId: string, swing: number) => {
     dispatch({ type: 'SET_TRACK_SWING', trackId, swing });
@@ -677,35 +666,12 @@ export function StepSequencer() {
     focusRowControl(trackId, [`[data-step-index="${step}"]`]);
   }, [dispatch, hasPitch, focusRowControl]);
 
-  // Change instrument (issue #63) from the row's badge or the Track pane's
-  // Instrument button: both open the one picker in the dock.
-  const instrumentOpenerRef = useRef<HTMLElement | null>(null);
-  const handleToggleInstrumentPicker = useCallback((trackId: string, opener?: HTMLElement) => {
-    const current = getDock();
-    if (opener && !isDockInstrumentPickerOpen(current, trackId)) instrumentOpenerRef.current = opener;
-    commitDock(toggleDockInstrumentPicker(current, trackId));
-  }, [commitDock, getDock]);
-
-  const handleChooseInstrument = useCallback((trackId: string, sampleId: string) => {
-    handleSetInstrument(trackId, sampleId);
-    setDock(closeDockInstrumentPicker);
-    // Committing closes the picker so the person sees the result; focus goes
-    // back to whatever opened it, or the Track pane's button, or the name.
-    const opener = instrumentOpenerRef.current;
-    instrumentOpenerRef.current = null;
-    requestAnimationFrame(() => {
-      const dockButton = tracksRef.current?.querySelector<HTMLElement>(`#${EDITOR_DOCK_ID} .dock-instrument-button`);
-      if (focusFirstVisible([opener, dockButton])) return;
-      focusRowControl(trackId, ['.track-name']);
-    });
-  }, [handleSetInstrument, focusRowControl]);
-
   // Portrait renders no rows and no dock: close it, so rotating back to
   // landscape or desktop finds it closed, as it is on load. Landscape keeps
-  // the dock open (it is a bottom dock there) with its pane and picker.
+  // the dock open, as its editor, with its pane.
   useLayoutEffect(() => {
     if (orientationMode !== 'portrait') return;
-    setDock(prev => closeDockInstrumentPicker(closeDock(prev)));
+    setDock(closeDock);
   }, [orientationMode]);
 
   // Phase 36: Centralized keyboard handling via useKeyboard hook
@@ -871,7 +837,6 @@ export function StepSequencer() {
   const dockTrackActions = useMemo<DockTrackActions>(() => ({
     onSetTranspose: handleSetTranspose,
     onSetStepCount: handleSetStepCount,
-    onSetInstrument: isPublished ? undefined : handleChooseInstrument,
     onSetFMParams: handleSetFMParams,
     onRotatePattern: handleRotatePattern,
     onInvertPattern: handleInvertPattern,
@@ -891,7 +856,7 @@ export function StepSequencer() {
       setRenameRequest(previous => ({ trackId, seq: (previous?.seq ?? 0) + 1 }));
     },
   }), [
-    isPublished, handleSetTranspose, handleSetStepCount, handleChooseInstrument, handleSetFMParams,
+    handleSetTranspose, handleSetStepCount, handleSetFMParams,
     handleRotatePattern, handleInvertPattern, handleReversePattern, handleMirrorPattern,
     handleEuclideanFill, handleSetTrackSwing, handleStartCopy, handleCopyTo, handleClearTrack,
     handleDeleteTrack, handleToggleMute, handleToggleSolo, handleToggleVelocityLane, handleCloseDock,
@@ -1192,7 +1157,6 @@ export function StepSequencer() {
               melodicTracks={melodicTracks}
               pane={dockPane}
               selectedStep={reconciledDock.selectedStep}
-              instrumentPickerOpen={reconciledDock.instrumentPickerOpen}
               copySourceId={copySource}
               detent={reconciledDock.detent}
               ghostVisibility={ghostVisibility}
@@ -1216,7 +1180,6 @@ export function StepSequencer() {
               onClearStepLock={handleClearStepLock}
               onPickStep={handlePickDockStep}
               trackActions={dockTrackActions}
-              onToggleInstrumentPicker={handleToggleInstrumentPicker}
               velocityLaneOpen={dockedTrack ? openLanes.has(dockedTrack.id) : false}
               canRename={!isPublished}
               onSetLoopRegion={isPublished || !features.loopRuler ? undefined : handleSetLoopRegion}

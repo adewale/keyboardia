@@ -1,6 +1,12 @@
 # Change Instrument
 
-Status: implemented.
+Status: implemented in the session protocol and the MCP endpoint. **The browser
+control was removed on 28 November 2026** by maintainer decision
+(`PIANO-ROLL-DOCK.md`, Decisions, I8): neither the row nor the editor dock
+changes a track's instrument, and the dock's Track pane shows it as information.
+Where this document describes the browser as a caller, read it as history; a
+browser still receives and applies the change when a collaborator's client or
+an agent makes it.
 Issue: [#63](https://github.com/adewale/keyboardia/issues/63).
 
 Changing a track's instrument is one product operation with three callers: the
@@ -376,8 +382,9 @@ production code, per `specs/TESTING.md`.
 - deleting a track does not leave a stale entry that fires later
 
 **End to end** — `app/e2e/change-instrument.spec.ts` (mock-compatible)
-- change a track's instrument in a real browser, assert the pattern and the
-  custom name survive and the track keeps its position
+- since the browser control was removed: no instrument control on the row, in
+  the dock's Track pane or in the landscape editor, in an editable session and
+  a published one; the Track pane names the instrument and its catalogue ID
 
 ## 11. Visual baseline safety
 

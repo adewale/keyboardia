@@ -82,8 +82,6 @@ interface EditorDockProps {
   pane: DockPane;
   /** The step the Step pane edits, on the docked track. */
   selectedStep: number | null;
-  /** The Track pane's instrument picker is showing. */
-  instrumentPickerOpen: boolean;
   /** The track a copy started from, so the Track pane offers Paste elsewhere. */
   copySourceId: string | null;
   detent: DockDetent;
@@ -122,7 +120,6 @@ interface EditorDockProps {
   onPickStep: (trackId: string, step: number) => void;
   /** The Track pane's edits. */
   trackActions: DockTrackActions;
-  onToggleInstrumentPicker: (trackId: string, opener: HTMLElement) => void;
   /** The docked track's velocity lane is showing under its row. */
   velocityLaneOpen: boolean;
   /** Renaming is available (not a published session). */
@@ -208,7 +205,6 @@ export const EditorDock = memo(function EditorDock({
   melodicTracks,
   pane,
   selectedStep,
-  instrumentPickerOpen,
   copySourceId,
   detent,
   ghostVisibility,
@@ -232,7 +228,6 @@ export const EditorDock = memo(function EditorDock({
   onClearStepLock,
   onPickStep,
   trackActions,
-  onToggleInstrumentPicker,
   velocityLaneOpen,
   canRename,
   onSetLoopRegion,
@@ -551,9 +546,7 @@ export const EditorDock = memo(function EditorDock({
                   <DockTrackDetails
                     track={track}
                     readOnly={readOnly}
-                    instrumentPickerOpen={instrumentPickerOpen}
                     actions={trackActions}
-                    onToggleInstrumentPicker={onToggleInstrumentPicker}
                   />
                 ) : (
                   <div className="dock-details-content">

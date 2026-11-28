@@ -2,12 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   DOCK_CLOSED,
   closeDock,
-  closeDockInstrumentPicker,
   defaultGhostIds,
   dismissDockPane,
   dockSelectedStep,
   effectiveDockPane,
-  isDockInstrumentPickerOpen,
   isTrackDocked,
   openDock,
   openDockTrackPane,
@@ -18,7 +16,6 @@ import {
   setDockDetent,
   setDockPane,
   toggleDockDetent,
-  toggleDockInstrumentPicker,
   toggleDockNotes,
   toggleDockStep,
   toggleDockTrackPane,
@@ -29,7 +26,7 @@ describe('editor dock state', () => {
   it('starts closed with nothing docked', () => {
     expect(DOCK_CLOSED).toEqual({
       open: false, trackId: null, detent: 'compact', ghostVisibility: {},
-      pane: 'notes', selectedStep: null, instrumentPickerOpen: false,
+      pane: 'notes', selectedStep: null,
     });
     expect(isTrackDocked(DOCK_CLOSED, 'lead')).toBe(false);
   });
@@ -62,9 +59,6 @@ describe('editor dock state', () => {
     const closed = toggleDockNotes(lead, 'lead');
     expect(closed.open).toBe(false);
     expect(isTrackDocked(closed, 'lead')).toBe(false);
-    // It leaves no instrument picker behind.
-    const picking = toggleDockInstrumentPicker(lead, 'lead');
-    expect(toggleDockNotes(picking, 'lead')).toMatchObject({ pane: 'notes', instrumentPickerOpen: false });
   });
 
   it('Tools and the value chips open the Track pane and never close the dock', () => {
@@ -89,7 +83,7 @@ describe('editor dock state', () => {
 
   it('a landscape name tap shows that track\'s Track pane, and closes it on a second tap', () => {
     const lead = toggleDockTrackPane(DOCK_CLOSED, 'lead', true);
-    expect(lead).toMatchObject({ open: true, trackId: 'lead', pane: 'track', instrumentPickerOpen: false });
+    expect(lead).toMatchObject({ open: true, trackId: 'lead', pane: 'track' });
 
     // Another name switches the docked track and keeps the Track pane.
     const bass = toggleDockTrackPane(lead, 'bass', true);
@@ -103,9 +97,6 @@ describe('editor dock state', () => {
     expect(toggleDockTrackPane(notes, 'lead', true)).toMatchObject({ open: true, pane: 'track' });
     // A drum docked on Notes is showing Track already, so its name closes it.
     expect(toggleDockTrackPane(openDock(DOCK_CLOSED, 'kick'), 'kick', false).open).toBe(false);
-    // An open picker belongs to the previous visit; the pane opens without it.
-    const picker = toggleDockInstrumentPicker(DOCK_CLOSED, 'lead');
-    expect(toggleDockTrackPane(picker, 'bass', true)).toMatchObject({ trackId: 'bass', pane: 'track', instrumentPickerOpen: false });
   });
 
   it('forgets a deleted docked track and ignores other deletions', () => {
@@ -247,24 +238,9 @@ describe('editor dock state', () => {
     expect(dismissDockPane(DOCK_CLOSED, true)).toBe(DOCK_CLOSED);
   });
 
-  it('opens the instrument picker on the Track pane and closes it on the way out', () => {
-    const picker = toggleDockInstrumentPicker(DOCK_CLOSED, 'lead');
-    expect(picker).toMatchObject({ open: true, trackId: 'lead', pane: 'track', instrumentPickerOpen: true });
-    expect(isDockInstrumentPickerOpen(picker, 'lead')).toBe(true);
-    expect(isDockInstrumentPickerOpen(picker, 'bass')).toBe(false);
-
-    // The same control again closes the picker and keeps the dock.
-    expect(toggleDockInstrumentPicker(picker, 'lead')).toMatchObject({ open: true, pane: 'track', instrumentPickerOpen: false });
-    // Another track's control moves the picker to that track.
-    expect(toggleDockInstrumentPicker(picker, 'bass')).toMatchObject({ trackId: 'bass', instrumentPickerOpen: true });
-
-    // Leaving the pane, switching track or closing puts it away.
-    expect(setDockPane(picker, 'notes').instrumentPickerOpen).toBe(false);
-    expect(openDock(picker, 'bass').instrumentPickerOpen).toBe(false);
-    expect(closeDock(picker).instrumentPickerOpen).toBe(false);
-    expect(closeDockInstrumentPicker(picker).instrumentPickerOpen).toBe(false);
-    const closed = closeDockInstrumentPicker(DOCK_CLOSED);
-    expect(closed).toBe(DOCK_CLOSED);
+  it('holds no instrument picker: the dock only shows which instrument a track plays', () => {
+    const track = setDockPane(openDock(DOCK_CLOSED, 'lead'), 'track');
+    expect(Object.keys(track).sort()).toEqual(['detent', 'ghostVisibility', 'open', 'pane', 'selectedStep', 'trackId']);
   });
 
   it('reconciles drum tracks like any other: every track can be docked', () => {

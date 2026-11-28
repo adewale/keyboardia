@@ -45,8 +45,6 @@ export interface DockState {
   pane: DockPane;
   /** The step the Step pane edits, on the docked track. */
   selectedStep: number | null;
-  /** The Track pane's instrument picker, for the docked track. */
-  instrumentPickerOpen: boolean;
 }
 
 export const DOCK_CLOSED: DockState = {
@@ -56,7 +54,6 @@ export const DOCK_CLOSED: DockState = {
   ghostVisibility: {},
   pane: 'notes',
   selectedStep: null,
-  instrumentPickerOpen: false,
 };
 
 /**
@@ -67,9 +64,9 @@ export const DOCK_CLOSED: DockState = {
 export function openDock(state: DockState, trackId: string): DockState {
   if (state.open && state.trackId === trackId) return state;
   if (!state.open) {
-    return { ...state, open: true, trackId, pane: 'notes', selectedStep: null, instrumentPickerOpen: false };
+    return { ...state, open: true, trackId, pane: 'notes', selectedStep: null };
   }
-  return { ...state, trackId, instrumentPickerOpen: false };
+  return { ...state, trackId };
 }
 
 /**
@@ -79,7 +76,7 @@ export function openDock(state: DockState, trackId: string): DockState {
  */
 export function toggleDockNotes(state: DockState, trackId: string): DockState {
   if (isTrackDocked(state, trackId) && state.pane === 'notes') return closeDock(state);
-  return { ...openDock(state, trackId), pane: 'notes', instrumentPickerOpen: false };
+  return { ...openDock(state, trackId), pane: 'notes' };
 }
 
 /**
@@ -97,7 +94,7 @@ export function openDockTrackPane(state: DockState, trackId: string): DockState 
  * the dock; the next open starts on Notes.
  */
 export function closeDock(state: DockState): DockState {
-  return state.open ? { ...state, open: false, instrumentPickerOpen: false } : state;
+  return state.open ? { ...state, open: false } : state;
 }
 
 /**
@@ -110,13 +107,13 @@ export function toggleDockTrackPane(state: DockState, trackId: string, notesAvai
   if (isTrackDocked(state, trackId) && effectiveDockPane(state, notesAvailable) === 'track') {
     return closeDock(state);
   }
-  return { ...openDock(state, trackId), pane: 'track', instrumentPickerOpen: false };
+  return { ...openDock(state, trackId), pane: 'track' };
 }
 
-/** Choose a pane. Leaving the Track pane closes its instrument picker. */
+/** Choose a pane. */
 export function setDockPane(state: DockState, pane: DockPane): DockState {
   if (state.pane === pane) return state;
-  return { ...state, pane, instrumentPickerOpen: pane === 'track' && state.instrumentPickerOpen };
+  return { ...state, pane };
 }
 
 /**
@@ -134,7 +131,7 @@ export function effectiveDockPane(state: DockState, notesAvailable: boolean): Do
 export function selectDockStep(state: DockState, trackId: string, step: number): DockState {
   const opened = openDock(state, trackId);
   if (opened.pane === 'step' && opened.selectedStep === step) return opened;
-  return { ...opened, pane: 'step', selectedStep: step, instrumentPickerOpen: false };
+  return { ...opened, pane: 'step', selectedStep: step };
 }
 
 /** The step the open dock's Step pane edits on `trackId`, or null. */
@@ -150,7 +147,7 @@ export function dockSelectedStep(state: DockState, trackId: string): number | nu
 export function dismissDockPane(state: DockState, notesAvailable: boolean): DockState {
   if (!state.open) return state;
   if (state.pane !== 'notes' && notesAvailable) {
-    return { ...state, pane: 'notes', instrumentPickerOpen: false };
+    return { ...state, pane: 'notes' };
   }
   return closeDock(state);
 }
@@ -163,27 +160,6 @@ export function toggleDockStep(state: DockState, trackId: string, step: number, 
   return dockSelectedStep(state, trackId) === step
     ? dismissDockPane(state, notesAvailable)
     : selectDockStep(state, trackId, step);
-}
-
-/**
- * The Track pane's Instrument button: open the dock on that track's Track
- * pane with the picker showing,
- * or close the picker when it already shows for that track.
- */
-export function toggleDockInstrumentPicker(state: DockState, trackId: string): DockState {
-  if (isDockInstrumentPickerOpen(state, trackId)) {
-    return { ...state, instrumentPickerOpen: false };
-  }
-  return { ...openDock(state, trackId), pane: 'track', instrumentPickerOpen: true };
-}
-
-export function closeDockInstrumentPicker(state: DockState): DockState {
-  return state.instrumentPickerOpen ? { ...state, instrumentPickerOpen: false } : state;
-}
-
-/** True when the open dock shows `trackId`'s instrument picker. */
-export function isDockInstrumentPickerOpen(state: DockState, trackId: string): boolean {
-  return state.open && state.trackId === trackId && state.pane === 'track' && state.instrumentPickerOpen;
 }
 
 export function setDockDetent(state: DockState, detent: DockDetent): DockState {
