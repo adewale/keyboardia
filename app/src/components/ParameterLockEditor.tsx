@@ -39,6 +39,16 @@ export interface ParameterLockEditorProps {
   sampleId?: string;
   /** Track transpose value */
   transpose?: number;
+  /**
+   * A tied step sounds its attack's pitch and volume. When set, both show
+   * the attack's values and take no edits until Tie is switched off.
+   */
+  inherited?: { from: number; pitch: number; volume: number } | null;
+  /**
+   * Inside the dock's Step toolbar, which names the step in its picker and
+   * holds Clear lock in its actions tray: neither is repeated here.
+   */
+  embedded?: boolean;
 }
 
 /**
@@ -66,14 +76,19 @@ export function ParameterLockEditor({
   disabled = false,
   sampleId,
   transpose = 0,
+  inherited = null,
+  embedded = false,
 }: ParameterLockEditorProps) {
   const pitchId = useId();
   const volumeId = useId();
   const pitchWarningId = useId();
 
   // Get display values with defaults
-  const pitch = lock?.pitch ?? 0;
-  const volume = lock?.volume ?? 1;
+  const pitch = inherited ? inherited.pitch : lock?.pitch ?? 0;
+  const volume = inherited ? inherited.volume : lock?.volume ?? 1;
+  const inheritedTitle = inherited
+    ? `Inherited from step ${inherited.from + 1}; switch Tie off to edit`
+    : undefined;
   const hasTie = lock?.tie ?? false;
 
   // Check if any locks are set (for showing clear button)
@@ -110,7 +125,7 @@ export function ParameterLockEditor({
 
   return (
     <div className="plock-inline">
-      <span className="plock-step">Step {step + 1}</span>
+      {!embedded && <span className="plock-step">Step {step + 1}</span>}
 
       <div className="plock-control">
         <label htmlFor={pitchId} className={`plock-label pitch ${isOutOfRange ? 'out-of-range' : ''}`}>
@@ -123,7 +138,8 @@ export function ParameterLockEditor({
           max={maxPitch}
           value={Math.max(minPitch, Math.min(maxPitch, pitch))}
           onChange={handlePitchSlider}
-          disabled={disabled}
+          disabled={disabled || !!inherited}
+          title={inheritedTitle}
           className={`plock-slider pitch ${isOutOfRange ? 'out-of-range' : ''}`}
           aria-describedby={isOutOfRange ? pitchWarningId : undefined}
         />
@@ -146,7 +162,8 @@ export function ParameterLockEditor({
           max="100"
           value={volume * 100}
           onChange={handleVolumeSlider}
-          disabled={disabled}
+          disabled={disabled || !!inherited}
+          title={inheritedTitle}
           className="plock-slider volume"
         />
         <span className="plock-value">{Math.round(volume * 100)}%</span>
@@ -165,7 +182,7 @@ export function ParameterLockEditor({
         </button>
       )}
 
-      {hasAnyLock && (
+      {hasAnyLock && !embedded && (
         <button
           className="plock-clear"
           onClick={onClearLock}

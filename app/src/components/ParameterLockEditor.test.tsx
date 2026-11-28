@@ -77,3 +77,24 @@ describe('ParameterLockEditor accessibility', () => {
     expect(screen.getByText('Step 1')).toBeDefined();
   });
 });
+
+describe('ParameterLockEditor in the dock Step toolbar', () => {
+  it('embedded: leaves the step label and Clear lock to the toolbar', () => {
+    renderEditor({ embedded: true });
+    expect(screen.queryByText(/^Step \d+$/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Clear lock' })).toBeNull();
+    expect(screen.getByRole('slider', { name: 'Pitch' })).toBeTruthy();
+  });
+
+  it('a tied step shows its attack\'s pitch and volume, read-only, while Tie stays usable', () => {
+    renderEditor({ step: 3, lock: { tie: true }, inherited: { from: 1, pitch: 7, volume: 0.4 } });
+    const pitch = screen.getByRole('slider', { name: 'Pitch' }) as HTMLInputElement;
+    const volume = screen.getByRole('slider', { name: 'Volume' }) as HTMLInputElement;
+    expect(pitch.value).toBe('7');
+    expect(volume.value).toBe('40');
+    expect(pitch.disabled).toBe(true);
+    expect(volume.disabled).toBe(true);
+    expect(pitch.title).toBe('Inherited from step 2; switch Tie off to edit');
+    expect((screen.getByRole('button', { name: 'Tie' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+});

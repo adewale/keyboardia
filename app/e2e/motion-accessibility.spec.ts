@@ -23,7 +23,7 @@ async function openProductionMotionStates(page: Page, request: APIRequestContext
   // Track pane (a row's Tools box opens it). Copying one track turns Copy
   // into Paste on the other row and on the other track's Track pane.
   const dock = page.getByTestId('editor-dock');
-  const actions = dock.getByRole('group', { name: 'Track actions' });
+  const actions = dock.getByRole('group', { name: 'Pattern' });
   await page.locator('.track-row .tools-toggle').first().click();
   await actions.getByRole('button', { name: 'Copy', exact: true }).click();
   await dock.getByRole('group', { name: 'Docked track' }).getByRole('button', { name: 'Kick 2', exact: true }).click();

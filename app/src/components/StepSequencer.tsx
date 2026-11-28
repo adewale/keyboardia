@@ -37,6 +37,7 @@ import {
   toggleDockNotes,
   toggleDockInstrumentPicker,
   toggleDockStep,
+  selectDockStep,
   toggleDockTrackPane,
   toggleGhost,
   type DockPane,
@@ -636,6 +637,26 @@ export function StepSequencer() {
     commitDock(toggleDockStep(getDock(), trackId, step, hasPitch(trackId)));
   }, [commitDock, getDock, hasPitch]);
 
+  // The Step pane's picker shows the chosen step; it never toggles the pane away.
+  const handlePickDockStep = useCallback((trackId: string, step: number) => {
+    commitDock(selectDockStep(getDock(), trackId, step));
+  }, [commitDock, getDock]);
+
+  // Velocity lanes belong to the rows, but the dock's Track pane toggles the
+  // docked track's too, so the sequencer holds which are open.
+  const [openLanes, setOpenLanes] = useState<ReadonlySet<string>>(() => new Set());
+  const handleToggleVelocityLane = useCallback((trackId: string) => {
+    setOpenLanes(previous => {
+      const next = new Set(previous);
+      if (!next.delete(trackId)) next.add(trackId);
+      return next;
+    });
+  }, []);
+
+  // Rename from the dock: the row's name edits inline, as on a double-click.
+  // The dock closes first so the row is in view and takes the focus.
+  const [renameRequest, setRenameRequest] = useState<{ trackId: string; seq: number } | null>(null);
+
   // Escape inside the dock (or on the grid while the Step pane shows): back
   // to Notes, or close the dock from Notes or for a track without pitch.
   const handleDismissDockPane = useCallback(() => {
@@ -862,11 +883,18 @@ export function StepSequencer() {
     onCopyTo: handleCopyTo,
     onClearTrack: handleClearTrack,
     onDeleteTrack: handleDeleteTrack,
+    onToggleMute: handleToggleMute,
+    onToggleSolo: handleToggleSolo,
+    onToggleVelocityLane: handleToggleVelocityLane,
+    onRename: (trackId: string) => {
+      handleCloseDock({ restoreFocus: false });
+      setRenameRequest(previous => ({ trackId, seq: (previous?.seq ?? 0) + 1 }));
+    },
   }), [
     isPublished, handleSetTranspose, handleSetStepCount, handleChooseInstrument, handleSetFMParams,
     handleRotatePattern, handleInvertPattern, handleReversePattern, handleMirrorPattern,
     handleEuclideanFill, handleSetTrackSwing, handleStartCopy, handleCopyTo, handleClearTrack,
-    handleDeleteTrack,
+    handleDeleteTrack, handleToggleMute, handleToggleSolo, handleToggleVelocityLane, handleCloseDock,
   ]);
 
   // Opening a closed dock pulses the docked row's active cells once (150ms),
@@ -901,8 +929,15 @@ export function StepSequencer() {
     const dockElement = tracksRef.current?.querySelector<HTMLElement>(`#${EDITOR_DOCK_ID}`);
     let cancelled = false;
     const reveal = () => {
-      if (cancelled) return;
-      dockElement?.scrollIntoView?.({ block: 'nearest', behavior: reducedMotion ? 'auto' : 'smooth' });
+      if (cancelled || !dockElement) return;
+      // The page scrolls, not the track scroller: the dock is already pinned
+      // to that scroller's bottom, and scrollIntoView would also move the
+      // rows by the scroller's scroll padding. Bring the dock's bottom edge
+      // into view without pushing its top off the screen.
+      const rect = dockElement.getBoundingClientRect();
+      const below = rect.bottom - window.innerHeight;
+      const delta = below > 0 ? Math.min(below, Math.max(0, rect.top)) : rect.top < 0 ? rect.top : 0;
+      if (delta !== 0) window.scrollBy({ top: delta, behavior: reducedMotion ? 'auto' : 'smooth' });
     };
     const growing = reducedMotion ? [] : (dockElement?.getAnimations?.({ subtree: true }) ?? [])
       .filter(animation => Number.isFinite(animation.effect?.getTiming().iterations));
@@ -917,19 +952,6 @@ export function StepSequencer() {
       clearTimeout(timer);
     };
   }, [dockOpen, dockDetent, orientationMode]);
-
-  // Landscape: the dock covers the bottom 45% of the viewport, so whenever it
-  // opens on a track or switches to another, that track's row is brought into
-  // view above it (EditorDock.css gives the docked row a matching scroll margin).
-  const landscapeDockedId = orientationMode === 'landscape' && isDockOpen ? dockedTrack.id : null;
-  useEffect(() => {
-    if (!landscapeDockedId) return;
-    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-    const reveal = setTimeout(() => {
-      rowWrapper(landscapeDockedId)?.scrollIntoView?.({ block: 'nearest', behavior: reducedMotion ? 'auto' : 'smooth' });
-    }, reducedMotion ? 0 : DOCK_TRANSITION_MS);
-    return () => clearTimeout(reveal);
-  }, [landscapeDockedId, rowWrapper]);
 
   return (
     <div
@@ -1156,6 +1178,9 @@ export function StepSequencer() {
                   onPaste={() => handleCopyTo(track.id)}
                   onClear={() => handleClearTrack(track.id)}
                   onDelete={() => handleDeleteTrack(track.id)}
+                  velocityLaneOpen={openLanes.has(track.id)}
+                  onToggleVelocityLane={() => handleToggleVelocityLane(track.id)}
+                  renameRequest={renameRequest?.trackId === track.id ? renameRequest.seq : undefined}
                 />
               );
             })}
@@ -1189,8 +1214,13 @@ export function StepSequencer() {
               onToggleStep={handleToggleStep}
               onSetParameterLock={handleSetParameterLock}
               onClearStepLock={handleClearStepLock}
+              onPickStep={handlePickDockStep}
               trackActions={dockTrackActions}
               onToggleInstrumentPicker={handleToggleInstrumentPicker}
+              velocityLaneOpen={dockedTrack ? openLanes.has(dockedTrack.id) : false}
+              canRename={!isPublished}
+              onSetLoopRegion={isPublished || !features.loopRuler ? undefined : handleSetLoopRegion}
+              loopLength={longestTrackStepCount}
             />
           </div>
         </div>

@@ -119,6 +119,12 @@
      padding here would leave rows showing under the pinned dock. The same
      8px of space moves to the content's margin. */
   padding-bottom: 0;
+  /* The loop ruler sticks over the top of this scroller and the open dock
+     over its bottom. A row brought into view, by keyboard focus or by
+     script, stops clear of both instead of under them. EditorDock publishes
+     the dock's height. */
+  scroll-padding-top: var(--ruler-occupied, 34px);
+  scroll-padding-bottom: calc(var(--dock-occupied, 0px) + 6px);
 }
 
 .step-sequencer[data-orientation="desktop"] .tracks-inner {

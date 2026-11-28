@@ -62,3 +62,44 @@ describe('TrackNameEditor tooltip', () => {
       .toBe('Instrument: Kick\nID: kick\nDouble-click to rename');
   });
 });
+
+describe('TrackNameEditor rename request', () => {
+  function editor(editRequest: number | undefined, canRename = true) {
+    return (
+      <TrackNameEditor
+        name="Bass"
+        instrumentName="Bass"
+        sampleId="synth:bass"
+        canRename={canRename}
+        onSave={vi.fn()}
+        onPreview={vi.fn()}
+        editRequest={editRequest}
+      />
+    );
+  }
+
+  it('starts an inline rename when a new request arrives, not on mount', () => {
+    const { rerender } = render(editor(undefined));
+    expect(screen.queryByRole('textbox')).toBeNull();
+
+    rerender(editor(1));
+    const input = screen.getByRole('textbox') as HTMLInputElement;
+    expect(input.value).toBe('Bass');
+    expect(document.activeElement).toBe(input);
+
+    // The same request does not reopen the edit once it is dismissed.
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(screen.queryByRole('textbox')).toBeNull();
+    rerender(editor(1));
+    expect(screen.queryByRole('textbox')).toBeNull();
+    rerender(editor(2));
+    expect(screen.getByRole('textbox')).toBeTruthy();
+  });
+
+  it('ignores a request it was mounted with, and one it may not act on', () => {
+    const { rerender } = render(editor(3));
+    expect(screen.queryByRole('textbox')).toBeNull();
+    rerender(editor(4, false));
+    expect(screen.queryByRole('textbox')).toBeNull();
+  });
+});

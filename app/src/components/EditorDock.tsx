@@ -3,28 +3,32 @@
  *
  * One editor under the sea of cells, inside the same horizontal scroller as
  * the track rows and pinned to that scroller's bottom edge. It shows one track
- * at a time: a header (track tabs, pane chips, title), a toolbar for the
- * active pane, and the roll, which stays visible under every pane.
+ * at a time: a header (track tabs, pane chips), a toolbar for the active pane,
+ * a body and a status strip.
  *
- * - Notes: the roll's own controls (ghost toggles).
- * - Step: the selected step's lock (phase 6).
- * - Track: transpose, steps, instrument, pattern tools, FM, actions (phase 7).
+ * - Notes: Ghosts, Insertion volume, View and Loop over the roll.
+ * - Step: a picker, the step's pitch, volume and tie, and its actions, over
+ *   the roll (the selected column is marked).
+ * - Track: Transpose, View, State, Pattern and Name; the body holds the
+ *   instrument, step count, FM parameters and pattern tools.
  *
  * Every track can be docked; a drum track has no pitch, so its Notes chip is
- * disabled and the roll area says so.
+ * disabled and its body holds details instead of a roll.
  *
- * In mobile landscape (phase 8) the same dock is a bottom sheet about 45% of
- * the viewport tall (EditorDock.css): header and toolbar share one strip of
- * 44px targets and the roll scrolls on its own, synced with the docked row. Which track, pane and step are docked
- * lives in StepSequencer (see editor-dock-state.ts); this component only
- * renders them and reports intent.
+ * In mobile landscape (phase 7) the same dock is an expanded editor, fixed 8px
+ * inside the viewport (EditorDock.css): a 44px header, a 48px toolbar of 44px
+ * targets, the body and a 16px timeline. Its body is its own horizontal
+ * scroller with an 84px key column; it is not synchronised with any row.
+ * Which track, pane and step are docked lives in StepSequencer (see
+ * editor-dock-state.ts); this component only renders them and reports intent.
  */
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from 'react';
 import type { LoopRegion, ParameterLock, ScaleState, Track } from '../types';
 import { PianoRollEditor } from './PianoRollEditor';
-import { DockStepPane, DockTrackPane, type DockTrackActions } from './DockPanes';
-import { syncHorizontalScroll } from './scroll-sync';
+import { trackLength } from './piano-roll-bars';
+import { DockStepTools, DockTrackDetails, DockTrackTools, type DockTrackActions } from './DockPanes';
+import { STEP_GEOMETRY, stepToX } from './step-geometry';
 import { getInstrumentCategory, getInstrumentCategoryColor, getInstrumentName } from './sample-constants';
 import { EDITOR_DOCK_ID, type DockDetent, type DockPane } from './editor-dock-state';
 import { isDrumInstrument } from '../shared/instrument-classification';
@@ -35,6 +39,24 @@ import './EditorDock.css';
 export const DOCK_TRANSITION_MS = 200;
 
 const noop = () => {};
+
+/** The landscape key column (rail 18 + keys 66) and the gap before step 1. */
+const LANDSCAPE_GRID_LEFT_PX = 84 + 8;
+
+/** A bar.beat label on every beat of `length` steps, at its column's left edge. */
+function timelineLabels(length: number): Array<{ step: number; left: number; text: string }> {
+  const labels = [];
+  for (let step = 0; step < length; step += 4) {
+    const bar = Math.floor(step / STEP_GEOMETRY.stepsPerPage) + 1;
+    const beat = (step % STEP_GEOMETRY.stepsPerPage) / 4 + 1;
+    labels.push({
+      step,
+      left: LANDSCAPE_GRID_LEFT_PX + stepToX(step, STEP_GEOMETRY),
+      text: beat === 1 ? String(bar) : `${bar}.${beat}`,
+    });
+  }
+  return labels;
+}
 
 const PANES: ReadonlyArray<{ id: DockPane; label: string }> = [
   { id: 'notes', label: 'Notes' },
@@ -96,9 +118,87 @@ interface EditorDockProps {
   onSetParameterLock: (trackId: string, step: number, lock: ParameterLock | null) => void;
   /** The Step pane's Clear lock. */
   onClearStepLock: (trackId: string, step: number) => void;
+  /** The Step pane's picker: show that step (never toggles the pane away). */
+  onPickStep: (trackId: string, step: number) => void;
   /** The Track pane's edits. */
   trackActions: DockTrackActions;
   onToggleInstrumentPicker: (trackId: string, opener: HTMLElement) => void;
+  /** The docked track's velocity lane is showing under its row. */
+  velocityLaneOpen: boolean;
+  /** Renaming is available (not a published session). */
+  canRename: boolean;
+  /** The Notes toolbar's Loop start, Loop end and Clear loop. Absent when the loop cannot be edited. */
+  onSetLoopRegion?: (region: LoopRegion | null) => void;
+  /** The loop ruler's length in steps: the longest track's. */
+  loopLength: number;
+}
+
+interface LoopToolsProps {
+  /** The loop ruler's length in steps: the longest track's. */
+  length: number;
+  loopRegion: LoopRegion | null;
+  onSetLoopRegion?: (region: LoopRegion | null) => void;
+}
+
+/**
+ * Loop start, Loop end and Clear loop: the loop ruler's drag as native number
+ * inputs, for touch and keyboard. Steps are numbered from 1 here, as on the
+ * ruler; a loop is at least two steps.
+ */
+function LoopTools({ length, loopRegion, onSetLoopRegion }: LoopToolsProps) {
+  const last = Math.max(1, length - 1);
+  const start = loopRegion ? Math.min(loopRegion.start, loopRegion.end) : 0;
+  const end = loopRegion ? Math.max(loopRegion.start, loopRegion.end) : last;
+  const disabled = !onSetLoopRegion;
+  const commit = (key: 'start' | 'end', raw: string) => {
+    const value = Number(raw) - 1;
+    if (!onSetLoopRegion || raw.trim() === '' || !Number.isInteger(value)) return;
+    const region = key === 'start'
+      ? { start: Math.min(Math.max(0, value), end - 1), end }
+      : { start, end: Math.min(last, Math.max(start + 1, value)) };
+    onSetLoopRegion(region);
+  };
+  return (
+    <div className="dock-tool-group dock-loop-tools" role="group" aria-label="Loop">
+      <span className="dock-tool-label" aria-hidden="true">Loop</span>
+      <div className="dock-tool-tray">
+        {/* Keyed by the value so an out-of-range entry snaps back to the loop. */}
+        <input
+          key={`start-${start}`}
+          type="number"
+          className="dock-tool-number"
+          aria-label="Loop start"
+          min={1}
+          max={end}
+          defaultValue={start + 1}
+          disabled={disabled}
+          onBlur={event => commit('start', event.currentTarget.value)}
+          onKeyDown={event => { if (event.key === 'Enter') commit('start', event.currentTarget.value); }}
+        />
+        <input
+          key={`end-${end}`}
+          type="number"
+          className="dock-tool-number"
+          aria-label="Loop end"
+          min={start + 2}
+          max={last + 1}
+          defaultValue={end + 1}
+          disabled={disabled}
+          onBlur={event => commit('end', event.currentTarget.value)}
+          onKeyDown={event => { if (event.key === 'Enter') commit('end', event.currentTarget.value); }}
+        />
+      </div>
+      <button
+        type="button"
+        className="dock-tool-button dock-clear-loop"
+        onClick={() => onSetLoopRegion?.(null)}
+        disabled={disabled || !loopRegion}
+        title={loopRegion ? 'Play the whole pattern' : 'No loop is set'}
+      >
+        Clear loop
+      </button>
+    </div>
+  );
 }
 
 export const EditorDock = memo(function EditorDock({
@@ -130,8 +230,13 @@ export const EditorDock = memo(function EditorDock({
   onToggleStep,
   onSetParameterLock,
   onClearStepLock,
+  onPickStep,
   trackActions,
   onToggleInstrumentPicker,
+  velocityLaneOpen,
+  canRename,
+  onSetLoopRegion,
+  loopLength,
 }: EditorDockProps) {
   const dockRef = useRef<HTMLDivElement>(null);
   const headRef = useRef<HTMLDivElement>(null);
@@ -160,30 +265,30 @@ export const EditorDock = memo(function EditorDock({
   // and toolbar would push the header above the scroller. --dock-roll-max
   // caps the roll's height to the scroller's largest scrollport less both.
   //
-  // In landscape the dock is fixed to the bottom of the viewport instead, so
-  // it is placed over the scroller's visible box: its keyboard then starts on
-  // the rows' left edge and its step columns can line up with the docked row.
+  // In landscape the dock is a fixed sheet sized by CSS; nothing is measured.
   useEffect(() => {
     const scroller = scrollerRef.current;
     const dockElement = dockRef.current;
     const head = headRef.current;
     const tools = toolsRef.current;
-    // The status strip is desktop-only; landscape has no room for it yet.
     const status = statusRef.current;
     if (!scroller || !dockElement || !head || !tools) return;
     const fit = () => {
       if (landscape) {
         head.style.width = '';
         tools.style.width = '';
+        dockElement.style.removeProperty('--dock-visible-width');
         dockElement.style.removeProperty('--dock-roll-max');
-        const box = scroller.getBoundingClientRect();
-        dockElement.style.left = `${box.left + scroller.clientLeft}px`;
-        dockElement.style.width = `${scroller.clientWidth}px`;
+        scroller.style.removeProperty('--dock-occupied');
+        if (status) status.style.width = '';
         return;
       }
-      dockElement.style.left = '';
-      dockElement.style.width = '';
+      // The dock pins over the bottom of the scroller: tell the scroller how
+      // much, so a row brought into view (by focus or by script) stops above
+      // the dock instead of under it (StepSequencer.css, scroll-padding).
+      scroller.style.setProperty('--dock-occupied', `${dockElement.offsetHeight}px`);
       const width = `${scroller.clientWidth}px`;
+      dockElement.style.setProperty('--dock-visible-width', width);
       head.style.width = width;
       tools.style.width = width;
       if (status) status.style.width = width;
@@ -205,6 +310,7 @@ export const EditorDock = memo(function EditorDock({
     }
     const observer = new ResizeObserver(fit);
     observer.observe(scroller);
+    observer.observe(dockElement);
     observer.observe(head);
     observer.observe(tools);
     if (status) observer.observe(status);
@@ -238,22 +344,19 @@ export const EditorDock = memo(function EditorDock({
   const trackId = track?.id;
   const showBody = !collapsed && track !== null;
 
-  // Landscape only. On desktop the rows and the dock share one horizontal
-  // scroller (.tracks), so every row lines up with the roll. Below 768px wide,
-  // and in every landscape layout, each row's .steps scrolls on its own, so
-  // the dock cannot align with every row at once: it aligns with the docked
-  // row only, by syncing the roll's horizontal scroll with that row's .steps
-  // scroll in both directions. Both sit on the same step geometry with the
-  // same 134 + 8px offset, so equal scroll positions mean aligned columns.
+  // Landscape only: the body is its own horizontal scroller, and the 16px
+  // timeline under it follows that scroll so each bar.beat label stays over
+  // its column. Rows keep their own scroll; nothing is synchronised.
   useEffect(() => {
-    if (!landscape || !open || !showBody || !trackId) return;
+    if (!landscape || !open || !showBody) return;
     const body = bodyRef.current;
-    const wrapper = Array.from(scrollerRef.current?.querySelectorAll<HTMLElement>('[data-track-id]') ?? [])
-      .find(element => element.dataset.trackId === trackId);
-    const steps = wrapper?.querySelector<HTMLElement>('.steps');
-    if (!body || !steps) return;
-    return syncHorizontalScroll(steps, body);
-  }, [landscape, open, showBody, trackId, scrollerRef]);
+    const status = statusRef.current;
+    if (!body || !status) return;
+    const follow = () => status.style.setProperty('--dock-timeline-shift', `${-body.scrollLeft}px`);
+    follow();
+    body.addEventListener('scroll', follow, { passive: true });
+    return () => body.removeEventListener('scroll', follow);
+  }, [landscape, open, showBody]);
 
   const handleToggleStep = useCallback((step: number) => {
     if (trackId) onToggleStep(trackId, step);
@@ -275,6 +378,8 @@ export const EditorDock = memo(function EditorDock({
     })), [melodicTracks, trackId, ghostVisibility]);
 
   const hasPitch = track !== null && !isDrumInstrument(track.sampleId);
+  // Track always has details; a drum track has no roll, so its Step does too.
+  const showDetails = pane === 'track' || !hasPitch;
 
   // The context line: what the dock is showing beyond the track's name.
   const contextParts: string[] = [];
@@ -294,26 +399,26 @@ export const EditorDock = memo(function EditorDock({
     if (!track) return null;
     if (pane === 'step') {
       return (
-        <div className="dock-pane dock-pane-step">
-          <DockStepPane
-            track={track}
-            step={selectedStep}
-            readOnly={readOnly}
-            onSetParameterLock={onSetParameterLock}
-            onClearLock={onClearStepLock}
-          />
-        </div>
+        <DockStepTools
+          track={track}
+          step={selectedStep}
+          readOnly={readOnly}
+          onPickStep={onPickStep}
+          onToggleStep={onToggleStep}
+          onSetParameterLock={onSetParameterLock}
+          onClearLock={onClearStepLock}
+        />
       );
     }
     if (pane === 'track') {
       return (
-        <DockTrackPane
+        <DockTrackTools
           track={track}
           readOnly={readOnly}
           copySourceId={copySourceId}
-          instrumentPickerOpen={instrumentPickerOpen}
+          velocityLaneOpen={velocityLaneOpen}
+          canRename={canRename}
           actions={trackActions}
-          onToggleInstrumentPicker={onToggleInstrumentPicker}
         />
       );
     }
@@ -334,7 +439,7 @@ export const EditorDock = memo(function EditorDock({
                   onClick={() => onToggleGhost(ghost.track.id)}
                 >
                   <span className="dock-ghost-swatch" aria-hidden="true" />
-                  {ghost.track.name}
+                  <span className="dock-ghost-name">{ghost.track.name}</span>
                 </button>
               ))}
             </div>
@@ -346,8 +451,9 @@ export const EditorDock = memo(function EditorDock({
               : 'Click to place a note, drag to paint; Shift+click or long-press a note for its step.'}
           </p>
         )}
-        {/* View follows Ghosts: Fit comparison, zoom and Fold, from the roll. */}
+        {/* Insertion volume and View follow Ghosts, from the roll. */}
         <div className="dock-view-slot" ref={setViewSlot} />
+        <LoopTools length={loopLength} loopRegion={loopRegion} onSetLoopRegion={readOnly ? undefined : onSetLoopRegion} />
       </div>
     );
   };
@@ -405,24 +511,8 @@ export const EditorDock = memo(function EditorDock({
                 );
               })}
             </div>
-            {/* Landscape hides the track tabs, so its strip names the docked
-                track here. On desktop the active tab names it, and the
-                context line leads the status strip. */}
-            {track && landscape && (
-              <span className="dock-title">
-                <b>{track.name}</b>
-                <span className="dock-title-instrument" aria-hidden="true">·</span>
-                <span className="dock-title-instrument">{getInstrumentName(track.sampleId)}</span>
-                {pane === 'step' && selectedStep !== null && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span>step {selectedStep + 1}</span>
-                  </>
-                )}
-              </span>
-            )}
             <div className="dock-head-end">
-              {/* Landscape has one height, about 45% of the viewport. */}
+              {/* Landscape has one height: the viewport's. */}
               {hasPitch && !landscape && (
                 <button
                   type="button"
@@ -452,10 +542,32 @@ export const EditorDock = memo(function EditorDock({
             {showBody && renderPane()}
           </div>
           <div className="dock-body" ref={bodyRef}>
-            {showBody && !hasPitch && (
-              <p className="dock-no-pitch">No pitch for drum tracks</p>
+            {/* Track details, and a drum track's Step, use the body: the
+                roll stays mounted under them, out of sight, focus and the
+                accessibility tree, so its zoom and scroll survive. */}
+            {showBody && track && showDetails && (
+              <div className="dock-details" data-testid="dock-details">
+                {pane === 'track' ? (
+                  <DockTrackDetails
+                    track={track}
+                    readOnly={readOnly}
+                    instrumentPickerOpen={instrumentPickerOpen}
+                    actions={trackActions}
+                    onToggleInstrumentPicker={onToggleInstrumentPicker}
+                  />
+                ) : (
+                  <div className="dock-details-content">
+                    <p className="dock-no-pitch">
+                      {selectedStep === null
+                        ? `Choose a step above to edit ${track.name}'s pattern.`
+                        : 'Edit this step\'s pitch and volume above. A drum hit has no notes to draw, so there is no piano roll.'}
+                    </p>
+                  </div>
+                )}
+              </div>
             )}
             {showBody && hasPitch && track && (
+              <div className="dock-roll" inert={showDetails} aria-hidden={showDetails}>
               <PianoRollEditor
                 track={track}
                 currentStep={currentStep}
@@ -472,30 +584,39 @@ export const EditorDock = memo(function EditorDock({
                 onRaiseDetent={landscape ? undefined : onRaiseDetent}
                 viewToolsSlot={pane === 'notes' ? viewSlot : null}
                 onStatus={setRollStatus}
+                startInPan={landscape}
               />
+              </div>
             )}
           </div>
           {/* Status strip: 24px in every pane, so a pane switch never changes
               the dock's height. It leads with the context line (the
               instrument of a renamed track and the selected step; never the
               track's name, which the active tab carries); its sentence
-              belongs to Notes. */}
-          {!landscape && (
-            <div className="dock-status" ref={statusRef} data-testid="dock-status">
-              {showBody && track && (
-                <>
-                  {contextParts.length > 0 && (
-                    <span className="dock-context">{contextParts.join(' · ')}</span>
-                  )}
-                  {pane === 'notes' && hasPitch && (
-                    <span className="dock-status-text" role="status">
-                      {readOnly || !rollStatus ? notesStatus : rollStatus}
-                    </span>
-                  )}
-                </>
-              )}
-            </div>
-          )}
+              belongs to Notes. In landscape it is 16px: the bar.beat
+              timeline over the columns while the roll shows, with the
+              sentence kept for screen readers. */}
+          <div className="dock-status" ref={statusRef} data-testid="dock-status">
+            {showBody && track && (
+              <>
+                {landscape && hasPitch && !showDetails && (
+                  <div className="dock-timeline" data-testid="dock-timeline" aria-hidden="true">
+                    {timelineLabels(trackLength(track)).map(label => (
+                      <span key={label.step} data-step={label.step} style={{ left: label.left }}>{label.text}</span>
+                    ))}
+                  </div>
+                )}
+                {contextParts.length > 0 && (
+                  <span className="dock-context">{contextParts.join(' · ')}</span>
+                )}
+                {pane === 'notes' && hasPitch && (
+                  <span className="dock-status-text" role="status">
+                    {readOnly || !rollStatus ? notesStatus : rollStatus}
+                  </span>
+                )}
+              </>
+            )}
+          </div>
         </div>
       </div>
     </div>

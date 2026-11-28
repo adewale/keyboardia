@@ -34,6 +34,11 @@ export interface TrackNameEditorProps {
   disclosureExpanded?: boolean;
   /** ID of the element the name discloses */
   disclosureControls?: string;
+  /**
+   * A rename asked for from elsewhere (the dock's Rename): each new number
+   * starts an inline edit, as a double-click does.
+   */
+  editRequest?: number;
 }
 
 /**
@@ -61,9 +66,19 @@ export function TrackNameEditor({
   onClickOverride,
   disclosureExpanded,
   disclosureControls,
+  editRequest,
 }: TrackNameEditorProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [editingValue, setEditingValue] = useState('');
+  const handledEditRequestRef = useRef(editRequest);
+  useEffect(() => {
+    if (editRequest === undefined || editRequest === handledEditRequestRef.current) return;
+    handledEditRequestRef.current = editRequest;
+    if (!canRename) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Intentional: a rename asked for from the dock starts the same inline edit a double-click does
+    setEditingValue(name);
+    setIsEditing(true);
+  }, [editRequest, canRename, name]);
   const clickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const displayRef = useRef<HTMLSpanElement>(null);

@@ -264,7 +264,7 @@ test.describe('Mobile Orientation - Landscape Mode', () => {
     await expect(dock).toHaveAttribute('data-pane', 'track');
 
     // The Track pane holds the actions the row has no room for
-    const actions = dock.getByRole('group', { name: 'Track actions' });
+    const actions = dock.getByRole('group', { name: 'Pattern' });
     await expect(actions.getByRole('button', { name: 'Copy' })).toBeVisible();
     await expect(actions.getByRole('button', { name: 'Clear' })).toBeVisible();
     await expect(actions.getByRole('button', { name: 'Delete' })).toBeVisible();
@@ -303,16 +303,16 @@ test.describe('Mobile Orientation - Landscape Mode', () => {
     await addTrack(page);
 
     await page.locator('.track-name').first().click();
-    const actions = page.getByTestId('editor-dock').getByRole('group', { name: 'Track actions' });
+    const actions = page.getByTestId('editor-dock').getByRole('group', { name: 'Pattern' });
     await expect(actions).toBeVisible({ timeout: 3000 });
 
     // The dock is the touch surface here: neither :hover nor :focus-visible
     // ever fires there, so Delete must differ from its neighbours at rest.
     const deleteBtn = actions.getByRole('button', { name: 'Delete' });
     const clearBtn = actions.getByRole('button', { name: 'Clear' });
-    const deleteBorder = await deleteBtn.evaluate((el) => getComputedStyle(el).borderTopColor);
-    const clearBorder = await clearBtn.evaluate((el) => getComputedStyle(el).borderTopColor);
-    expect(deleteBorder).not.toBe(clearBorder);
+    const deleteColour = await deleteBtn.evaluate((el) => getComputedStyle(el).color);
+    const clearColour = await clearBtn.evaluate((el) => getComputedStyle(el).color);
+    expect(deleteColour).not.toBe(clearColour);
   });
 
   test('landscape dock uses non-overlapping 44px control targets @blocking', async ({ page }) => {
@@ -389,7 +389,7 @@ test.describe('Mobile Orientation - Landscape Mode', () => {
     expect(deleteBox!.x + deleteBox!.width).toBeLessThanOrEqual(laneBox!.x + laneBox!.width + 1);
   });
 
-  test('activating another track name moves the one dock to that track', async ({ page, request }) => {
+  test('another track\'s tab moves the one editor to that track', async ({ page, request }) => {
     const { id } = await createPopulatedSessionWithRetry(request);
     await page.goto(`/s/${id}`);
     await waitForAppReady(page);
@@ -397,37 +397,54 @@ test.describe('Mobile Orientation - Landscape Mode', () => {
     const trackNames = page.locator('.track-name');
     await expect(trackNames).toHaveCount(10);
     const dock = page.getByTestId('editor-dock');
+    const activeTab = dock.locator('.dock-track-tab.active');
 
-    // Keyboard activation avoids conflating dock ownership with
-    // horizontal-grid hit testing (covered separately above).
     await trackNames.first().focus();
     await page.keyboard.press('Enter');
-    await expect(dock.locator('.dock-title b')).toHaveText('Track 1', { timeout: 3000 });
+    await expect(activeTab).toHaveText('Track 1', { timeout: 3000 });
 
-    await trackNames.nth(1).focus();
-    await page.keyboard.press('Enter');
-    await expect(dock.locator('.dock-title b')).toHaveText('Track 2');
+    // The editor covers the rows, so its header's tabs are how tracks switch.
+    await dock.getByRole('group', { name: 'Docked track' }).getByRole('button', { name: 'Track 2', exact: true }).click();
+    await expect(activeTab).toHaveText('Track 2');
     await expect(dock).toHaveAttribute('data-pane', 'track');
     await expect(page.locator('.track-row-wrapper.docked')).toHaveCount(1);
     await expect(trackNames.first()).toHaveAttribute('aria-expanded', 'false');
     await expect(trackNames.nth(1)).toHaveAttribute('aria-expanded', 'true');
   });
 
-  test('tapping same track name again should close the dock', async ({ page }) => {
+  test('closing the editor hands focus back to the name and leaves the rows where they were', async ({ page }) => {
     // Add a track first since sessions start empty
     await addTrack(page);
 
     const trackName = page.locator('.track-name').first();
     const dock = page.getByTestId('editor-dock');
+    const steps = page.locator('.track-row .steps').first();
+    // Bring the name into view first, so the tap below scrolls nothing itself.
+    await trackName.scrollIntoViewIfNeeded();
+    await steps.evaluate(element => { element.scrollLeft = 120; });
+    const before = await Promise.all([steps.evaluate(element => element.scrollLeft), page.evaluate(() => window.scrollY)]);
 
-    // Open
+    // Open and close: the name has the focus again and nothing has scrolled.
     await trackName.click();
     await expect(dock).toHaveClass(/\bopen\b/, { timeout: 3000 });
-
-    // Close by tapping the same name again
-    await trackName.click();
+    await expect(trackName).toBeHidden();
+    await dock.getByRole('button', { name: 'Close pitch editor' }).click();
     await expect(dock).not.toHaveClass(/\bopen\b/, { timeout: 3000 });
     await expect(dock).toHaveAttribute('aria-hidden', 'true');
+    await expect(trackName).toBeFocused();
+    expect(await Promise.all([steps.evaluate(element => element.scrollLeft), page.evaluate(() => window.scrollY)])).toEqual(before);
+
+    // While it is open the editor covers the sequencer, and Tab reaches
+    // nothing behind it.
+    await trackName.click();
+    await expect(dock).toHaveClass(/\bopen\b/, { timeout: 3000 });
+    for (let index = 0; index < 12; index += 1) {
+      await page.keyboard.press('Tab');
+      expect(await page.evaluate(() => {
+        const active = document.activeElement;
+        return !active || active === document.body || !!active.closest('#editor-dock') || !active.closest('.step-sequencer');
+      })).toBe(true);
+    }
   });
 
   test('step grid should show more cells than old mobile', async ({ page }) => {
@@ -505,7 +522,7 @@ test.describe('Landscape editor dock', () => {
     await expect(dock.locator('.piano-roll-editor')).toBeVisible();
   }
 
-  test('the name opens a bottom dock about 45% of the viewport tall, inert while closed @blocking', async ({ page }) => {
+  test('the name opens the editor 8px inside the viewport, inert while closed @blocking', async ({ page }) => {
     const dock = page.getByTestId('editor-dock');
     await expect(dock).toHaveAttribute('aria-hidden', 'true');
     await expect(dock).toHaveAttribute('inert', '');
@@ -524,83 +541,100 @@ test.describe('Landscape editor dock', () => {
     await expect(dock).toHaveAttribute('data-pane', 'track');
     await expect(name).toHaveAttribute('aria-expanded', 'true');
     await expect(leadRow(page)).toHaveClass(/\bdocked\b/);
+
+    // Header 44, toolbar 48, body, status 16, inside a 1px border, 8px inside
+    // the viewport: the body is the viewport's height less 126px.
+    const box = (selector: string) => dock.locator(selector).boundingBox();
+    const measure = async () => Promise.all([dock.boundingBox(), box('.dock-head'), box('.dock-tools'), box('.dock-body'), box('.dock-status')]);
+    const expectFrame = async () => {
+      const [frame, head, tools, body, status] = await measure();
+      expect(frame).toEqual({ x: 8, y: 8, width: LANDSCAPE_VIEWPORT.width - 16, height: LANDSCAPE_VIEWPORT.height - 16 });
+      expect([head!.height, tools!.height, status!.height]).toEqual([44, 48, 16]);
+      expect(body!.height).toBe(LANDSCAPE_VIEWPORT.height - 126);
+      expect(body!.height).toBeGreaterThanOrEqual(150);
+      expect(head!.y).toBe(9);
+      expect(status!.y + status!.height).toBe(LANDSCAPE_VIEWPORT.height - 9);
+    };
+    await expectFrame();
+    // The header names the docked track on its tab; there is no detent.
+    await expect(dock.locator('.dock-track-tab.active')).toHaveText('Lead');
+    await expect(dock.getByRole('button', { name: /^(Tall|Compact)$/ })).toHaveCount(0);
+
+    // Notes: the same frame, an 84px key column (rail 18 + keys 66), and the
+    // grid starting 8px after it. It opens in Pan.
     await dock.getByRole('group', { name: 'Dock pane' }).getByRole('button', { name: 'Notes', exact: true }).click();
     await expect(dock).toHaveAttribute('data-pane', 'notes');
     await expect(name).toHaveAttribute('aria-expanded', 'false');
     await expect(dock.locator('.piano-roll-editor')).toBeVisible();
-    // One height in landscape: no detent toggle.
-    await expect(dock.getByRole('button', { name: /^(Tall|Compact)$/ })).toHaveCount(0);
-
-    // Pinned to the bottom of the viewport at about 45% of its height, over
-    // the rows' scroller, with the same 216px keyboard column as the rows.
-    await expect.poll(async () => {
-      const box = await dock.boundingBox();
-      return box ? Math.round(box.height) : 0;
-    }).toBeGreaterThanOrEqual(Math.floor(LANDSCAPE_VIEWPORT.height * 0.45) - 2);
-    const [dockBox, tracksBox, keys, column] = await Promise.all([
-      dock.boundingBox(),
-      page.locator('.tracks').boundingBox(),
-      dock.locator('.piano-roll-editor__left').boundingBox(),
-      leadRow(page).locator('.track-left').boundingBox(),
+    await expectFrame();
+    const [keys, rail, grid, frame] = await Promise.all([
+      box('.piano-roll-editor__left'), box('.range-rail'), box('.piano-roll-editor .grid'), dock.boundingBox(),
     ]);
-    expect(Math.abs(dockBox!.y + dockBox!.height - LANDSCAPE_VIEWPORT.height)).toBeLessThanOrEqual(1);
-    expect(dockBox!.height).toBeLessThanOrEqual(Math.ceil(LANDSCAPE_VIEWPORT.height * 0.45) + 2);
-    expect(Math.abs(dockBox!.x - tracksBox!.x)).toBeLessThanOrEqual(1);
-    expect(keys!.width).toBeCloseTo(216, 0);
-    expect(column!.width).toBeCloseTo(216, 0);
-    expect(Math.abs(keys!.x - column!.x)).toBeLessThanOrEqual(1);
-    // The docked row is in view above the dock.
-    await expect.poll(async () => {
-      const row = await leadRow(page).boundingBox();
-      return row ? row.y + row.height <= dockBox!.y + 1 && row.y >= 0 : false;
-    }).toBe(true);
+    expect(keys!.width).toBe(84);
+    expect(rail!.width).toBe(18);
+    expect(grid!.x - frame!.x - 1).toBe(92);
+    await expect(dock.getByRole('button', { name: 'Pan', exact: true })).toHaveAttribute('aria-pressed', 'true');
 
-    // From Notes the name returns to the Track pane; pressed again, it closes.
-    await name.click();
-    await expect(dock).toHaveAttribute('data-pane', 'track');
-    await name.click();
+    // Step keeps the frame too, with a 44px picker.
+    await dock.getByRole('group', { name: 'Dock pane' }).getByRole('button', { name: 'Step', exact: true }).click();
+    await expectFrame();
+    expect((await dock.getByRole('combobox', { name: 'Selected step' }).boundingBox())!.height).toBe(44);
+
+    await dock.getByRole('button', { name: 'Close pitch editor' }).click();
     await expect(dock).not.toHaveClass(/\bopen\b/);
     await expect(dock).toHaveAttribute('inert', '');
+    await expect(name).toBeFocused();
   });
 
-  test('the roll scrolls with the docked row in both directions, columns aligned @blocking', async ({ page }) => {
+  test('the editor scrolls on its own and leaves the rows\' scroll alone @blocking', async ({ page }) => {
+    const steps = leadRow(page).locator('.steps');
+    await steps.evaluate(element => { element.scrollLeft = 60; });
     await openLandscapeNotes(page);
     const dock = page.getByTestId('editor-dock');
-    const steps = leadRow(page).locator('.steps');
     const body = dock.locator('.dock-body');
+    const label = (step: number) => dock.locator(`[data-testid="dock-timeline"] [data-step="${step}"]`);
+    const lineLeft = (step: number) => dock.locator(`.piano-roll-editor .vline[data-step="${step}"]`).evaluate(el => el.getBoundingClientRect().left);
 
-    const expectAligned = async (step: number) => {
-      await expect.poll(async () => {
-        const [cell, note] = await Promise.all([
-          leadRow(page).locator('.step-cell').nth(step).boundingBox(),
-          dock.locator(`.piano-roll-editor .note[data-start="${step}"]`).boundingBox(),
-        ]);
-        return cell && note ? Math.abs(cell.x - note.x) : Infinity;
-      }).toBeLessThan(1);
-    };
+    // The timeline's bar.beat labels sit over their columns.
+    await expect(label(0)).toHaveText('1');
+    await expect(label(4)).toHaveText('1.2');
+    await expect(label(16)).toHaveText('2');
+    const aligned = async (step: number) => Math.abs((await label(step).evaluate(el => el.getBoundingClientRect().left)) - await lineLeft(step));
+    expect(await aligned(4)).toBeLessThan(1);
 
-    await expectAligned(4);
-    // The row leads: scrolling the row's cells scrolls the roll.
-    await steps.evaluate(element => { element.scrollLeft = 100; });
-    await expect.poll(() => body.evaluate(element => element.scrollLeft)).toBe(100);
-    await expectAligned(12);
-    // The roll leads: scrolling the roll scrolls the row.
-    await body.evaluate(element => { element.scrollLeft = 40; });
-    await expect.poll(() => steps.evaluate(element => element.scrollLeft)).toBe(40);
-    await expectAligned(8);
-    // The keyboard stays pinned to the left edge while the roll scrolls.
-    const [keys, column] = await Promise.all([
-      dock.locator('.piano-roll-editor__left').boundingBox(),
-      leadRow(page).locator('.track-left').boundingBox(),
-    ]);
-    expect(Math.abs(keys!.x - column!.x)).toBeLessThanOrEqual(1);
+    // The body is the editor's own scroller: the timeline follows it, the
+    // key column stays put, and the row behind does not move.
+    const keysBefore = await dock.locator('.piano-roll-editor__left').boundingBox();
+    await body.evaluate(element => { element.scrollLeft = 140; });
+    await expect.poll(() => body.evaluate(element => element.scrollLeft)).toBe(140);
+    await expect.poll(() => aligned(4)).toBeLessThan(1);
+    await expect.poll(() => aligned(16)).toBeLessThan(1);
+    expect((await dock.locator('.piano-roll-editor__left').boundingBox())!.x).toBe(keysBefore!.x);
+    expect(await steps.evaluate(element => element.scrollLeft)).toBe(60);
+
+    // Pan is on, so a drag on the grid scrolls it and places nothing.
+    const hit = dock.locator('.piano-roll-editor .hit');
+    const notes = dock.locator('.piano-roll-editor .note');
+    const count = await notes.count();
+    const hitBox = await hit.boundingBox();
+    const start = { x: Math.max(hitBox!.x, 200) + 120, y: 180 };
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(start.x - 60, start.y, { steps: 4 });
+    await page.mouse.up();
+    await expect.poll(() => body.evaluate(element => element.scrollLeft)).toBe(200);
+    await expect(notes).toHaveCount(count);
+    // Draw: the same gesture places a note.
+    await dock.getByRole('button', { name: 'Pan', exact: true }).click();
+    await page.mouse.click(start.x, start.y);
+    await expect(notes).toHaveCount(count + 1);
   });
 
   test('the dock\'s Track pane edits the docked track', async ({ page }) => {
     await leadRow(page).locator('.track-name').click();
     const dock = page.getByTestId('editor-dock');
     await expect(dock).toHaveAttribute('data-pane', 'track', { timeout: 3000 });
-    await expect(dock.locator('.dock-title b')).toHaveText('Lead');
+    await expect(dock.locator('.dock-track-tab.active')).toHaveText('Lead');
 
     await dock.getByRole('button', { name: 'Rotate pattern right' }).click();
     await expect(leadRow(page).locator('.step-cell').nth(1)).toHaveClass(/\bactive\b/);

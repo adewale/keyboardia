@@ -80,6 +80,8 @@ interface StubRowProps {
   onPaste?: () => void;
   onClear?: () => void;
   onDelete?: () => void;
+  velocityLaneOpen?: boolean;
+  renameRequest?: number;
 }
 
 // A row reduced to the dock contract: the wrapper class, the Notes box
@@ -90,6 +92,7 @@ vi.mock('./TrackRow', () => ({
   TrackRow: ({
     track, dockedPane, onToggleNotes, onOpenTrackPane, onToggleTrackPane, dockSelectedStep, onSelectDockStep,
     isCopySource, copySourceName, onToggleCopy, onPaste, onClear, onDelete,
+    velocityLaneOpen, renameRequest,
   }: StubRowProps) => (
     <div
       className={`track-row-wrapper${dockedPane ? ' docked' : ''}`}
@@ -97,6 +100,8 @@ vi.mock('./TrackRow', () => ({
       data-track-id={track.id}
       data-docked-pane={dockedPane ?? ''}
       data-selected-step={dockSelectedStep ?? ''}
+      data-lane-open={String(!!velocityLaneOpen)}
+      data-rename-request={renameRequest ?? ''}
     >
       {!track.sampleId.startsWith('kick') && (
         <button
@@ -239,7 +244,6 @@ describe('StepSequencer editor dock', () => {
     // it, and never the track's own name.
     const activeTab = within(screen.getByRole('group', { name: 'Docked track' })).getByRole('button', { pressed: true });
     expect(activeTab.textContent).toBe('Lead');
-    expect(dockEl().querySelector('.dock-title')).toBeNull();
     const context = screen.getByTestId('dock-status').querySelector('.dock-context');
     expect(context?.textContent).toBe(getInstrumentName('synth:lead'));
     expect(getInstrumentName('synth:lead')).not.toBe('Lead');
@@ -510,6 +514,10 @@ const paneChip = (name: string) => within(screen.getByRole('group', { name: 'Doc
   .getByRole('button', { name });
 const pane = () => dockEl().getAttribute('data-pane');
 const tools = () => dockEl().querySelector<HTMLElement>('.dock-tools')!;
+/** The body's details: Track's, or a drum track's Step. */
+const details = () => dockEl().querySelector<HTMLElement>('.dock-details')!;
+const stepPicker = () => within(tools()).getByRole('combobox', { name: 'Selected step' }) as HTMLSelectElement;
+const rollHidden = () => screen.getByTestId('piano-roll').closest('.dock-roll')?.hasAttribute('inert');
 
 describe('StepSequencer editor dock panes', () => {
   it('opens on Notes, with the roll controls in the toolbar and the roll under every pane', () => {
@@ -521,13 +529,23 @@ describe('StepSequencer editor dock panes', () => {
     expect(paneChip('Notes').getAttribute('aria-pressed')).toBe('true');
     expect(within(tools()).getByRole('group', { name: 'Ghost notes' })).toBeTruthy();
 
+    expect(rollHidden()).toBe(false);
+
+    // Track's details take the body; the roll stays mounted, out of reach.
     fireEvent.click(paneChip('Track'));
     expect(pane()).toBe('track');
     expect(screen.getByTestId('piano-roll').getAttribute('data-track')).toBe('lead');
+    expect(rollHidden()).toBe(true);
+    expect(details()).toBeTruthy();
     fireEvent.click(paneChip('Step'));
     expect(pane()).toBe('step');
-    expect(screen.getByTestId('piano-roll')).toBeTruthy();
-    expect(within(tools()).getByText(/Shift\+click an active cell in the Lead row/)).toBeTruthy();
+    expect(rollHidden()).toBe(false);
+    // No step chosen yet: the picker is usable and the pane says how to choose.
+    expect(stepPicker().value).toBe('');
+    expect(within(tools()).getByText(/Shift\+click or hold a cell in the Lead row/)).toBeTruthy();
+    fireEvent.change(stepPicker(), { target: { value: '3' } });
+    expect(stepPicker().value).toBe('3');
+    expect(screen.getByTestId('piano-roll').getAttribute('data-selected-step')).toBe('3');
   });
 
   it('shows how to edit the roll on Notes when there is no other melodic track to ghost', () => {
@@ -552,7 +570,7 @@ describe('StepSequencer editor dock panes', () => {
     // The context line carries the selected step on the Step pane.
     expect(screen.getByTestId('dock-status').querySelector('.dock-context')?.textContent)
       .toBe(`${getInstrumentName('synth:bass')} · Step 1`);
-    expect(within(tools()).getByText('Step 1')).toBeTruthy();
+    expect(stepPicker().value).toBe('0');
 
     // Another pane keeps the step but drops the ring.
     fireEvent.click(paneChip('Track'));
@@ -567,8 +585,10 @@ describe('StepSequencer editor dock panes', () => {
 
     expect(pane()).toBe('step');
     expect(screen.getByTestId('piano-roll').getAttribute('data-selected-step')).toBe('6');
-    // Step 7 is inactive, so the pane says how to pick an active one.
-    expect(within(tools()).getByText(/Shift\+click an active cell/)).toBeTruthy();
+    // Step 7 is inactive: the pane still shows it, and offers to activate it.
+    expect(stepPicker().value).toBe('6');
+    fireEvent.click(within(tools()).getByRole('button', { name: 'Activate' }));
+    expect(mocks.dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'TOGGLE_STEP', trackId: 'lead', step: 6 }));
   });
 
   it('edits the selected step with the lock editor, addressed by track and step', () => {
@@ -628,7 +648,7 @@ describe('StepSequencer editor dock panes', () => {
     expect(pane()).toBe('step');
     expect(within(tools()).getByRole('slider', { name: 'Pitch' })).toBeTruthy();
     expect(paneChip('Notes').hasAttribute('disabled')).toBe(true);
-    expect(within(dockEl()).getByText('No pitch for drum tracks')).toBeTruthy();
+    expect(within(details()).getByText(/A drum hit has no notes to draw/)).toBeTruthy();
     expect(screen.queryByTestId('piano-roll')).toBeNull();
     expect(within(dockEl()).queryByRole('button', { name: 'Tall' })).toBeNull();
 
@@ -650,8 +670,8 @@ describe('StepSequencer editor dock panes', () => {
     expect(paneChip('Track').getAttribute('aria-pressed')).toBe('true');
     // A drum has no transpose; it has steps, instrument, pattern tools and actions.
     expect(within(tools()).queryByText('Transpose')).toBeNull();
-    expect(within(tools()).getByText('Steps')).toBeTruthy();
-    expect(within(tools()).getByRole('button', { name: 'Rotate pattern right' })).toBeTruthy();
+    expect(within(details()).getByText('Steps')).toBeTruthy();
+    expect(within(details()).getByRole('button', { name: 'Rotate pattern right' })).toBeTruthy();
 
     // Tools chose the Track pane, so a tab to a melodic track keeps it.
     fireEvent.click(within(screen.getByRole('group', { name: 'Docked track' })).getByRole('button', { name: 'Lead' }));
@@ -675,13 +695,26 @@ describe('StepSequencer editor dock panes', () => {
     fireEvent.click(screen.getByText('pitch Bass'));
     fireEvent.click(paneChip('Track'));
 
-    expect(within(tools()).getByText('Transpose')).toBeTruthy();
-    expect(within(tools()).getByTitle('Transpose: 0 semitones')).toBeTruthy();
-    fireEvent.click(within(tools()).getByRole('button', { name: 'Rotate pattern right' }));
+    // The toolbar: Transpose, View, State, Pattern and Name.
+    expect(within(tools()).getByTestId('dock-transpose-value').textContent).toBe('+0');
+    fireEvent.click(within(tools()).getByRole('button', { name: 'Transpose up a semitone' }));
+    expect(mocks.dispatch).toHaveBeenCalledWith({ type: 'SET_TRACK_TRANSPOSE', trackId: 'bass', transpose: 1 });
+    fireEvent.click(within(tools()).getByRole('button', { name: 'Mute Bass' }));
+    expect(mocks.dispatch).toHaveBeenCalledWith({ type: 'TOGGLE_MUTE', trackId: 'bass' });
+    fireEvent.click(within(tools()).getByRole('button', { name: 'Solo Bass' }));
+    expect(mocks.dispatch).toHaveBeenCalledWith({ type: 'TOGGLE_SOLO', trackId: 'bass' });
+    const lane = within(tools()).getByRole('button', { name: 'Velocity lane' });
+    expect(screen.getByTestId('row-bass').getAttribute('data-lane-open')).toBe('false');
+    fireEvent.click(lane);
+    expect(lane.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByTestId('row-bass').getAttribute('data-lane-open')).toBe('true');
+
+    // The body: pattern tools.
+    fireEvent.click(within(details()).getByRole('button', { name: 'Rotate pattern right' }));
     expect(mocks.dispatch).toHaveBeenCalledWith({ type: 'ROTATE_PATTERN', trackId: 'bass', direction: 'right' });
-    fireEvent.click(within(tools()).getByRole('button', { name: 'Invert pattern' }));
+    fireEvent.click(within(details()).getByRole('button', { name: 'Invert pattern' }));
     expect(mocks.dispatch).toHaveBeenCalledWith({ type: 'INVERT_PATTERN', trackId: 'bass' });
-    fireEvent.change(within(tools()).getByRole('slider', { name: 'Euclidean hits' }), { target: { value: '4' } });
+    fireEvent.change(within(details()).getByRole('slider', { name: 'Euclidean hits' }), { target: { value: '4' } });
     expect(mocks.dispatch).toHaveBeenCalledWith({ type: 'EUCLIDEAN_FILL', trackId: 'bass', hits: 4 });
 
     fireEvent.click(within(tools()).getByRole('button', { name: 'Clear' }));
@@ -689,6 +722,49 @@ describe('StepSequencer editor dock panes', () => {
     fireEvent.click(within(tools()).getByRole('button', { name: 'Delete' }));
     expect(mocks.dispatch).toHaveBeenCalledWith({ type: 'DELETE_TRACK', trackId: 'bass' });
     expect(isOpen()).toBe(false);
+  });
+
+  it('Rename closes the dock and asks that row, and only that row, to rename inline', () => {
+    render(<StepSequencer />);
+    fireEvent.click(screen.getByText('tools Bass'));
+    expect(screen.getByTestId('row-bass').getAttribute('data-rename-request')).toBe('');
+
+    fireEvent.click(within(tools()).getByRole('button', { name: 'Rename' }));
+    expect(isOpen()).toBe(false);
+    expect(screen.getByTestId('row-bass').getAttribute('data-rename-request')).toBe('1');
+    expect(screen.getByTestId('row-lead').getAttribute('data-rename-request')).toBe('');
+  });
+
+  it('Notes offers the loop as numbers: Loop start, Loop end and Clear loop', () => {
+    render(<StepSequencer />);
+    fireEvent.click(screen.getByText('pitch Lead'));
+    const start = () => within(tools()).getByRole('spinbutton', { name: 'Loop start' }) as HTMLInputElement;
+    const end = () => within(tools()).getByRole('spinbutton', { name: 'Loop end' }) as HTMLInputElement;
+    const clear = () => within(tools()).getByRole('button', { name: 'Clear loop' }) as HTMLButtonElement;
+    // Full pattern: steps 1 to 16, nothing to clear.
+    expect([start().value, end().value]).toEqual(['1', '16']);
+    expect(clear().disabled).toBe(true);
+
+    fireEvent.change(start(), { target: { value: '5' } });
+    fireEvent.blur(start());
+    expect(mocks.dispatch).toHaveBeenLastCalledWith({ type: 'SET_LOOP_REGION', region: { start: 4, end: 15 } });
+    // An end before the start is held to the two-step minimum; one past the pattern, to its last step.
+    fireEvent.change(end(), { target: { value: '1' } });
+    fireEvent.keyDown(end(), { key: 'Enter' });
+    expect(mocks.dispatch).toHaveBeenLastCalledWith({ type: 'SET_LOOP_REGION', region: { start: 0, end: 1 } });
+    fireEvent.change(end(), { target: { value: '99' } });
+    fireEvent.blur(end());
+    expect(mocks.dispatch).toHaveBeenLastCalledWith({ type: 'SET_LOOP_REGION', region: { start: 0, end: 15 } });
+  });
+
+  it('shows the loop that is set and clears it', () => {
+    mocks.state.loopRegion = { start: 2, end: 5 };
+    render(<StepSequencer />);
+    fireEvent.click(screen.getByText('pitch Lead'));
+    expect((within(tools()).getByRole('spinbutton', { name: 'Loop start' }) as HTMLInputElement).value).toBe('3');
+    expect((within(tools()).getByRole('spinbutton', { name: 'Loop end' }) as HTMLInputElement).value).toBe('6');
+    fireEvent.click(within(tools()).getByRole('button', { name: 'Clear loop' }));
+    expect(mocks.dispatch).toHaveBeenCalledWith({ type: 'SET_LOOP_REGION', region: null });
   });
 
   it('ends copy mode, as Escape does, when a collaborator deletes the copy source', () => {
@@ -730,10 +806,10 @@ describe('StepSequencer editor dock panes', () => {
     render(<StepSequencer />);
     fireEvent.click(screen.getByText('pitch Lead'));
     fireEvent.click(paneChip('Track'));
-    expect(within(tools()).queryByText('Harmonicity')).toBeNull();
+    expect(within(details()).queryByText('Harmonicity')).toBeNull();
 
     fireEvent.click(screen.getByText('tools Bell'));
-    fireEvent.change(within(tools()).getByRole('slider', { name: /Harmonicity/ }), { target: { value: '4' } });
+    fireEvent.change(within(details()).getByRole('slider', { name: /Harmonicity/ }), { target: { value: '4' } });
     expect(mocks.dispatch).toHaveBeenCalledWith({
       type: 'SET_FM_PARAMS', trackId: 'fm', fmParams: { harmonicity: 4, modulationIndex: 14 },
     });
@@ -743,7 +819,7 @@ describe('StepSequencer editor dock panes', () => {
     render(<StepSequencer />);
     fireEvent.click(screen.getByText('tools Kick'));
     expect(pane()).toBe('track');
-    const instrumentButton = () => within(tools()).getByTestId('dock-change-instrument-kick');
+    const instrumentButton = () => within(details()).getByTestId('dock-change-instrument-kick');
     expect(dockEl().querySelector('#dock-instrument-picker')).toBeNull();
 
     fireEvent.click(instrumentButton());
@@ -856,12 +932,13 @@ describe('StepSequencer editor dock panes', () => {
 
     fireEvent.click(paneChip('Track'));
     const controls = within(tools()).getAllByRole('button')
-      .concat(within(tools()).getAllByRole('slider'));
-    expect(controls.length).toBeGreaterThan(5);
+      .concat(within(details()).getAllByRole('button'))
+      .concat(within(details()).getAllByRole('slider'));
+    expect(controls.length).toBeGreaterThan(10);
     for (const control of controls) expect(control.hasAttribute('disabled')).toBe(true);
     // No instrument picker: the instrument is a readout.
-    expect(within(tools()).queryByTestId('dock-change-instrument-lead')).toBeNull();
-    expect(within(tools()).getByText(getInstrumentName('synth:lead'))).toBeTruthy();
+    expect(within(dockEl()).queryByTestId('dock-change-instrument-lead')).toBeNull();
+    expect(within(details()).getByTestId('dock-instrument-name').textContent).toBe(getInstrumentName('synth:lead'));
     expect(mocks.dispatch).not.toHaveBeenCalled();
   });
 });
@@ -909,7 +986,7 @@ describe('StepSequencer editor dock in landscape', () => {
     mocks.orientation = 'desktop';
     const { rerender } = render(<StepSequencer />);
     fireEvent.click(screen.getByText('tools Lead'));
-    fireEvent.click(within(tools()).getByTestId('dock-change-instrument-lead'));
+    fireEvent.click(within(details()).getByTestId('dock-change-instrument-lead'));
     expect(dockEl().querySelector('#dock-instrument-picker')).not.toBeNull();
 
     mocks.orientation = 'landscape';

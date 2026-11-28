@@ -19,6 +19,7 @@ import { getTransposedRoot, type NoteName } from '../music/music-theory';
 import { isInRange, isInOptimalRange } from '../audio/instrument-ranges';
 import { features } from '../config/features';
 import { useDragToPaint } from './useDragToPaint';
+import { formatTranspose } from './transpose-format';
 import './TrackRow.css';
 import './VelocityLane.css';
 // The transpose and step-count dropdowns live in the dock's Track pane; their
@@ -29,11 +30,6 @@ import './Dropdown.css';
 import './StepCountDropdown.css';
 import './TransposeDropdown.css';
 
-/** The tile's transpose chip: signed semitones with a true minus, `+0` at rest. */
-function formatTranspose(transpose: number): string {
-  if (!Number.isFinite(transpose) || transpose === 0) return '+0';
-  return transpose > 0 ? `+${transpose}` : `\u2212${Math.abs(transpose)}`;
-}
 
 interface TrackRowProps {
   track: Track;
@@ -102,6 +98,14 @@ interface TrackRowProps {
   dockSelectedStep?: number | null;
   /** Shift+click or long-press on an active cell: the dock's Step pane for it. */
   onSelectDockStep?: (step: number) => void;
+  /**
+   * The velocity lane's visibility, when the sequencer owns it so the dock's
+   * Track pane can toggle it too. Left out, the row keeps it to itself.
+   */
+  velocityLaneOpen?: boolean;
+  onToggleVelocityLane?: () => void;
+  /** Each new number starts an inline rename (the dock's Rename). */
+  renameRequest?: number;
 }
 
 // Phase 21.5: Wrap in React.memo for performance optimization
@@ -145,9 +149,13 @@ export const TrackRow = React.memo(function TrackRow({
   onDelete,
   dockSelectedStep = null,
   onSelectDockStep,
+  velocityLaneOpen,
+  onToggleVelocityLane,
+  renameRequest,
 }: TrackRowProps) {
   // Phase 31G: Velocity lane visibility
-  const [isVelocityExpanded, setIsVelocityExpanded] = useState(false);
+  const [localLaneOpen, setLocalLaneOpen] = useState(false);
+  const isVelocityExpanded = velocityLaneOpen ?? localLaneOpen;
   // NOTE: Track name editing state moved to TrackNameEditor component
   // Phase 31G FIX: Track if pointerdown originated on drag handle
   // HTML5 DnD e.target is always the [draggable] element, not the clicked child
@@ -395,6 +403,7 @@ export const TrackRow = React.memo(function TrackRow({
             instrumentName={getInstrumentName(track.sampleId)}
             sampleId={track.sampleId}
             canRename={!!onSetName}
+            editRequest={renameRequest}
             onSave={(name) => onSetName?.(name)}
             onPreview={handleNamePreview}
             // Landscape: the name discloses the dock's Track pane, which
@@ -424,7 +433,7 @@ export const TrackRow = React.memo(function TrackRow({
             <button
               type="button"
               className={`velocity-toggle ${isVelocityExpanded ? 'expanded' : ''}`}
-              onClick={() => setIsVelocityExpanded(!isVelocityExpanded)}
+              onClick={onToggleVelocityLane ?? (() => setLocalLaneOpen(open => !open))}
               title="Velocity lane"
               aria-label={`${track.name} velocity lane`}
               aria-expanded={isVelocityExpanded}

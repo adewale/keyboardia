@@ -83,6 +83,7 @@ test.describe('P-lock editor', () => {
 
   const dock = (page: Page) => page.getByTestId('editor-dock');
   const plockEditor = (page: Page) => dock(page).locator('.plock-inline');
+  const stepPicker = (page: Page) => dock(page).getByRole('combobox', { name: 'Selected step' });
   const paneChip = (page: Page, name: string) => dock(page)
     .getByRole('group', { name: 'Dock pane' })
     .getByRole('button', { name, exact: true });
@@ -105,7 +106,7 @@ test.describe('P-lock editor', () => {
     await expect(plockEditor(page)).toBeVisible({ timeout: 2000 });
 
     // It names the step and the track; the cell keeps its selection ring.
-    await expect(plockEditor(page).locator('.plock-step')).toContainText('Step 1');
+    await expect(stepPicker(page)).toHaveValue('0');
     await expect(dock(page).locator('.dock-track-tab.active')).toHaveText('Kick');
     await expect(dock(page).locator('.dock-status .dock-context')).toContainText('Step 1');
     await expect(firstStep).toHaveClass(/selected/);
@@ -188,14 +189,14 @@ test.describe('P-lock editor', () => {
     // Open p-lock editor on first step
     await firstStep.click({ modifiers: ['Shift'] });
     await expect(plockEditor(page)).toBeVisible({ timeout: 2000 });
-    await expect(plockEditor(page).locator('.plock-step')).toContainText('Step 1');
+    await expect(stepPicker(page)).toHaveValue('0');
 
     // Shift+click second step - should switch to it
     await secondStep.click({ modifiers: ['Shift'] });
 
     // Editor should still be visible but showing step 2
     await expect(plockEditor(page)).toBeVisible();
-    await expect(plockEditor(page).locator('.plock-step')).toContainText('Step 2');
+    await expect(stepPicker(page)).toHaveValue('1');
     await expect(secondStep).toHaveClass(/selected/);
     await expect(firstStep).not.toHaveClass(/selected/);
   });
@@ -208,7 +209,7 @@ test.describe('P-lock editor', () => {
 
     await leadStep(page, 8).click({ modifiers: ['Shift'] });
     await expect(dock(page).locator('.dock-track-tab.active')).toHaveText('Lead');
-    await expect(plockEditor(page).locator('.plock-step')).toContainText('Step 9');
+    await expect(stepPicker(page)).toHaveValue('8');
     await expect(page.locator('.track-row-wrapper.docked')).toHaveCount(1);
     // The roll highlights the selected column.
     await expect(dock(page).locator('.piano-roll-editor .sel-col')).toBeVisible();

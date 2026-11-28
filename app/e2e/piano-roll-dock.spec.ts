@@ -51,6 +51,9 @@ const paneChip = (page: Page, name: string) => dock(page)
   .getByRole('group', { name: 'Dock pane' })
   .getByRole('button', { name, exact: true });
 const tools = (page: Page) => dock(page).locator('.dock-tools');
+/** The body's details: the Track pane's, or a drum track's Step. */
+const details = (page: Page) => dock(page).getByTestId('dock-details');
+const stepPicker = (page: Page) => tools(page).getByRole('combobox', { name: 'Selected step' });
 
 async function expectDocked(page: Page, name: string) {
   await expect(dock(page)).toHaveClass(/\bopen\b/);
@@ -87,6 +90,44 @@ async function openRoll(page: Page, name: string) {
 /** Height of the roll's grid viewport, once the detent transition settles. */
 const rollHeight = (page: Page) => dock(page).locator('.piano-roll-editor .dock-scroll')
   .evaluate(el => Math.round(el.getBoundingClientRect().height));
+
+/** The Fold tray's two state boxes, in the Notes toolbar. */
+const foldChip = (page: Page, name: 'Scale' | 'Used') => tools(page)
+  .getByRole('group', { name: 'Fold' }).getByRole('button', { name, exact: true });
+
+/**
+ * A locked scale folds the roll to the scale's rows by default. Pressing
+ * the fold that is on unfolds, back to all 97 chromatic rows.
+ */
+async function unfoldRoll(page: Page) {
+  for (const name of ['Scale', 'Used'] as const) {
+    if (await foldChip(page, name).getAttribute('aria-pressed') === 'true') await foldChip(page, name).click();
+  }
+  await expect(dock(page).locator('.piano-roll-editor .grid .row')).toHaveCount(97);
+}
+
+/** Click the roll at a step and pitch, scrolling that pitch row into view first. */
+async function clickRoll(page: Page, step: number, midi: number) {
+  // The row is found in the document, so this holds at any zoom and fold.
+  const pitchRow = dock(page).locator(`.piano-roll-editor .grid .row[data-midi="${midi}"]`);
+  // The roll scrolls smoothly (PianoRollEditor.css), and opening the dock
+  // smooth-scrolls the page to it: jump instead, then measure only once the
+  // grid has stopped moving, or the click lands a row off.
+  await pitchRow.evaluate((element) => {
+    const scroller = element.closest('.dock-scroll') as HTMLElement;
+    scroller.scrollTo({ top: (element as HTMLElement).offsetTop - 60, behavior: 'instant' });
+  });
+  const gridLocator = dock(page).locator('.piano-roll-editor .dock-scroll > :first-child');
+  let grid = await gridLocator.boundingBox();
+  await expect.poll(async () => {
+    const previous = grid;
+    grid = await gridLocator.boundingBox();
+    return !!previous && !!grid && previous.x === grid.x && previous.y === grid.y;
+  }, { intervals: [50] }).toBe(true);
+  const box = await pitchRow.boundingBox();
+  if (!grid || !box) throw new Error('the roll grid and the pitch row must be measurable');
+  await page.mouse.click(grid.x + stepToX(step, STEP_GEOMETRY) + 12, box.y + box.height / 2);
+}
 
 const threeTracks = [
   track('lead', 'Lead', 'synth:lead'),
@@ -521,7 +562,7 @@ test.describe('Piano roll dock', () => {
       expect((await style(command)).border).toMatch(/^0px /);
     }
     await paneChip(page, 'Track').click();
-    const actions = tools(page).getByRole('group', { name: 'Track actions' }).getByRole('button');
+    const actions = tools(page).getByRole('group', { name: 'Pattern' }).getByRole('button');
     for (const name of ['Copy', 'Clear', 'Delete']) {
       const action = actions.filter({ hasText: name });
       expect(await style(action)).toMatchObject({ background: 'rgb(58, 58, 58)', height: 32 });
@@ -810,7 +851,7 @@ test.describe('Piano roll dock', () => {
 });
 
 test.describe('Piano roll dock: Step and Track panes', () => {
-  test('Shift+click on a bar opens the Step pane and highlights its column under every pane', async ({ page, request }) => {
+  test('Shift+click on a bar opens the Step pane and marks its column; Track keeps the roll\'s place', async ({ page, request }) => {
     await openSession(page, request, threeTracks);
     await openRoll(page, 'Lead');
     await expect(paneChip(page, 'Notes')).toHaveAttribute('aria-pressed', 'true');
@@ -819,15 +860,33 @@ test.describe('Piano roll dock: Step and Track panes', () => {
     // click through the bar at its position.
     await dock(page).locator('.piano-roll-editor .note[data-start="4"]').click({ modifiers: ['Shift'], force: true });
     await expect(dock(page)).toHaveAttribute('data-pane', 'step');
-    await expect(tools(page).locator('.plock-step')).toHaveText('Step 5');
+    await expect(stepPicker(page)).toHaveValue('4');
     await expect(dock(page).locator('.piano-roll-editor .sel-col')).toBeVisible();
     // The row cell carries the same selection.
     await expect(row(page, 'Lead').locator('.step-cell').nth(4)).toHaveClass(/\bselected\b/);
 
-    // The roll stays visible under the Track pane.
+    // The picker moves to any step, active or not, without leaving the pane.
+    await stepPicker(page).selectOption({ value: '6' });
+    await expect(row(page, 'Lead').locator('.step-cell').nth(6)).toHaveClass(/\bselected\b/);
+    await expect(tools(page).getByRole('button', { name: 'Activate' })).toBeVisible();
+    await tools(page).getByRole('button', { name: 'Activate' }).click();
+    await expect(row(page, 'Lead').locator('.step-cell').nth(6)).toHaveClass(/\bactive\b/);
+    await expect(tools(page).getByRole('button', { name: 'Deactivate' })).toBeVisible();
+
+    // Track's details take the body. The roll stays mounted under them, out
+    // of sight and reach, and comes back where it was: same height, same scroll.
+    const scroller = dock(page).locator('.piano-roll-editor .dock-scroll');
+    const before = await Promise.all([dock(page).boundingBox(), scroller.evaluate(el => el.scrollTop)]);
     await paneChip(page, 'Track').click();
-    await expect(dock(page).locator('.piano-roll-editor')).toBeVisible();
+    await expect(details(page)).toBeVisible();
+    await expect(dock(page).locator('.piano-roll-editor')).toBeHidden();
+    await expect(dock(page).locator('.dock-roll')).toHaveAttribute('inert', '');
     await expect(row(page, 'Lead').locator('.step-cell.selected')).toHaveCount(0);
+    expect((await dock(page).boundingBox())!.height).toBeCloseTo(before[0]!.height, 1);
+    await paneChip(page, 'Notes').click();
+    await expect(dock(page).locator('.piano-roll-editor')).toBeVisible();
+    expect(await scroller.evaluate(el => el.scrollTop)).toBe(before[1]);
+    expect((await dock(page).boundingBox())!.height).toBeCloseTo(before[0]!.height, 1);
   });
 
   test('a drum track docks from Shift+click with Step, no Notes and no roll', async ({ page, request }) => {
@@ -838,14 +897,16 @@ test.describe('Piano roll dock: Step and Track panes', () => {
     await expect(dock(page).locator('.dock-track-tab.active')).toHaveText('Kick');
     await expect(dock(page)).toHaveAttribute('data-pane', 'step');
     await expect(paneChip(page, 'Notes')).toBeDisabled();
-    await expect(dock(page).locator('.dock-no-pitch')).toHaveText('No pitch for drum tracks');
+    await expect(details(page).locator('.dock-no-pitch')).toContainText('A drum hit has no notes to draw');
+    // The body keeps the compact roll's height, so a drum's dock is no shorter.
+    expect((await details(page).boundingBox())!.height).toBeCloseTo(252, 0);
     await expect(dock(page).locator('.piano-roll-editor')).toHaveCount(0);
     // A drum row keeps its Notes box in place, disabled.
     await expect(row(page, 'Kick').locator('.expand-toggle')).toBeDisabled();
 
     await paneChip(page, 'Track').click();
     await expect(tools(page).getByText('Transpose')).toHaveCount(0);
-    await tools(page).getByRole('button', { name: 'Rotate pattern right' }).click();
+    await details(page).getByRole('button', { name: 'Rotate pattern right' }).click();
     await expect(row(page, 'Kick').locator('.step-cell.active')).toHaveCount(2);
     await expect(row(page, 'Kick').locator('.step-cell').nth(1)).toHaveClass(/\bactive\b/);
     await expect(row(page, 'Kick').locator('.step-cell').nth(9)).toHaveClass(/\bactive\b/);
@@ -861,16 +922,34 @@ test.describe('Piano roll dock: Step and Track panes', () => {
     await expectDocked(page, 'Lead');
     await paneChip(page, 'Track').click();
 
-    // Transpose, steps and instrument reuse the existing controls.
-    await expect(tools(page).locator('.transpose-trigger')).toBeVisible();
-    await expect(tools(page).locator('.step-count-trigger')).toBeVisible();
-    await expect(tools(page).getByTestId('dock-change-instrument-lead')).toBeVisible();
-    await expect(tools(page).locator('.pattern-tools-panel')).toBeVisible();
-    await expect(tools(page).getByRole('group', { name: 'Track actions' }).getByRole('button')).toHaveText(['Copy', 'Clear', 'Delete']);
+    // The toolbar: Transpose, View, State, Pattern and Name, on one 48px line.
+    await expect(tools(page).locator('.dock-tool-label')).toHaveText(['Transpose', 'View', 'State', 'Pattern', 'Name']);
+    expect((await tools(page).boundingBox())!.height).toBe(48);
+    await expect(tools(page).getByRole('group', { name: 'Pattern' }).getByRole('button')).toHaveText(['Copy', 'Clear', 'Delete']);
+    // Each acts on the docked track's row.
+    await expect(tools(page).getByTestId('dock-transpose-value')).toHaveText('+0');
+    await tools(page).getByRole('button', { name: 'Transpose up a semitone' }).click();
+    await expect(tools(page).getByTestId('dock-transpose-value')).toHaveText('+1');
+    await expect(page.getByTestId('track-transpose-lead')).toHaveText('+1');
+    await tools(page).getByRole('button', { name: 'Mute Lead' }).click();
+    await expect(tools(page).getByRole('button', { name: 'Mute Lead' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(row(page, 'Lead').locator('.mute-button')).toHaveClass(/\bactive\b/);
+    await tools(page).getByRole('button', { name: 'Velocity lane' }).click();
+    await expect(tools(page).getByRole('button', { name: 'Velocity lane' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(row(page, 'Lead').locator('.velocity-toggle')).toHaveAttribute('aria-expanded', 'true');
+    await tools(page).getByRole('button', { name: 'Velocity lane' }).click();
+    await expect(row(page, 'Lead').locator('.velocity-toggle')).toHaveAttribute('aria-expanded', 'false');
+
+    // The body: the instrument, step count and pattern tools.
+    // The track is named Lead; its instrument is the catalogue's Classic.
+    await expect(details(page).getByTestId('dock-instrument-name')).toHaveText('Classic');
+    await expect(details(page).locator('.step-count-trigger')).toBeVisible();
+    await expect(details(page).getByTestId('dock-change-instrument-lead')).toBeVisible();
+    await expect(details(page).locator('.pattern-tools-panel')).toBeVisible();
     // FM parameters only for an FM track.
-    await expect(tools(page).locator('.fm-slider')).toHaveCount(0);
+    await expect(details(page).locator('.fm-slider')).toHaveCount(0);
     await dock(page).locator('.dock-track-tab', { hasText: 'Bell' }).click();
-    await expect(tools(page).locator('.fm-slider')).toHaveCount(2);
+    await expect(details(page).locator('.fm-slider')).toHaveCount(2);
     // No panel opened between the rows.
     await expect(page.locator('.track-row-wrapper .pattern-tools-panel, .track-row-wrapper .fm-controls-panel')).toHaveCount(0);
 
@@ -883,6 +962,16 @@ test.describe('Piano roll dock: Step and Track panes', () => {
     expect(Math.abs(after!.x - before!.x)).toBeLessThan(1);
     expect(after!.x).toBeGreaterThanOrEqual(scroller!.x - 1);
     expect(after!.x + after!.width).toBeLessThanOrEqual(scroller!.x + scroller!.width + 1);
+    // So are the details: they stay over the visible width, not the grid's.
+    const detailsBox = await details(page).boundingBox();
+    expect(Math.abs(detailsBox!.x - after!.x)).toBeLessThan(1);
+    expect(Math.abs(detailsBox!.width - after!.width)).toBeLessThan(1);
+
+    // Rename closes the dock and edits the name on the row.
+    await tools(page).getByRole('button', { name: 'Rename' }).click();
+    await expectClosed(page);
+    await expect(page.locator('.track-name-input')).toBeFocused();
+    await expect(page.locator('.track-name-input')).toHaveValue('Bell');
   });
 
   test('the step-count control in the Track pane changes the docked track', async ({ page, request }) => {
@@ -891,8 +980,16 @@ test.describe('Piano roll dock: Step and Track panes', () => {
     await expectDocked(page, 'Bass');
     await paneChip(page, 'Track').click();
 
-    await tools(page).locator('.step-count-trigger').click();
+    await expect(details(page).getByTestId('dock-step-length')).toHaveText('1 bar');
+    await details(page).locator('.step-count-trigger').click();
+    // Issue #118: a step is a sixteenth, so each count is named by its length.
+    const menu = page.getByRole('listbox');
+    await expect(menu.locator('.dropdown-category-label')).toHaveText(['Standard', 'Groups of 3', 'Odd lengths']);
+    await expect(menu.getByRole('option', { name: /^12\b/ })).toContainText('3/4');
+    await expect(menu.getByRole('option', { name: /^5\b/ })).toContainText('5/16');
+    await expect(menu).not.toContainText(/triplet|-let|trap/i);
     await page.getByRole('option', { name: /^32\b/ }).click();
+    await expect(details(page).getByTestId('dock-step-length')).toHaveText('2 bars');
     await expect(row(page, 'Bass').locator('.step-cell')).toHaveCount(32);
     await expect(row(page, 'Lead').locator('.step-cell')).toHaveCount(16);
   });
@@ -909,14 +1006,223 @@ test.describe('Piano roll dock: Step and Track panes', () => {
     await pitchToggle(page, 'Lead').click();
     await expect(dock(page)).toHaveClass(/\bread-only\b/);
     await paneChip(page, 'Track').click();
-    const controls = tools(page).locator('button, input');
-    expect(await controls.count()).toBeGreaterThan(5);
+    const controls = dock(page).locator('.dock-tools button, .dock-details button, .dock-details input');
+    expect(await controls.count()).toBeGreaterThan(10);
     for (const control of await controls.all()) await expect(control).toBeDisabled();
     // The instrument is a readout: no picker in a published session.
-    await expect(tools(page).getByTestId('dock-change-instrument-lead')).toHaveCount(0);
+    await expect(dock(page).getByTestId('dock-change-instrument-lead')).toHaveCount(0);
+    await expect(details(page).getByTestId('dock-instrument-name')).toHaveText('Classic');
 
     await paneChip(page, 'Step').click();
     await expect(tools(page).locator('.dock-pane-hint')).toBeVisible();
+  });
+
+  test('rows brought into view stop clear of the loop ruler and the pinned dock', async ({ page, request }) => {
+    const many = Array.from({ length: 10 }, (_, index) => index % 2 === 0
+      ? track(`lead-${index}`, `Lead ${index}`, 'synth:lead')
+      : track(`kick-${index}`, `Kick ${index}`, 'kick'));
+    await openSession(page, request, many);
+    await openRoll(page, 'Lead 0');
+    const edges = (name: string) => page.evaluate((rowName) => {
+      const rect = (element: Element) => element.getBoundingClientRect();
+      const wrapper = [...document.querySelectorAll('.track-row-wrapper')]
+        .find(candidate => candidate.querySelector('.track-name')?.textContent === rowName)!;
+      return {
+        row: [rect(wrapper).top, rect(wrapper).bottom],
+        rulerBottom: rect(document.querySelector('.ruler-row')!).bottom,
+        dockTop: rect(document.querySelector('#editor-dock')!).top,
+      };
+    }, name);
+
+    // Keyboard focus on the last row: it is scrolled above the dock, not under it.
+    await row(page, 'Kick 9').locator('.mute-button').focus();
+    await expect.poll(async () => { const at = await edges('Kick 9'); return at.dockTop - at.row[1]; }).toBeGreaterThanOrEqual(0);
+    // And back on the first: below the loop ruler, not behind it.
+    await row(page, 'Lead 0').locator('.mute-button').focus();
+    await expect.poll(async () => { const at = await edges('Lead 0'); return at.row[0] - at.rulerBottom; }).toBeGreaterThanOrEqual(0);
+    await expect.poll(async () => { const at = await edges('Lead 0'); return at.dockTop - at.row[1]; }).toBeGreaterThanOrEqual(0);
+  });
+
+  test('every pane\'s toolbar is one 48px line; Notes holds insertion volume and the loop as numbers', async ({ page, request }) => {
+    await openSession(page, request, threeTracks);
+    await openRoll(page, 'Lead');
+    await unfoldRoll(page);
+    await expect(tools(page).locator('.dock-tool-label')).toHaveText(['Ghosts', 'Insertion volume', 'View', 'Fold', 'Loop']);
+    const toolbarHeights: number[] = [];
+    for (const pane of ['Notes', 'Step', 'Track', 'Notes']) {
+      await paneChip(page, pane).click();
+      toolbarHeights.push((await tools(page).boundingBox())!.height);
+    }
+    expect(toolbarHeights).toEqual([48, 48, 48, 48]);
+
+    // Insertion volume: a new note takes it, and its row cell shows the level.
+    await tools(page).getByRole('slider', { name: 'Insertion volume' }).fill('50');
+    // G4 is in the session's scale (C minor pentatonic), so the lock does not move it.
+    await clickRoll(page, 10, 67);
+    await expect(dock(page).locator('.piano-roll-editor .note[data-start="10"]')).toHaveAttribute('data-midi', '67');
+    expect(await row(page, 'Lead').locator('.step-cell').nth(10).evaluate(el => el.style.getPropertyValue('--note-velocity'))).toBe('0.5');
+
+    // The loop as numbers: the ruler and the roll show the same region.
+    const start = tools(page).getByRole('spinbutton', { name: 'Loop start' });
+    const end = tools(page).getByRole('spinbutton', { name: 'Loop end' });
+    await expect(tools(page).getByRole('button', { name: 'Clear loop' })).toBeDisabled();
+    await start.fill('5');
+    await start.press('Enter');
+    await end.fill('8');
+    await end.press('Tab');
+    await expect(page.locator('.loop-ruler')).toHaveClass(/\bhas-loop\b/);
+    await expect(dock(page).locator('.piano-roll-editor .loop-shade')).toHaveCount(2);
+    await expect(start).toHaveValue('5');
+    await expect(end).toHaveValue('8');
+    // An end before the start is held to the two-step minimum.
+    await end.fill('2');
+    await end.press('Enter');
+    await expect(end).toHaveValue('6');
+    await tools(page).getByRole('button', { name: 'Clear loop' }).click();
+    await expect(page.locator('.loop-ruler')).not.toHaveClass(/\bhas-loop\b/);
+    await expect(start).toHaveValue('1');
+    await expect(end).toHaveValue('16');
+  });
+
+  test('the keyboard cursor edits the roll, and its keys reach nothing else', async ({ page, request }) => {
+    await openSession(page, request, [
+      track('lead', 'Lead', 'synth:lead', [0, 4], 64),
+      track('kick', 'Kick', 'kick', [0, 8]),
+    ]);
+    await openRoll(page, 'Lead');
+    await unfoldRoll(page);
+    const hit = dock(page).locator('.piano-roll-editor .hit');
+    const cursor = dock(page).getByTestId('roll-cursor');
+    await hit.focus();
+    await expect(cursor).toHaveAttribute('data-step', '0');
+    await expect(cursor).toHaveAttribute('data-midi', '60');
+
+    // Arrows move it; the status strip says where it is.
+    await page.keyboard.press('ArrowRight');
+    for (let semitone = 0; semitone < 3; semitone += 1) await page.keyboard.press('ArrowUp');
+    await expect(page.getByTestId('dock-status')).toContainText('Lead · Step 2 · D#4 · empty');
+    // Enter places a note there (D#4 is in the session's scale); Enter again silences it.
+    await page.keyboard.press('Enter');
+    await expect(dock(page).locator('.piano-roll-editor .note[data-start="1"]')).toHaveAttribute('data-midi', '63');
+    await page.keyboard.press('Enter');
+    await expect(dock(page).locator('.piano-roll-editor .note[data-start="1"]')).toHaveCount(0);
+
+    // Space plays the pitch and Delete erases a note: neither starts the
+    // transport nor deletes a track.
+    await page.keyboard.press('Home');
+    for (let semitone = 0; semitone < 3; semitone += 1) await page.keyboard.press('ArrowDown');
+    await page.keyboard.press(' ');
+    await page.keyboard.press('Delete');
+    await expect(dock(page).locator('.piano-roll-editor .note[data-start="0"]')).toHaveCount(0);
+    await expect(page.locator('.track-row-wrapper')).toHaveCount(2);
+    await expect(page.locator('.step-cell.playing')).toHaveCount(0);
+    await expect(row(page, 'Lead').locator('.step-cell.active')).toHaveCount(1);
+
+    // End reveals the last step inside the scroller, clear of the key column.
+    await page.keyboard.press('End');
+    await expect(cursor).toHaveAttribute('data-step', '63');
+    await expect.poll(async () => {
+      const [mark, scroller] = await Promise.all([cursor.boundingBox(), page.locator('.tracks').boundingBox()]);
+      return mark!.x + mark!.width <= scroller!.x + scroller!.width + 0.5;
+    }).toBe(true);
+    await page.keyboard.press('Home');
+    await expect.poll(async () => {
+      const [mark, keys] = await Promise.all([cursor.boundingBox(), dock(page).locator('.piano-roll-editor__left').boundingBox()]);
+      return mark!.x - (keys!.x + keys!.width);
+    }).toBeGreaterThanOrEqual(0);
+
+    // Shift+Enter discloses the step.
+    await page.keyboard.press('Shift+Enter');
+    await expect(dock(page)).toHaveAttribute('data-pane', 'step');
+    await expect(stepPicker(page)).toHaveValue('0');
+  });
+
+  test('text shares a centre line: the ruler, the folded keys and every toolbar', async ({ page, request }) => {
+    const lead = track('lead', 'Lead', 'synth:lead', [0, 1, 4]);
+    lead.parameterLocks[1] = { tie: true };
+    await openSession(page, request, [lead, track('kick', 'Kick', 'kick', [0, 8]), track('bass', 'Bass', 'synth:bass', [2, 6])]);
+    /** The vertical centre of an element's own text, in px from the top of the page. */
+    const textCentre = (selector: string) => page.locator(selector).first().evaluate((element) => {
+      const node = [...element.childNodes].find(child => child.nodeType === Node.TEXT_NODE && child.textContent!.trim())!;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const rect = range.getBoundingClientRect();
+      return rect.top + rect.height / 2;
+    });
+
+    // "Loop" is on the bar numbers' line, not the middle of its taller box.
+    expect(Math.abs(await textCentre('.ruler-spacer') - await textCentre('.ruler-marker.page .marker-label'))).toBeLessThanOrEqual(1);
+
+    // Folded, a key's name and the label of a bar on its row share the row's centre.
+    await openRoll(page, 'Lead');
+    await expect(dock(page).locator('.piano-roll-editor--folded')).toBeVisible();
+    const [keyLabel, barLabel] = await Promise.all([
+      textCentre('.piano-roll-editor .key.folded[data-midi="60"] .lbl'),
+      textCentre('.piano-roll-editor .note[data-start="0"]'),
+    ]);
+    expect(Math.abs(keyLabel - barLabel)).toBeLessThanOrEqual(0.5);
+
+    // Every text run and icon on a toolbar line sits on that line's centre,
+    // in every pane, and so do the header's and the status strip's.
+    const spread = (selector: string) => dock(page).locator(selector).evaluate((line) => {
+      const centres: number[] = [];
+      const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const parent = node.parentElement!;
+        if (!node.textContent!.trim() || parent.closest('select')) continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const rect = range.getBoundingClientRect();
+        if (rect.height > 0) centres.push(rect.top + rect.height / 2);
+      }
+      for (const icon of line.querySelectorAll('svg')) {
+        const rect = icon.getBoundingClientRect();
+        if (rect.height > 0) centres.push(rect.top + rect.height / 2);
+      }
+      return { count: centres.length, spread: Math.max(...centres) - Math.min(...centres) };
+    });
+    // The lock controls slide in when the Step pane shows them: measure at rest.
+    const settled = () => dock(page).evaluate(el => Promise.all(el.getAnimations({ subtree: true })
+      .filter(animation => Number.isFinite(animation.effect?.getTiming().iterations))
+      .map(animation => animation.finished.catch(() => undefined))));
+    for (const pane of ['Notes', 'Step', 'Track']) {
+      await paneChip(page, pane).click();
+      if (pane === 'Step') await stepPicker(page).selectOption({ value: '1' });
+      await settled();
+      const line = await spread('.dock-pane');
+      expect(line.count, pane).toBeGreaterThan(4);
+      expect(line.spread, pane).toBeLessThanOrEqual(1);
+    }
+    expect((await spread('.dock-head')).spread).toBeLessThanOrEqual(1);
+    await paneChip(page, 'Notes').click();
+    expect((await spread('.dock-status')).spread).toBeLessThanOrEqual(1);
+  });
+
+  test('Tall and Compact refit the comparison to the body they leave', async ({ page, request }) => {
+    // An octave: 13 pitches and two rows of padding either side is 17 rows.
+    const lead = track('lead', 'Lead', 'synth:lead', [0, 4]);
+    lead.parameterLocks[4] = { pitch: 12 };
+    await openSession(page, request, [lead, track('bass', 'Bass', 'synth:bass', [2, 6])]);
+    await openRoll(page, 'Lead');
+    await unfoldRoll(page);
+    const rowHeight = () => dock(page).locator('.piano-roll-editor')
+      .evaluate(el => parseFloat(el.style.getPropertyValue('--pitch-row-height')));
+    // 17 rows of 18px do not fit the compact body, so the roll opened tall, unsqueezed.
+    await expect.poll(() => rollHeight(page)).toBe(432);
+    expect(await rowHeight()).toBe(18);
+
+    // A detent change is a Fit event: once the body has settled, the 17 rows
+    // share whatever height it has, fractionally.
+    await dock(page).getByRole('button', { name: 'Compact' }).click();
+    await expect.poll(() => rollHeight(page)).toBe(252);
+    await expect.poll(rowHeight).toBeCloseTo(252 / 17, 3);
+    await dock(page).getByRole('button', { name: 'Tall' }).click();
+    await expect.poll(() => rollHeight(page)).toBe(432);
+    await expect.poll(rowHeight).toBeCloseTo(432 / 17, 3);
+    // A manual zoom then holds: 25.4px steps down to the 24px stop.
+    await tools(page).getByRole('button', { name: 'Zoom out' }).click();
+    expect(await rowHeight()).toBe(24);
+    await expect(page.getByTestId('dock-status')).toContainText('Showing Lead at 24px per row.');
   });
 });
 
@@ -965,44 +1271,6 @@ test.describe('Piano roll dock: scale, key and range', () => {
 
   /** A session whose scale lock is off: the roll opens chromatic. */
   const unlocked = { root: 'C', scaleId: 'minor-pentatonic', locked: false };
-
-  /** The Fold tray's two state boxes, in the Notes toolbar. */
-  const foldChip = (page: Page, name: 'Scale' | 'Used') => tools(page)
-    .getByRole('group', { name: 'Fold' }).getByRole('button', { name, exact: true });
-
-  /**
-   * A locked scale folds the roll to the scale's rows by default. Pressing
-   * the fold that is on unfolds, back to all 97 chromatic rows.
-   */
-  async function unfoldRoll(page: Page) {
-    for (const name of ['Scale', 'Used'] as const) {
-      if (await foldChip(page, name).getAttribute('aria-pressed') === 'true') await foldChip(page, name).click();
-    }
-    await expect(dock(page).locator('.piano-roll-editor .grid .row')).toHaveCount(97);
-  }
-
-  /** Click the roll at a step and pitch, scrolling that pitch row into view first. */
-  async function clickRoll(page: Page, step: number, midi: number) {
-    // The row is found in the document, so this holds at any zoom and fold.
-    const pitchRow = dock(page).locator(`.piano-roll-editor .grid .row[data-midi="${midi}"]`);
-    // The roll scrolls smoothly (PianoRollEditor.css), and opening the dock
-    // smooth-scrolls the page to it: jump instead, then measure only once the
-    // grid has stopped moving, or the click lands a row off.
-    await pitchRow.evaluate((element) => {
-      const scroller = element.closest('.dock-scroll') as HTMLElement;
-      scroller.scrollTo({ top: (element as HTMLElement).offsetTop - 60, behavior: 'instant' });
-    });
-    const gridLocator = dock(page).locator('.piano-roll-editor .dock-scroll > :first-child');
-    let grid = await gridLocator.boundingBox();
-    await expect.poll(async () => {
-      const previous = grid;
-      grid = await gridLocator.boundingBox();
-      return !!previous && !!grid && previous.x === grid.x && previous.y === grid.y;
-    }, { intervals: [50] }).toBe(true);
-    const box = await pitchRow.boundingBox();
-    if (!grid || !box) throw new Error('the roll grid and the pitch row must be measurable');
-    await page.mouse.click(grid.x + stepToX(step, STEP_GEOMETRY) + 12, box.y + box.height / 2);
-  }
 
   test('shows notes at any pitch, key intervals or not (guardrail #1)', async ({ page, request }) => {
     await openPianoSession(page, request, [[0, -8], [1, -9], [2, -10], [3, -11]]);

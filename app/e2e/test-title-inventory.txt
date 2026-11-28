@@ -96,10 +96,11 @@ mobile-orientation.spec.ts › Accessibility › portrait grid exposes accessibl
 mobile-orientation.spec.ts › Accessibility › portrait header should have proper ARIA labels
 mobile-orientation.spec.ts › Accessibility › should respect prefers-reduced-motion @blocking
 mobile-orientation.spec.ts › Landscape editor dock › the dock's Track pane edits the docked track
-mobile-orientation.spec.ts › Landscape editor dock › the name opens a bottom dock about 45% of the viewport tall, inert while closed @blocking
-mobile-orientation.spec.ts › Landscape editor dock › the roll scrolls with the docked row in both directions, columns aligned @blocking
+mobile-orientation.spec.ts › Landscape editor dock › the editor scrolls on its own and leaves the rows' scroll alone @blocking
+mobile-orientation.spec.ts › Landscape editor dock › the name opens the editor 8px inside the viewport, inert while closed @blocking
 mobile-orientation.spec.ts › Mobile Orientation - Landscape Mode › M/S buttons should toggle instantly without drawer
-mobile-orientation.spec.ts › Mobile Orientation - Landscape Mode › activating another track name moves the one dock to that track
+mobile-orientation.spec.ts › Mobile Orientation - Landscape Mode › another track's tab moves the one editor to that track
+mobile-orientation.spec.ts › Mobile Orientation - Landscape Mode › closing the editor hands focus back to the name and leaves the rows where they were
 mobile-orientation.spec.ts › Mobile Orientation - Landscape Mode › landscape dock keeps the destructive action distinguishable without hover @blocking
 mobile-orientation.spec.ts › Mobile Orientation - Landscape Mode › landscape dock uses non-overlapping 44px control targets @blocking
 mobile-orientation.spec.ts › Mobile Orientation - Landscape Mode › landscape track name discloses the dock by keyboard and Escape restores focus @blocking
@@ -110,7 +111,6 @@ mobile-orientation.spec.ts › Mobile Orientation - Landscape Mode › should sh
 mobile-orientation.spec.ts › Mobile Orientation - Landscape Mode › should show transport with play, BPM, and swing only
 mobile-orientation.spec.ts › Mobile Orientation - Landscape Mode › step editing should work - tap to toggle
 mobile-orientation.spec.ts › Mobile Orientation - Landscape Mode › step grid should show more cells than old mobile
-mobile-orientation.spec.ts › Mobile Orientation - Landscape Mode › tapping same track name again should close the dock
 mobile-orientation.spec.ts › Mobile Orientation - Landscape Mode › tapping track name should open the dock on its Track pane with Copy/Clear/Delete
 mobile-orientation.spec.ts › Mobile Orientation - Portrait Mode › orientation hint should be dismissible
 mobile-orientation.spec.ts › Mobile Orientation - Portrait Mode › page indicator dots should switch between step pages
@@ -194,10 +194,15 @@ piano-roll-dock.spec.ts › Piano roll dock › puts the loop ruler on the step 
 piano-roll-dock.spec.ts › Piano roll dock › renders the piano roll editor and toggles its detent
 piano-roll-dock.spec.ts › Piano roll dock › switches track from another row toggle and from a dock tab
 piano-roll-dock.spec.ts › Piano roll dock › the name never docks; Tools does, and the row's own Delete closes the dock
-piano-roll-dock.spec.ts › Piano roll dock: Step and Track panes › Shift+click on a bar opens the Step pane and highlights its column under every pane
+piano-roll-dock.spec.ts › Piano roll dock: Step and Track panes › Shift+click on a bar opens the Step pane and marks its column; Track keeps the roll's place
+piano-roll-dock.spec.ts › Piano roll dock: Step and Track panes › Tall and Compact refit the comparison to the body they leave
 piano-roll-dock.spec.ts › Piano roll dock: Step and Track panes › a drum track docks from Shift+click with Step, no Notes and no roll
 piano-roll-dock.spec.ts › Piano roll dock: Step and Track panes › a published session shows the panes read-only
+piano-roll-dock.spec.ts › Piano roll dock: Step and Track panes › every pane's toolbar is one 48px line; Notes holds insertion volume and the loop as numbers
+piano-roll-dock.spec.ts › Piano roll dock: Step and Track panes › rows brought into view stop clear of the loop ruler and the pinned dock
+piano-roll-dock.spec.ts › Piano roll dock: Step and Track panes › text shares a centre line: the ruler, the folded keys and every toolbar
 piano-roll-dock.spec.ts › Piano roll dock: Step and Track panes › the Track pane holds the row controls and stays on screen while the grid scrolls
+piano-roll-dock.spec.ts › Piano roll dock: Step and Track panes › the keyboard cursor edits the roll, and its keys reach nothing else
 piano-roll-dock.spec.ts › Piano roll dock: Step and Track panes › the step-count control in the Track pane changes the docked track
 piano-roll-dock.spec.ts › Piano roll dock: scale, key and range › five clicks on a fresh session stay inside C minor pentatonic
 piano-roll-dock.spec.ts › Piano roll dock: scale, key and range › folds to the scale under the lock and to the pitches in use on request, never hiding a note
