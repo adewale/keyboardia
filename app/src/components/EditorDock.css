@@ -1,0 +1,1010 @@
+/*
+ * Editor dock (specs/PIANO-ROLL-DOCK.md).
+ *
+ * The dock is the last child of .tracks-inner, so it shares the rows'
+ * horizontal scroller (one scrollbar, step columns aligned) and pins to the
+ * bottom of .tracks, which is also the vertical scroller on desktop.
+ * Rows of cells stay contiguous above it; nothing is inserted between them.
+ * Mobile landscape turns the same element into an expanded editor fixed
+ * inside the viewport (see the end of this file); portrait renders no rows
+ * and no dock.
+ */
+
+.dock {
+  position: sticky;
+  bottom: 0;
+  z-index: 6; /* above the sticky .track-left (3); see the spec's layer table */
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 200ms ease-out, margin-top 200ms ease-out;
+  border-radius: 8px 8px 0 0;
+  /* Closed, the dock takes no space: cancel the row gap above it so the
+     track area is exactly as tall as before the dock existed (2px here, 3px
+     on the desktop's tall lattice, below). */
+  margin-top: -2px;
+}
+
+.step-sequencer[data-orientation="desktop"] .dock:not(.open) {
+  margin-top: -3px;
+}
+
+.dock.open {
+  grid-template-rows: 1fr;
+  margin-top: 6px;
+  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.45);
+}
+
+.dock-inner {
+  min-height: 0;
+  /* Clip during the open/close animation. `clip`, unlike `hidden`, does not
+     make a scroll container, so the sticky header and the roll's sticky pitch
+     column still stick to .tracks. `hidden` is the fallback. */
+  overflow: hidden;
+  overflow: clip;
+}
+
+.dock-panel {
+  min-width: max-content;
+  background: var(--color-surface);
+  /* Top edge only: a left border would shift every dock column 1px off the
+     row columns above it. */
+  border-top: 1px solid var(--color-border-light);
+  border-radius: 8px 8px 0 0;
+}
+
+/*
+ * DOCK CHROME (specs/PIANO-ROLL-DOCK.md, Icons and button language)
+ *
+ * The same three classes as the row tile, at the toolbar's 32px height and
+ * one 4px radius:
+ *   - information is bare text: toolbar labels, readouts, the context line;
+ *   - state is a hollow box with a 1px outline that fills when on. A selected
+ *     tab or an open view fills light (--color-state-on), never orange or
+ *     cyan: orange belongs to the notes, hue to the instrument categories;
+ *   - a command or value is a solid chip with no outline.
+ * Related controls touch in a segmented tray.
+ */
+
+/* Header: one 48px row (8 + 32 + 8), sticky-left and sized to the scroller's
+   visible width by EditorDock. Its content starts at x14, the rows' content
+   edge, where the track names start. */
+.dock-head {
+  position: sticky;
+  left: 0;
+  z-index: 7;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  min-height: 48px;
+  /* 8 + 32 + 7 + the 1px boundary below = 48 */
+  padding: 8px 10px 7px 14px;
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+  border-radius: 8px 8px 0 0;
+}
+
+/* A tray of state boxes. Segmented by default: members touch and share one
+   1px seam. */
+.dock-chips {
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+
+.dock-chip {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--color-border-hover);
+  border-radius: 0;
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.dock-chip + .dock-chip { border-left: 0; }
+.dock-chip:first-child { border-radius: 4px 0 0 4px; }
+.dock-chip:last-child { border-radius: 0 4px 4px 0; }
+.dock-chip:only-child { border-radius: 4px; }
+
+.dock-chip:hover:not(:disabled) {
+  color: var(--color-text);
+  background: var(--color-surface-elevated);
+}
+
+/* On: a selected tab, an open view, a shown ghost */
+.dock-chip.active,
+.dock-chip[aria-pressed="true"],
+.dock-chip.active:hover:not(:disabled),
+.dock-chip[aria-pressed="true"]:hover:not(:disabled) {
+  background: var(--color-state-on);
+  border-color: var(--color-state-on);
+  color: var(--color-state-on-ink);
+  /* The seam it shares with the box before it takes its colour too */
+  box-shadow: -1px 0 0 var(--color-state-on);
+}
+
+.dock-chip:first-child.active,
+.dock-chip:first-child[aria-pressed="true"] {
+  box-shadow: none;
+}
+
+/* The Notes tab on a drum track: there is no pitch to show. */
+.dock-chip:disabled {
+  color: rgb(255 255 255 / 30%);
+  cursor: default;
+}
+
+.dock-chip:focus-visible,
+.dock-icon-button:focus-visible,
+.dock-tool-button:focus-visible {
+  outline: 2px solid var(--color-focus, var(--color-info));
+  outline-offset: 1px;
+}
+
+/* Track tabs: one box per track, 4px apart, scrolling sideways when there
+   are more than fit. */
+.dock-track-tabs {
+  flex: 0 1 auto;
+  min-width: 0;
+  gap: 4px;
+  /* Sideways only: the roll's grid stays the dock's one vertical scroller. */
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.dock-track-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.dock-track-tabs .dock-chip,
+.dock-track-tabs .dock-chip + .dock-chip {
+  flex: 0 0 auto;
+  border: 1px solid var(--color-border-hover);
+  border-radius: 4px;
+  padding-left: 8px;
+}
+
+.dock-track-tabs .dock-chip.active {
+  border-color: var(--color-state-on);
+  box-shadow: none;
+}
+
+/* The identity chip, as on the row: a 6 x 16px strip in the track's category
+   colour with three dark dots. It never changes with the tab's state. */
+.dock-tick {
+  position: relative;
+  flex: 0 0 auto;
+  width: 6px;
+  height: 16px;
+  background: var(--dock-tick, var(--color-text-muted));
+}
+
+.dock-tick::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 50%;
+  width: 4px;
+  height: 12px;
+  margin-top: -6px;
+  background-image: radial-gradient(circle at 1px 2px, rgba(0, 0, 0, 0.6) 1px, transparent 1.3px);
+  background-size: 4px 4px;
+}
+
+.dock-track-tab[data-category="drums"] { --dock-tick: var(--color-drums, var(--color-orange)); }
+.dock-track-tab[data-category="bass"] { --dock-tick: var(--color-bass, var(--color-purple)); }
+.dock-track-tab[data-category="keys"] { --dock-tick: var(--color-keys, var(--color-blue)); }
+.dock-track-tab[data-category="leads"] { --dock-tick: var(--color-leads, var(--color-pink)); }
+.dock-track-tab[data-category="pads"] { --dock-tick: var(--color-pads, var(--color-green)); }
+.dock-track-tab[data-category="fx"] { --dock-tick: var(--color-fx, var(--color-cyan)); }
+
+/* Ghost toggles: a swatch outlined in the other track's category colour,
+   filled while that track's ghosts show. The box itself fills light. */
+.dock-ghost-swatch {
+  width: 10px;
+  height: 10px;
+  box-sizing: border-box;
+  border-radius: 2px;
+  border: 1px solid var(--gc);
+  background: color-mix(in srgb, var(--gc) 14%, transparent);
+  flex: 0 0 auto;
+}
+
+/* A long track name ends in an ellipsis; its title carries the whole name. */
+.dock-ghost-name {
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dock-ghost-toggle[aria-pressed="true"] .dock-ghost-swatch {
+  background: var(--gc);
+}
+
+.dock-head-end {
+  flex: 0 0 auto;
+  margin-left: auto;
+  display: inline-flex;
+  gap: 4px;
+}
+
+/* Commands in the header: Tall / Compact and Close. Solid, no outline. */
+.dock-icon-button {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--color-border);
+  color: var(--color-text);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.dock-icon-button.dock-close {
+  padding: 0;
+}
+
+.dock-icon-button:hover {
+  background: var(--color-surface-active);
+}
+
+/*
+ * Toolbar: one strip under the header that swaps content with the pane
+ * (Notes, Step, Track), exactly 48px (8 + 32 + 7 + its 1px boundary) in
+ * every pane, so the body never loses height to it. Sticky-left and sized to
+ * the scroller's visible width like the header. When its groups do not fit
+ * it scrolls sideways; an edge shadow shows there is more.
+ */
+.dock-tools {
+  position: sticky;
+  left: 0;
+  z-index: 7;
+  box-sizing: border-box;
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.dock-pane {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 16px;
+  /* 8 + 32 + 7, and the toolbar's 1px boundary makes 48 */
+  height: 47px;
+  box-sizing: border-box;
+  padding: 8px 10px 7px 14px;
+  font-size: 12px;
+  color: var(--color-text-muted);
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  /* Scroll shadows: the covers scroll with the content, the shadows stay. */
+  background:
+    linear-gradient(to right, var(--color-surface) 40%, transparent) left / 28px 100% no-repeat local,
+    linear-gradient(to left, var(--color-surface) 40%, transparent) right / 28px 100% no-repeat local,
+    linear-gradient(to right, rgb(0 0 0 / 55%), transparent) left / 14px 100% no-repeat scroll,
+    linear-gradient(to left, rgb(0 0 0 / 55%), transparent) right / 14px 100% no-repeat scroll;
+}
+
+.dock-pane::-webkit-scrollbar {
+  display: none;
+}
+
+.dock-pane > * {
+  flex: 0 0 auto;
+}
+
+.dock-tool-group {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Where the roll puts its View controls. Empty, it takes no space. */
+.dock-view-slot {
+  display: contents;
+}
+
+/* Information: a group's label */
+.dock-tool-label {
+  white-space: nowrap;
+  margin-right: 4px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--color-text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+/* A command in a toolbar: a solid chip, no outline */
+.dock-tool-button {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--color-border);
+  color: var(--color-text);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.dock-tool-button svg {
+  flex: none;
+}
+
+.dock-tool-button:hover:not(:disabled) {
+  background: var(--color-surface-active);
+}
+
+.dock-tool-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* Paste: a copy is waiting for this track */
+.dock-tool-button.paste {
+  color: var(--color-info-text);
+}
+
+/* Copy, Clear and Delete share one tray; Delete stands 3px apart, as in the
+   row tile, and turns red on hover and press only. */
+.dock-track-actions {
+  gap: 0;
+}
+
+.dock-track-actions .dock-tool-button {
+  border-radius: 0;
+}
+
+.dock-track-actions .dock-tool-button:first-child {
+  border-radius: 4px 0 0 4px;
+}
+
+.dock-track-actions .dock-tool-button:nth-child(2) {
+  border-radius: 0 4px 4px 0;
+  box-shadow: inset 1px 0 0 var(--color-surface);
+}
+
+.dock-track-actions .dock-tool-button.destructive {
+  margin-left: 3px;
+  border-radius: 4px;
+}
+
+.dock-tool-button.destructive:hover:not(:disabled) {
+  background: var(--color-border);
+  color: var(--color-error-text);
+}
+
+.dock-tool-button.destructive:active:not(:disabled) {
+  background: var(--color-red);
+  color: var(--color-state-on-ink);
+}
+
+.dock-tool-readout {
+  color: var(--color-text);
+}
+
+.dock-pane-hint {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+/*
+ * Status strip: 24px in every pane, under the body, so a pane switch never
+ * changes the dock's height. Sticky-left and sized like the header. It leads
+ * with the context line; its sentence shows in Notes only.
+ */
+.dock-status {
+  position: sticky;
+  left: 0;
+  z-index: 7;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  height: 24px;
+  padding: 0 10px 0 14px;
+  background: var(--color-surface);
+  border-top: 1px solid var(--color-border);
+  font-size: 12px;
+  line-height: 1;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.dock-context {
+  flex: 0 0 auto;
+  color: var(--color-text);
+  font-weight: 500;
+}
+
+.dock-status-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* FM parameters in the Track pane, on the app's palette. */
+.dock-fm-controls .fm-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dock-fm-controls .fm-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-purple-text);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.dock-fm-controls .fm-slider {
+  width: 110px;
+  accent-color: var(--color-purple);
+  cursor: pointer;
+}
+
+.dock-fm-controls .fm-value {
+  min-width: 36px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--color-purple-text);
+  text-align: right;
+}
+
+.dock-fm-controls .fm-slider:disabled {
+  cursor: default;
+}
+
+/* A drum track's Step: its body says why there is no roll. */
+.dock-no-pitch {
+  margin: 0;
+}
+
+/*
+ * Body. The piano roll's own grid viewport (.dock-scroll) is the dock's only
+ * vertical scroller: the body does not scroll, so it is not a scroll
+ * container, and the roll's sticky-left keyboard and the sticky header stick
+ * to .tracks during horizontal scroll. The roll's detent height is clamped to
+ * --dock-roll-max (set by EditorDock from the scroller's largest scrollport)
+ * so a tall dock never pushes its own header out of the scroller.
+ */
+.dock-body .piano-roll-editor__left,
+.dock-body .piano-roll-editor .dock-scroll {
+  max-height: var(--dock-roll-max, none);
+}
+
+/* Published session: the dock opens and plays, but takes the read-only scrim. */
+.dock.read-only .dock-body {
+  filter: saturate(0.85);
+}
+
+.dock.read-only :is(.dock-body, .dock-tools) :is(button, [role="button"]) {
+  cursor: default;
+}
+
+/*
+ * Published rows block pointer events; the controls that only navigate (the
+ * Notes and Tools boxes and the two value chips) stay reachable so a listener
+ * can open the read-only dock (StepSequencer withholds every edit).
+ */
+.step-sequencer.published .track-row :is(.expand-toggle, .tools-toggle, .track-value-chip) {
+  pointer-events: auto;
+}
+
+/*
+ * Toolbar controls shared by the panes.
+ */
+
+/* A value shown inside a tray of commands: the same chip, not a button. */
+.dock-tool-value {
+  justify-content: center;
+  min-width: 44px;
+  cursor: default;
+}
+
+.dock-tool-value:hover {
+  background: var(--color-border);
+}
+
+/* Copy while this track is the copy's source */
+.dock-tool-button.copying {
+  color: var(--color-accent-text);
+}
+
+/* Mute and solo, as on the row: red and yellow when on. */
+.dock-chip.dock-mute,
+.dock-chip.dock-solo {
+  justify-content: center;
+  min-width: 36px;
+  padding: 0 8px;
+  font-weight: 600;
+}
+
+.dock-chip.dock-mute[aria-pressed="true"],
+.dock-chip.dock-mute[aria-pressed="true"]:hover:not(:disabled) {
+  background: var(--color-red);
+  border-color: var(--color-red);
+  box-shadow: none;
+}
+
+.dock-chip.dock-solo[aria-pressed="true"],
+.dock-chip.dock-solo[aria-pressed="true"]:hover:not(:disabled) {
+  background: var(--color-yellow);
+  border-color: var(--color-yellow);
+  box-shadow: -1px 0 0 var(--color-yellow);
+}
+
+/* Native inputs in a toolbar: 32px, on the chip's surface. */
+.dock-step-picker,
+.dock-tool-number {
+  box-sizing: border-box;
+  height: 32px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--color-border);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.dock-step-picker {
+  min-width: 64px;
+  padding: 0 8px;
+  cursor: pointer;
+}
+
+.dock-tool-number {
+  width: 52px;
+  padding: 0 4px 0 8px;
+  text-align: left;
+}
+
+.dock-tool-tray .dock-tool-number { border-radius: 0; }
+.dock-tool-tray .dock-tool-number:first-child { border-radius: 4px 0 0 4px; }
+.dock-tool-tray .dock-tool-number:last-child { border-radius: 0 4px 4px 0; }
+.dock-tool-tray .dock-tool-number + .dock-tool-number { box-shadow: inset 1px 0 0 var(--color-surface); }
+
+.dock-step-picker:focus-visible,
+.dock-tool-number:focus-visible,
+.dock-tool-slider:focus-visible {
+  outline: 2px solid var(--color-focus, var(--color-info));
+  outline-offset: 1px;
+}
+
+.dock-step-picker:disabled,
+.dock-tool-number:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.dock-tool-slider {
+  width: 72px;
+  margin: 0;
+  accent-color: var(--color-accent);
+  cursor: pointer;
+}
+
+.dock-tool-slider:disabled {
+  cursor: default;
+}
+
+.roll-insert-readout {
+  min-width: 34px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.dock-loop-tools .dock-tool-tray {
+  margin-right: 4px;
+}
+
+.dock-step-inherits {
+  color: var(--color-text-muted);
+}
+
+/*
+ * The Step toolbar's lock controls and the Track details' pattern tools are
+ * the app's existing components, dressed in the dock's three classes here:
+ * labels are bare text, Tie is a state box, commands are solid chips. Orange
+ * stays with volume, which is how full a note is; nothing is blue.
+ */
+.dock-pane-step .plock-inline {
+  flex-wrap: nowrap;
+  gap: 16px;
+}
+
+.dock-pane-step .plock-label,
+.dock-details .pattern-tools-label {
+  padding: 0;
+  margin-right: 4px;
+  border-radius: 0;
+  background: none;
+  color: var(--color-text-muted);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.5px;
+}
+
+.dock-pane-step .plock-label.out-of-range {
+  background: none;
+  color: var(--color-error-text);
+}
+
+.dock-pane-step .plock-slider.pitch::-webkit-slider-thumb { background: var(--color-state-on); }
+.dock-pane-step .plock-slider.pitch::-moz-range-thumb { background: var(--color-state-on); }
+
+.dock-pane-step .plock-value {
+  font-family: inherit;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text);
+}
+
+.dock-pane-step .plock-tie {
+  box-sizing: border-box;
+  height: 32px;
+  margin-left: 0;
+  padding: 0 12px;
+  border: 1px solid var(--color-border-hover);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.dock-pane-step .plock-tie:hover:not(:disabled) {
+  border-color: var(--color-border-hover);
+  background: var(--color-surface-elevated);
+  color: var(--color-text);
+}
+
+.dock-pane-step .plock-tie.active,
+.dock-pane-step .plock-tie.active:hover:not(:disabled) {
+  border-color: var(--color-state-on);
+  background: var(--color-state-on);
+  color: var(--color-state-on-ink);
+}
+
+.dock-pane-step .plock-warning {
+  max-width: none;
+  white-space: nowrap;
+}
+
+/* Clear lock sits in the actions tray as a command chip. */
+.dock-step-actions .plock-clear,
+.dock-step-actions .plock-clear:hover,
+.dock-step-actions .plock-clear:focus-visible {
+  margin-left: 0;
+  padding: 0 12px;
+  border: 0;
+  background: var(--color-border);
+  color: var(--color-text);
+}
+
+.dock-step-actions .plock-clear:hover:not(:disabled) {
+  background: var(--color-surface-active);
+}
+
+.dock-details .pattern-tool-btn {
+  min-width: 32px;
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  background: var(--color-border);
+  color: var(--color-text);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.dock-details .pattern-tool-btn:hover:not(:disabled) {
+  background: var(--color-surface-active);
+  color: var(--color-text);
+}
+
+.dock-details .pattern-tool-btn:disabled {
+  opacity: 0.4;
+}
+
+/*
+ * Body. The roll and the details share one cell, so a pane switch never
+ * changes the dock's height. While details show, the roll stays mounted but
+ * out of sight, focus and the accessibility tree (inert), keeping its zoom
+ * and scroll.
+ */
+.dock-body {
+  display: grid;
+}
+
+.dock-body > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+
+.dock-roll[inert] {
+  visibility: hidden;
+}
+
+/* Details: sticky-left and as wide as the visible scroller, like the header;
+   as tall as the roll's compact body when there is no roll beside it. */
+.dock-details {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  box-sizing: border-box;
+  width: var(--dock-visible-width, 100%);
+  height: 252px;
+  max-height: var(--dock-roll-max, none);
+  overflow-y: auto;
+  background: var(--color-surface);
+}
+
+.dock-roll + .dock-details,
+.dock-details:has(+ .dock-roll) {
+  height: auto;
+  max-height: none;
+  align-self: stretch;
+}
+
+.dock-details-content {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 10px 12px 14px;
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.dock-detail-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 24px;
+}
+
+.dock-detail-meta {
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/*
+ * Row linkage, desktop and landscape: the docked row's tile lifts and its
+ * name takes the accent text colour; the open view's box fills light
+ * (TrackRow.css). No outline around the row or its cells, and the identity
+ * chip never changes. The row's active cells pulse once when the dock opens.
+ */
+.step-sequencer:not([data-orientation="portrait"]) .track-row-wrapper.docked .track-left {
+  background: var(--color-surface-elevated);
+}
+
+.step-sequencer:not([data-orientation="portrait"]) .track-row-wrapper.docked .track-name {
+  color: var(--color-accent-text);
+}
+
+.step-sequencer:not([data-orientation="portrait"]) .track-row-wrapper.docked .step-cell.pulse {
+  animation: dock-cell-pulse 150ms ease-out;
+}
+
+@keyframes dock-cell-pulse {
+  0% { box-shadow: 0 0 0 3px var(--color-accent); }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+
+/*
+ * Landscape (phase 7): the expanded editor.
+ *
+ * A sheet fixed 8px inside the viewport, over the sequencer; no route change.
+ * Header 44px (one row of 44px targets, no vertical padding), toolbar 48px
+ * (44px controls + 4px of border and padding), body, status 16px, and 2px of
+ * border: the body is calc(100dvh - 126px), 194px at 568 x 320.
+ *
+ * The body is its own horizontal scroller on the rows' step lattice, behind
+ * an 84px key column (rail 18 + keys 66). It is not synchronised with any
+ * row, and closing it leaves every row's scroll where it was.
+ */
+.step-sequencer[data-orientation="landscape"] .dock,
+.step-sequencer[data-orientation="landscape"] .dock.open {
+  position: fixed;
+  inset: 8px;
+  z-index: 90;
+  display: block;
+  margin-top: 0;
+  border-radius: 8px;
+  transition: none;
+}
+
+.step-sequencer[data-orientation="landscape"] .dock:not(.open) {
+  display: none;
+}
+
+/* The editor covers the sequencer, so nothing behind it stays in the tab
+   order or the accessibility tree while it is open. Closing brings it all
+   back exactly as it was: nothing is unmounted and no row scrolls. */
+.step-sequencer[data-orientation="landscape"]:has(.dock.open) {
+  visibility: hidden;
+}
+
+.step-sequencer[data-orientation="landscape"] .dock.open {
+  visibility: visible;
+}
+
+.step-sequencer[data-orientation="landscape"] .dock-inner {
+  height: 100%;
+}
+
+.step-sequencer[data-orientation="landscape"] .dock-panel {
+  box-sizing: border-box;
+  min-width: 0;
+  height: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 44px 48px minmax(0, 1fr) 16px;
+  border: 1px solid var(--color-border-light);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+/* Header: track tabs (scrolling), pane tabs, close. */
+.step-sequencer[data-orientation="landscape"] .dock-head {
+  position: static;
+  min-height: 0;
+  height: 44px;
+  gap: 8px;
+  padding: 0;
+  border-bottom: 0;
+  border-radius: 0;
+}
+
+.step-sequencer[data-orientation="landscape"] .dock-head-end {
+  margin-right: 0;
+}
+
+/* Toolbar: 1px border + 1px padding above and below the 44px controls. */
+.step-sequencer[data-orientation="landscape"] .dock-tools {
+  position: static;
+  height: 48px;
+  border-top: 1px solid var(--color-border);
+}
+
+.step-sequencer[data-orientation="landscape"] .dock-pane {
+  height: 46px;
+  padding: 1px 8px;
+  gap: 12px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.step-sequencer[data-orientation="landscape"] .dock-pane :is(.pattern-tools-panel, .pattern-tools-group, .plock-inline) {
+  flex-wrap: nowrap;
+  flex: 0 0 auto;
+}
+
+/* 44px touch targets for every control in the editor. */
+.step-sequencer[data-orientation="landscape"] .dock :is(
+  .dock-chip,
+  .dock-icon-button,
+  .dock-tool-button,
+  .dock-step-picker,
+  .dock-tool-number,
+  .pattern-tool-btn,
+  .step-count-trigger,
+  .plock-tie
+) {
+  box-sizing: border-box;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
+}
+
+.step-sequencer[data-orientation="landscape"] .dock-tool-number {
+  width: 56px;
+}
+
+/* Touch has no hover: Delete differs from its neighbours at rest. */
+.step-sequencer[data-orientation="landscape"] .dock-tool-button.destructive:not(:disabled) {
+  color: var(--color-error-text);
+}
+
+/* Body: the editor's own horizontal scroller. */
+.step-sequencer[data-orientation="landscape"] .dock-body {
+  min-height: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+.step-sequencer[data-orientation="landscape"] .dock-body::-webkit-scrollbar {
+  display: none;
+}
+
+.step-sequencer[data-orientation="landscape"] .dock-body .piano-roll-editor {
+  --dock-grid-h: calc(100dvh - 126px);
+  --roll-left-width: 84px;
+}
+
+/* Key column: rail 18 + keys 66. */
+.step-sequencer[data-orientation="landscape"] .dock-body .piano-roll-editor__left {
+  grid-template-columns: 18px 1fr;
+}
+
+.step-sequencer[data-orientation="landscape"] .dock-details,
+.step-sequencer[data-orientation="landscape"] .dock-roll + .dock-details,
+.step-sequencer[data-orientation="landscape"] .dock-details:has(+ .dock-roll) {
+  width: 100%;
+  height: calc(100dvh - 126px);
+  max-height: none;
+}
+
+/* Status: 16px. While the roll shows it is the timeline, bar.beat labels
+   over their columns, moved with the body's scroll (EditorDock). The context
+   line and the Notes sentence stay for screen readers. */
+.step-sequencer[data-orientation="landscape"] .dock-status {
+  position: relative;
+  height: 16px;
+  padding: 0;
+  font-size: 10px;
+}
+
+.dock-timeline {
+  position: absolute;
+  inset: 0;
+  transform: translateX(var(--dock-timeline-shift, 0px));
+  font-variant-numeric: tabular-nums;
+}
+
+.dock-timeline span {
+  position: absolute;
+  top: 0;
+  line-height: 15px;
+  padding-left: 2px;
+  color: var(--color-text-muted);
+}
+
+.step-sequencer[data-orientation="landscape"] .dock-status :is(.dock-context, .dock-status-text) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dock,
+  .dock-chip {
+    transition: none;
+  }
+
+  .step-sequencer:not([data-orientation="portrait"]) .track-row-wrapper.docked .step-cell.pulse {
+    animation: none;
+  }
+}

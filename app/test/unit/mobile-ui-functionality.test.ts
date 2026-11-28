@@ -2,7 +2,7 @@
  * Mobile UI Functionality Integration Tests
  *
  * These tests verify that the core functionality tested by the E2E tests
- * (pitch-contour-alignment, plock-editor, track-reorder) works correctly
+ * (lock-marks, plock-editor, track-reorder) works correctly
  * at the state/reducer level.
  *
  * If these tests pass but E2E tests fail, it indicates timing/visibility

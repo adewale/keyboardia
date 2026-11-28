@@ -279,13 +279,11 @@ export class SequencerPage {
   }
 
   /**
-   * Delete track using semantic locator
+   * Delete a track from its own row (the control tile's Delete).
    */
   async deleteTrack(trackIndex: number): Promise<void> {
     const track = this.getTrack(trackIndex);
-    const deleteButton = track.getByRole('button', { name: /delete|remove/i })
-      .or(track.locator('.delete-button, [data-testid="delete-track"]'));
-    await deleteButton.click();
+    await track.getByRole('button', { name: /^Delete .+ track$/ }).click();
   }
 
   // ===== Velocity Lane =====
@@ -339,18 +337,6 @@ export class SequencerPage {
     // Verify it closed
     const editor = this.page.locator('.plock-editor, [data-testid="plock-editor"]');
     await expect(editor).not.toBeVisible();
-  }
-
-  // ===== Chromatic Grid =====
-
-  /**
-   * Toggle chromatic grid for a track
-   */
-  async toggleChromaticGrid(trackIndex: number): Promise<void> {
-    const track = this.getTrack(trackIndex);
-    const expandButton = track.getByRole('button', { name: /chromatic|expand|keyboard/i })
-      .or(track.locator('.chromatic-toggle, [data-testid="chromatic-toggle"]'));
-    await expandButton.click();
   }
 
   // ===== Utilities =====

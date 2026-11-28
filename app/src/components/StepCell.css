@@ -1,6 +1,8 @@
+/* Desktop cells are 36 x 50px: they fill the 50px row of the tall lattice
+   (specs/PIANO-ROLL-DOCK.md). Landscape cells are 36 x 44px (TrackRow.css). */
 .step-cell {
   width: 36px;
-  height: 36px;
+  height: 50px;
   border: 2px solid var(--color-border);
   border-radius: 4px;
   background: var(--color-surface-elevated);
@@ -11,15 +13,6 @@
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
-}
-
-/* Mobile: larger touch targets (48px minimum) */
-@media (max-width: 768px) {
-  .step-cell {
-    width: 44px;
-    height: 44px;
-    border-radius: 6px;
-  }
 }
 
 /* Mobile portrait: even larger cells for easier tapping */
@@ -57,15 +50,23 @@
   border-left-width: 3px;
 }
 
-/* Active step (has a note) */
+/*
+ * Active step (has a note). Its volume is its level: the accent fills the
+ * cell from the bottom up to --note-velocity (set per cell by StepCell.tsx,
+ * 1 with no volume lock), with a dim accent tint above. A full note is a
+ * plain accent cell. The gradient is written here, on the cell, so each
+ * cell's own --note-velocity is the one it reads (specs/PIANO-ROLL-DOCK.md,
+ * Shared colour, state and typography contract).
+ */
 .step-cell.active {
-  background: var(--color-accent);
+  background: linear-gradient(to top,
+    var(--note-velocity-accent) calc(var(--note-velocity, 1) * 100%),
+    var(--note-velocity-dim) 0);
   border-color: var(--color-accent-light);
 }
 
+/* Hover keeps the level readable: a glow, not a new fill */
 .step-cell.active:hover {
-  background: var(--color-accent-light);
-  /* Subtle glow hint that step is editable */
   box-shadow: 0 0 4px rgba(255, 255, 255, 0.3);
 }
 
@@ -97,7 +98,6 @@
 
 .step-cell.active.selected {
   border-color: var(--color-info);
-  background: var(--color-accent);
   box-shadow: 0 0 0 2px rgba(74, 158, 206, 0.5);
 }
 
@@ -117,74 +117,86 @@
   border-width: 3px;
 }
 
-/* Parameter Lock indicator - color coded badges */
-.step-cell.has-lock {
-  border-color: var(--color-purple);
-}
+/*
+ * LOCK MARKS (specs/PIANO-ROLL-DOCK.md): one mark per kind of lock. Volume is
+ * the level above. There is no lock border, no coloured badge, no contour
+ * overlay and no white wash.
+ */
 
-.step-cell.active.has-lock {
-  border-color: var(--color-purple);
-}
-
-.lock-badges {
+/* Pitch: a corner badge with an arrow and the semitones, on a note's first
+   cell only. The roll's one mono style, 10px / 600. */
+.step-pitch-badge {
   position: absolute;
-  top: 1px;
-  right: 1px;
-  display: flex;
-  gap: 1px;
-}
-
-.lock-badge {
-  width: 12px;
+  top: 3px;
+  right: 3px;
   height: 12px;
+  padding: 0 3px;
   border-radius: 2px;
-  font-size: 8px;
-  font-weight: bold;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--color-on-bright);
-}
-
-/* Pitch lock - blue */
-.lock-badge.pitch {
-  background: var(--color-info);
-}
-
-/* Volume lock - accent color (matches velocity bars) */
-.lock-badge.volume {
-  background: var(--color-accent);
-}
-
-/* Phase 29B: Tie lock - blue */
-.lock-badge.tie {
-  background: var(--color-blue);
-}
-
-/* Phase 29B: Visual tie indicator - left border curve effect */
-.step-cell.has-tie {
-  border-left-style: double;
-  border-left-width: 4px;
-  border-left-color: var(--color-blue);
-}
-
-.step-cell.active.has-tie {
-  border-left-color: var(--color-blue);
-}
-
-/* Velocity indicator - fill height based on volume p-lock */
-.step-cell .velocity-fill {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  background: rgba(255, 255, 255, 0.15);
-  border-radius: 0 0 2px 2px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #ffffff;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 12px;
   pointer-events: none;
 }
 
-.step-cell.active .velocity-fill {
-  background: rgba(255, 255, 255, 0.25);
+/* Envelope only: a corner fold, for a lock with no pitch, volume or tie */
+.step-envelope-fold {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 0 0 4px 0;
+  background: linear-gradient(135deg, transparent 50%, rgba(0, 0, 0, 0.55) 50%);
+  pointer-events: none;
+}
+
+/* A lock kept on a step that is off: a dashed border, its badge dimmed */
+.step-cell.kept-lock:not(.active) {
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--color-accent) 55%, transparent);
+}
+
+.step-cell:not(.active) .step-pitch-badge {
+  opacity: 0.55;
+}
+
+/*
+ * Tie: one fused shape. The tied cell and the cell before it lose their
+ * facing borders and radii, and a bridge fills the gutter between them (3px,
+ * or the page gap too; --tie-gap, set per cell), so a held note reads as one
+ * shape. The bridge takes the cell's own fill and border colour, so the level,
+ * selection and playback carry across it. !important, because beat starts,
+ * playback and the landscape rows set border widths with more specific rules.
+ */
+.step-cell.tie {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  border-left-width: 0 !important;
+}
+
+.step-cell.tie-next {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+  border-right-width: 0 !important;
+}
+
+.step-tie-bridge {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  left: calc(-1 * var(--tie-gap, 3px));
+  width: var(--tie-gap, 3px);
+  box-sizing: border-box;
+  border: 0 solid;
+  border-top-width: 2px;
+  border-bottom-width: 2px;
+  border-color: inherit;
+  background: inherit;
+  background-clip: padding-box;
+  pointer-events: none;
 }
 
 /* Phase 31C: Inactive steps within track - reduce visual noise */
@@ -245,8 +257,13 @@
   background: rgba(238, 85, 85, 0.15);
 }
 
+/* Layered over the level, so an out-of-range note still shows its volume */
 .step-cell.active.out-of-range {
-  background: linear-gradient(135deg, var(--color-accent) 50%, rgba(238, 85, 85, 0.4) 50%);
+  background:
+    linear-gradient(135deg, transparent 50%, rgba(238, 85, 85, 0.4) 50%),
+    linear-gradient(to top,
+      var(--note-velocity-accent) calc(var(--note-velocity, 1) * 100%),
+      var(--note-velocity-dim) 0);
   border-color: var(--color-error) !important;
 }
 
@@ -276,8 +293,13 @@
 
 .step-cell.active.suboptimal-range {
   border-color: var(--color-warning) !important;
-  /* Subtle corner indicator */
-  background: linear-gradient(135deg, var(--color-accent) 85%, rgba(255, 193, 7, 0.4) 85%);
+  /* A subtle corner indicator over the level. Bottom-left: the bottom-right
+     corner belongs to the envelope fold. */
+  background:
+    linear-gradient(225deg, transparent 85%, rgba(255, 193, 7, 0.55) 85%),
+    linear-gradient(to top,
+      var(--note-velocity-accent) calc(var(--note-velocity, 1) * 100%),
+      var(--note-velocity-dim) 0);
 }
 
 /* ==========================================================================

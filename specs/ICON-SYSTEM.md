@@ -5,7 +5,7 @@ Status: implemented by the accessible icon-system PR.
 ## Goals
 
 - Replace only platform-dependent glyphs whose SVG equivalent is materially clearer.
-- Preserve visible words for unfamiliar, destructive, or product-specific actions.
+- Preserve visible words for unfamiliar, destructive, or product-specific actions, except in the desktop track tile, where Copy/Paste, Clear and Delete are icon-only (rule 5).
 - Keep the system small enough to audit and remove.
 - Treat accessibility, touch targets, reduced motion, and visual evidence as part of the feature.
 
@@ -40,7 +40,7 @@ not own panel lifecycle or feature-specific state.
 2. Icon-only controls require an `aria-label`; `title` is supplementary.
 3. Icons beside visible text are decorative and use `aria-hidden="true"`.
 4. Toggle labels remain stable while `aria-pressed` exposes state; disclosures use `aria-expanded`.
-5. Destructive actions keep visible labels and a subtle but distinct resting treatment.
+5. Destructive actions keep a subtle but distinct resting treatment. They keep visible labels wherever there is room (dock panes, drawers, menus). In the desktop track tile, Copy/Paste, Clear and Delete are icon-only: each has an `aria-label` naming the action and the track ("Delete Piano track") and a `title` tooltip, and Paste replaces Copy only while another track is the copy source. Delete's resting distinction in the tile is spatial, not colour: a 3px gap separates it from Copy and Clear and its chip is 21px wide (24 + 24 + 3 + 21 = 72px). It turns red on hover and press only, because red at rest means muted in a track row. Dock panes put the same gap before Delete.
 6. Touch controls use real, non-overlapping layout boxes of at least 44px where
    the landscape layout is explicitly touch-oriented.
 
@@ -58,18 +58,21 @@ not own panel lifecycle or feature-specific state.
 | `→`, `←` in player toasts | Player joined/left | Lucide `UserPlus`/`UserMinus` |
 | `↻` beside Rotate to edit | Device rotation hint | Lucide `RotateCw` plus the existing label |
 | `+`, `−` in icon controls | Increment/decrement | Lucide `Plus`/`Minus` |
+| Copy, Paste, Clear, Delete in the desktop track tile | Pattern actions | Lucide `Copy`/`ClipboardPaste`/`Eraser`/`Trash2`, icon-only with accessible names (rule 5); dock panes and the landscape editor keep icon plus word |
+| Piano/chromatic track mark in the desktop track tile | Notes view (piano roll) | Custom keyboard glyph drawn to Lucide's rules (24 grid, 2px stroke, round caps and joins), icon-only with an accessible name |
+| Compact velocity mark in the desktop track tile | Velocity lane | Custom four-bar glyph drawn to Lucide's rules, icon-only with an accessible name |
+| Pattern-tools mark in the desktop track tile | Track tools (opens the Track pane) | Lucide `Settings`, icon-only with an accessible name |
 | `✂` beside Auto-Slice | Slice | Lucide `Scissors` plus the existing label |
 | Copy Link, Show QR Code | Share-menu recognition | Lucide `Link`/`QrCode` plus the existing labels |
 
 The following remain text or existing domain marks because no replacement is a
 clear enough improvement:
 
-- Copy, Paste, Clear, Delete
 - FX, Mixer, Pitch
 - Mute and Solo (`M`, `S`)
 - Pattern rotate arrows; Invert, Reverse, and Mirror keep visible words
-- The compact desktop velocity and pattern-tools marks; touch drawers use visible words
-- Piano/chromatic track marks and parameter-lock badges
+- Touch drawers keep visible words for velocity and pattern tools
+- Parameter-lock badges, until the lock marks in `PIANO-ROLL-DOCK.md` replace them
 
 ## Motion
 

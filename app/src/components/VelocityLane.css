@@ -32,19 +32,19 @@
   background: rgba(0, 0, 0, 0.15);
 }
 
-/* Velocity bars container */
+/* Velocity bars container. Width and each step's left edge come from
+ * step-geometry.ts (VelocityLane.tsx), so the 8px page gap after every 16th
+ * cell is kept and each bar sits under its cell. */
 .velocity-bars {
-  display: flex;
-  gap: 3px; /* Match step cell gap */
+  position: relative;
+  flex-shrink: 0;
   height: 40px;
-  align-items: flex-end;
 }
 
-/* Individual velocity step (container for bar) */
+/* Individual velocity step (container for bar): one 36px cell wide */
 .velocity-step {
-  /* Match step cell sizing: 36px width */
-  width: 36px;
-  min-width: 36px;
+  position: absolute;
+  top: 0;
   height: 100%;
   display: flex;
   align-items: flex-end;
@@ -92,41 +92,6 @@
 .velocity-bar.extreme-high {
   background: var(--color-red);
   box-shadow: 0 0 4px rgba(231, 76, 60, 0.4);
-}
-
-/* Velocity lane toggle button (in track controls) */
-/* Phase 31: Unified button size of 36px to match mute/solo buttons */
-.velocity-toggle {
-  width: 36px;
-  height: 36px;
-  border: 1px solid var(--color-border-hover);
-  border-radius: 4px;
-  background: transparent;
-  color: var(--color-text-muted);
-  font-size: 11px;
-  font-weight: bold;
-  cursor: pointer;
-  transition: all 0.15s ease;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.velocity-toggle:hover {
-  border-color: var(--color-text-muted);
-  color: var(--color-text-muted);
-}
-
-.velocity-toggle.expanded {
-  background: var(--color-surface-active);
-  border-color: var(--color-text-muted);
-  color: var(--color-text);
-}
-
-.velocity-toggle.expanded:hover {
-  background: var(--color-surface-active);
-  filter: brightness(1.1);
 }
 
 /* Mobile: Hide velocity lane (use per-step p-lock instead) */

@@ -1,17 +1,21 @@
-import { test, expect, getBaseUrl } from './global-setup';
+import { test, expect, getBaseUrl, type Page } from './global-setup';
 import { createSessionWithRetry } from './test-utils';
 
 const API_BASE = getBaseUrl();
 
 /**
- * Change Instrument (issue #63) in a real browser.
+ * Change Instrument (issue #63) has no control in the browser.
  *
- * The shared operation, the broadcast contract, and the MCP path are pinned at
- * narrower seams (src/shared/track-instrument.test.ts,
- * test/integration/collaboration-contract.test.ts, and
- * test/integration/mcp-journeys.test.ts). What only a browser can prove is that
- * a person can reach the control, that the picker commits a catalog ID, and
- * that the row they were working on survives the swap intact.
+ * By maintainer decision (specs/PIANO-ROLL-DOCK.md, Decisions, 28 November
+ * 2026) neither the row nor the editor dock changes a track's instrument: the
+ * dock's Track pane shows it as information. The operation itself is still
+ * part of the session protocol, for a collaborator's client and for agents,
+ * and is pinned at those seams (src/shared/track-instrument.test.ts,
+ * test/integration/collaboration-contract.test.ts and
+ * test/integration/mcp-journeys.test.ts).
+ *
+ * What a browser can prove is the absence: no control on the row, in the
+ * dock or in landscape, in an editable session as well as a published one.
  *
  * See specs/CHANGE-INSTRUMENT.md.
  */
@@ -52,50 +56,41 @@ function sessionState(stepCount = 16) {
   };
 }
 
+const LANDSCAPE = { width: 844, height: 390 };
+
+/** Everything that could change an instrument: a named control, or a picker of instruments. */
+async function expectNoInstrumentControl(page: Page) {
+  await expect(page.locator('.step-sequencer').getByRole('button', { name: /instrument/i })).toHaveCount(0);
+  await expect(page.locator('.track-row-wrapper .sample-picker, #editor-dock .sample-picker')).toHaveCount(0);
+  await expect(page.locator('.instrument-panel-container')).toHaveCount(0);
+}
+
 test.describe('Change instrument', () => {
-  test('replaces a track sound while keeping its pattern, name, and position @blocking', async ({ page, request }) => {
+  test('offers no instrument control on the row, in the dock or in landscape @blocking', async ({ page, request }) => {
     const { id } = await createSessionWithRetry(request, sessionState());
     await page.goto(`${API_BASE}/s/${id}`);
     await expect(page.locator('[data-testid="grid"]')).toBeVisible({ timeout: 10000 });
     await expect(page.locator('.track-row').first()).toBeVisible({ timeout: 5000 });
+    await expectNoInstrumentControl(page);
 
-    const toggle = page.getByTestId('change-instrument-instrument-track');
-    await expect(toggle).toBeVisible();
-    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    // The Track pane names the instrument and its catalogue ID, as information.
+    await page.locator('[data-dock-tools="instrument-track"]').click();
+    const dock = page.getByTestId('editor-dock');
+    await expect(dock).toHaveAttribute('data-pane', 'track');
+    await expect(dock.getByTestId('dock-instrument-name')).toHaveText('Kick');
+    await expect(dock.getByTestId('dock-details')).toContainText('drums · kick');
+    await expectNoInstrumentControl(page);
+    // The track is still what it was: nothing here could have changed it.
+    await expect(page.locator('.track-row-wrapper').first().locator('.track-name')).toHaveText('Ada Lead');
+    await expect(page.locator('.track-row-wrapper').first().locator('.step-cell.active')).toHaveCount(2);
 
-    await toggle.click();
-    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-
-    // The picker is generated from the canonical catalog — the same catalog
-    // that fills Add Track and the MCP instrument enum.
-    const picker = page.locator('#instrument-panel-instrument-track .sample-picker');
-    await expect(picker.getByText('Change Instrument')).toBeVisible();
-    await expect(picker.getByTestId('set-instrument-kick'))
-      .toHaveAttribute('aria-current', 'true');
-
-    const row = page.locator('.track-row-wrapper').first();
-    await expect(row.locator('.step-cell.active')).toHaveCount(2);
-
-    await picker.getByTestId('set-instrument-sampled:808-kick').click();
-
-    // Committing closes the picker so the result is visible.
-    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-
-    // The custom name survives: this is instrument replacement, not renaming.
-    await expect(row.locator('.track-name')).toHaveText('Ada Lead');
-    // The pattern survives.
-    await expect(row.locator('.step-cell.active')).toHaveCount(2);
-    // The track keeps its place in the list.
-    await expect(page.locator('.track-row-wrapper').nth(1).locator('.track-name'))
-      .toHaveText('Bystander');
-
-    // Re-opening reflects the new instrument, which is what a person checks
-    // when they want to know what a track is playing now.
-    await toggle.click();
-    await expect(picker.getByTestId('set-instrument-sampled:808-kick'))
-      .toHaveAttribute('aria-current', 'true');
-    await expect(picker.getByTestId('set-instrument-kick'))
-      .not.toHaveAttribute('aria-current', 'true');
+    // Landscape: the editor's Track pane says the same and offers no more.
+    await page.setViewportSize(LANDSCAPE);
+    // The open editor covers the sequencer, which is hidden behind it.
+    await expect(page.locator('.step-sequencer')).toHaveAttribute('data-orientation', 'landscape');
+    await expect(dock).toHaveClass(/\bopen\b/);
+    await expect(dock.getByTestId('dock-instrument-name')).toHaveText('Kick');
+    await expectNoInstrumentControl(page);
   });
 
   test('offers no instrument control on a published session @blocking', async ({ page, request }) => {
@@ -108,94 +103,12 @@ test.describe('Change instrument', () => {
     await expect(page.locator('[data-testid="grid"]')).toBeVisible({ timeout: 10000 });
     await expect(page.locator('.track-row').first()).toBeVisible({ timeout: 5000 });
 
-    // A published session can only be listened to, so the control is absent
-    // rather than present-and-disabled.
-    await expect(page.getByTestId('change-instrument-instrument-track')).toHaveCount(0);
-    await expect(page.locator('.instrument-panel-container')).toHaveCount(0);
-  });
-
-  test('restores keyboard focus after choosing an instrument @blocking', async ({ page, request }) => {
-    const { id } = await createSessionWithRetry(request, sessionState());
-    await page.goto(`${API_BASE}/s/${id}`);
-    await expect(page.locator('.track-row').first()).toBeVisible({ timeout: 10000 });
-
-    const toggle = page.getByTestId('change-instrument-instrument-track');
-    await toggle.click();
-    const option = page.getByTestId('set-instrument-sampled:808-kick');
-    await option.focus();
-    await page.keyboard.press('Enter');
-
-    await expect(toggle).toBeFocused();
-    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-  });
-
-  test('keeps the picker inside the viewport after scrolling a long pattern @blocking', async ({ page, request }) => {
-    await page.setViewportSize({ width: 1000, height: 700 });
-    const { id } = await createSessionWithRetry(request, sessionState(128));
-    await page.goto(`${API_BASE}/s/${id}`);
-    await expect(page.locator('.track-row').first()).toBeVisible({ timeout: 10000 });
-
-    const tracks = page.locator('.tracks');
-    await tracks.evaluate((element) => { element.scrollLeft = element.scrollWidth; });
-    const toggle = page.getByTestId('change-instrument-instrument-track');
-    await expect(toggle).toBeVisible();
-    await toggle.click();
-
-    const picker = page.locator('#instrument-panel-instrument-track .sample-picker');
-    await expect(picker.getByRole('button', { name: 'Drums' })).toBeVisible();
-    await expect.poll(async () => {
-      const box = await picker.boundingBox();
-      const tracksBox = await tracks.boundingBox();
-      return !!box && !!tracksBox
-        && box.x >= tracksBox.x
-        && box.x + box.width <= tracksBox.x + tracksBox.width + 1;
-    }).toBe(true);
-    const box = await picker.boundingBox();
-    const tracksBox = await tracks.boundingBox();
-    expect(box).not.toBeNull();
-    expect(tracksBox).not.toBeNull();
-    expect(box!.x).toBeGreaterThanOrEqual(tracksBox!.x);
-    expect(box!.x + box!.width).toBeLessThanOrEqual(tracksBox!.x + tracksBox!.width + 1);
-  });
-
-  test('restores focus after rotating while the picker is open @blocking', async ({ page, request }) => {
-    await page.setViewportSize({ width: 1000, height: 700 });
-    const { id } = await createSessionWithRetry(request, sessionState());
-    await page.goto(`${API_BASE}/s/${id}`);
-    const toggle = page.getByTestId('change-instrument-instrument-track');
-    await expect(toggle).toBeVisible({ timeout: 10000 });
-    await toggle.click();
-    const option = page.getByTestId('set-instrument-sampled:808-kick');
-    await option.focus();
-
-    await page.setViewportSize({ width: 844, height: 390 });
-    await expect(page.locator('.step-sequencer')).toHaveAttribute('data-orientation', 'landscape');
-    await page.keyboard.press('Enter');
-
-    await expect(page.locator('.track-name').first()).toBeFocused();
-  });
-
-  test('shows and dismisses the picker in modern mobile landscape @blocking', async ({ page, request }) => {
-    await page.setViewportSize({ width: 844, height: 390 });
-    const { id } = await createSessionWithRetry(request, sessionState());
-    await page.goto(`${API_BASE}/s/${id}`);
-    const trackName = page.locator('.track-name').first();
-    await expect(trackName).toBeVisible({ timeout: 10000 });
-
-    await trackName.focus();
-    await page.keyboard.press('Enter');
-    const sound = page.getByTestId('landscape-change-instrument-instrument-track');
-    await expect(sound).toBeVisible();
-    await sound.click();
-
-    const panel = page.locator('#instrument-panel-instrument-track');
-    const picker = panel.locator('.sample-picker');
-    await expect(picker).toBeVisible();
-    await expect(picker.getByRole('button', { name: 'Drums' })).toBeVisible();
-
-    await page.keyboard.press('Escape');
-    await expect(page.locator('.track-drawer')).toHaveCount(0);
-    await expect(panel).not.toHaveClass(/expanded/);
-    await expect(trackName).toBeFocused();
+    // A published session can only be listened to: its Track pane opens and
+    // shows the instrument, as it does in a session that can be edited.
+    await page.locator('[data-dock-tools="instrument-track"]').click();
+    const dock = page.getByTestId('editor-dock');
+    await expect(dock).toHaveAttribute('data-pane', 'track');
+    await expect(dock.getByTestId('dock-instrument-name')).toHaveText('Kick');
+    await expectNoInstrumentControl(page);
   });
 });

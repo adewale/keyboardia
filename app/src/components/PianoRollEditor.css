@@ -1,0 +1,502 @@
+/**
+ * Piano roll dock: the Notes pane's roll.
+ *
+ * Ported from specs/mocks/piano-roll-dock.html (.dock-body, .dock-left,
+ * .range-rail, .keycol, .key, .dock-scroll, .grid and its layers). Every
+ * selector is scoped under .piano-roll-editor so the short layer names
+ * (.row, .note, .key, .tip) never leak into the rest of the app.
+ *
+ * Geometry: 18px pitch rows, 36px cells on a 39px step pitch with the rows'
+ * 8px page gap after every 16 steps (step-geometry.ts), grid viewport 252px
+ * (compact) or 432px (tall). Every horizontal position is set inline.
+ */
+
+.piano-roll-editor {
+  --dock-grid-h: 252px;
+  --pre-step-w: 36px;
+  --pre-row-h: 18px;
+  /* The key column: as wide as the rows' control tile on desktop, so the
+     grid starts on the step edge; 84px in the landscape editor. */
+  --roll-left-width: var(--track-left-width);
+
+  display: flex;
+  gap: 8px; /* Matches .track-row gap so the grid starts on the step edge */
+  min-width: max-content;
+  background: var(--color-surface);
+}
+
+.piano-roll-editor--tall {
+  --dock-grid-h: 432px;
+}
+
+/* ==========================================================================
+   Left panel: range rail + keyboard, sticky to the scroller's left edge
+   ========================================================================== */
+
+.piano-roll-editor__left {
+  width: var(--roll-left-width);
+  min-width: var(--roll-left-width);
+  height: var(--dock-grid-h);
+  position: sticky;
+  left: 0;
+  z-index: 3;
+  display: grid;
+  /* Rail 14px + keyboard 217px: the keys start on the rows' content edge,
+     x14 inside the column, where the track names start. */
+  grid-template-columns: 14px 1fr;
+  overflow: hidden;
+  background: var(--color-surface);
+  border-right: 1px solid var(--color-border);
+  transition: height 200ms ease-out;
+  /* A vertical swipe here scrolls the roll (PianoRollEditor.tsx); sideways
+     pans still scroll the landscape dock body. */
+  touch-action: pan-x;
+}
+
+.piano-roll-editor .range-rail {
+  position: relative;
+  will-change: transform;
+}
+
+.piano-roll-editor .range-rail .bracket {
+  position: absolute;
+  left: 6px;
+  width: 3px;
+  border-radius: 2px;
+  /* Neutral grey: the roll adds no hue of its own */
+  background: var(--color-border-hover);
+}
+
+.piano-roll-editor .range-rail .bracket::before,
+.piano-roll-editor .range-rail .bracket::after {
+  content: '';
+  position: absolute;
+  left: -2px;
+  width: 7px;
+  height: 2px;
+  background: var(--color-border-hover);
+  border-radius: 1px;
+}
+
+.piano-roll-editor .range-rail .bracket::before { top: 0; }
+.piano-roll-editor .range-rail .bracket::after { bottom: 0; }
+
+/* --------------------------------------------------------------------------
+   Keyboard
+
+   Dark, matte keys (the --piano-key-* tokens in index.css), so the notes are
+   the brightest marks in the dock. Recommended range and scale are shown by
+   the range bracket and the grid's rows: they never dim a key or its label,
+   and every key stays auditionable.
+   -------------------------------------------------------------------------- */
+
+.piano-roll-editor .keycol {
+  position: relative;
+  background: var(--piano-key-surface);
+  will-change: transform;
+}
+
+.piano-roll-editor .key {
+  position: absolute;
+  left: 0;
+  margin: 0;
+  padding: 0 6px 0 0;
+  border: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  /* The roll's one mono style: keys, bar labels and the cells' badges */
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--piano-key-label);
+  cursor: pointer;
+  user-select: none;
+  transition: background 70ms ease, transform 70ms ease;
+}
+
+.piano-roll-editor .key.white {
+  width: 100%;
+  z-index: 1;
+  background: var(--piano-key-white);
+  border-bottom: 1px solid var(--piano-key-surface);
+  border-radius: 0 2px 2px 0;
+}
+
+.piano-roll-editor .key.black {
+  width: 58%;
+  z-index: 2;
+  color: var(--piano-key-label);
+  background: var(--piano-key-black);
+  border-radius: 0 3px 3px 0;
+  box-shadow: 0 0 0 1px var(--piano-key-surface);
+}
+
+.piano-roll-editor .key .lbl { opacity: 0; }
+.piano-roll-editor .key.c .lbl,
+.piano-roll-editor .key.hover .lbl,
+.piano-roll-editor .key.pressed .lbl { opacity: 1; }
+.piano-roll-editor .key.white.c .lbl { color: var(--color-text); }
+
+.piano-roll-editor .key.white:hover,
+.piano-roll-editor .key.white.hover { background: var(--piano-key-white-hover); }
+.piano-roll-editor .key.black:hover,
+.piano-roll-editor .key.black.hover { background: var(--piano-key-black-hover); }
+
+.piano-roll-editor .key.pressed {
+  background: var(--color-accent) !important;
+  transform: translateX(2px);
+}
+
+.piano-roll-editor .key.pressed .lbl { color: #fff !important; }
+
+.piano-roll-editor .key:focus-visible {
+  outline: 2px solid var(--color-focus, var(--color-info));
+  outline-offset: -2px;
+}
+
+/* ==========================================================================
+   Grid viewport: scrolls vertically; horizontal scroll is the parent's
+   ========================================================================== */
+
+.piano-roll-editor .dock-scroll {
+  flex: 0 0 auto;
+  height: var(--dock-grid-h);
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-color: var(--color-border-light) var(--color-surface);
+  scroll-behavior: smooth;
+  transition: height 200ms ease-out;
+}
+
+.piano-roll-editor .dock-scroll::-webkit-scrollbar { width: 8px; }
+.piano-roll-editor .dock-scroll::-webkit-scrollbar-thumb {
+  background: var(--color-border);
+  border-radius: 4px;
+}
+
+.piano-roll-editor .grid {
+  position: relative;
+  overflow: hidden;
+}
+
+/* Pitch rows */
+.piano-roll-editor .row { position: absolute; left: 0; right: 0; }
+.piano-roll-editor .row.black { background: var(--piano-grid-black-row); }
+.piano-roll-editor .row.c { border-top: 1px solid var(--piano-grid-octave); }
+/* The scale's root: a neutral tint. Fifths carry none. */
+.piano-roll-editor .row.root { background: rgb(255 255 255 / 4%); }
+.piano-roll-editor .row.out {
+  background-image: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.045) 0 1px, transparent 1px 7px);
+}
+.piano-roll-editor .row.scale-out { background: rgba(0, 0, 0, 0.42); }
+/* Beyond the pitch locks this track can hold at its transpose: the row is
+   still there to see and scroll to, but takes no notes. */
+.piano-roll-editor .row.unwritable {
+  background: repeating-linear-gradient(135deg, rgb(0 0 0 / 30%) 0 4px, rgb(0 0 0 / 42%) 4px 8px);
+}
+
+/* Line hierarchy: bar (16 steps) 22%, beat (4 steps) 10%, step 4.5%, row 3.5%.
+   Row lines are uniform, so they stay a gradient; the page gap makes the step
+   pitch non-uniform, so each column line is an element at its cell's left edge. */
+.piano-roll-editor .lines {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    repeating-linear-gradient(to bottom, rgba(255, 255, 255, 0.035) 0 1px, transparent 1px var(--pre-row-h));
+}
+
+.piano-roll-editor .vline {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+}
+
+.piano-roll-editor .vline.step { background: var(--piano-grid-step); }
+.piano-roll-editor .vline.beat { background: var(--piano-grid-beat); }
+.piano-roll-editor .vline.bar { background: var(--piano-grid-bar); }
+
+/* The page gap reads as a boundary, as the 8px page gap does between cells */
+.piano-roll-editor .page-gap {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: color-mix(in srgb, var(--color-bg) 70%, transparent);
+}
+
+.piano-roll-editor .loop-shade {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+
+/* Hover crosshair and selected column */
+.piano-roll-editor .hl-row,
+.piano-roll-editor .hl-col,
+.piano-roll-editor .sel-col {
+  position: absolute;
+  pointer-events: none;
+}
+
+.piano-roll-editor .hl-row { left: 0; right: 0; background: rgba(255, 255, 255, 0.035); }
+.piano-roll-editor .hl-col { top: 0; bottom: 0; width: var(--pre-step-w); background: rgba(255, 255, 255, 0.035); }
+
+.piano-roll-editor .sel-col {
+  top: 0;
+  bottom: 0;
+  width: var(--pre-step-w);
+  background: color-mix(in srgb, var(--color-info) 12%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-info) 50%, transparent);
+}
+
+/* Dashed ghost bar under the pointer on an empty cell */
+.piano-roll-editor .ghost {
+  position: absolute;
+  width: var(--pre-step-w);
+  height: calc(var(--pre-row-h) - 4px);
+  pointer-events: none;
+  border-radius: 4px;
+  border: 1px dashed color-mix(in srgb, var(--color-accent) 80%, transparent);
+  background: color-mix(in srgb, var(--color-accent) 18%, transparent);
+  z-index: 2;
+}
+
+/* ==========================================================================
+   Notes and ghosts
+   ========================================================================== */
+
+.piano-roll-editor .notes {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  animation: pre-notes-in 120ms ease;
+}
+
+@keyframes pre-notes-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/*
+ * A note bar is a cell laid on its side: the same level fill (the accent up
+ * to its volume, the dim tint above), the same 4px corner, and a constant 1px
+ * edge in the active cells' border colour, so the bar is there to see at
+ * volume 0. No glow, wash or brightness ramp is laid over the fill.
+ */
+.piano-roll-editor .note {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px solid var(--color-accent-light);
+  border-radius: 4px;
+  pointer-events: none;
+  background: linear-gradient(to top,
+    var(--note-velocity-accent) calc(var(--note-velocity, 1) * 100%),
+    var(--note-velocity-dim) 0);
+  display: flex;
+  align-items: center;
+  padding-left: 5px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  color: #ffffff;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+/* The sounding bar gets a white outline; its fill does not change */
+.piano-roll-editor .note.playing {
+  box-shadow: 0 0 0 2px var(--color-playhead);
+}
+
+.piano-roll-editor .note.dragging {
+  opacity: 0.9;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.5), 0 6px 18px rgba(0, 0, 0, 0.5);
+}
+
+.piano-roll-editor .ghosts {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* A ghost: a solid 1px outline in the other track's category colour over a
+   14% fill. Dashed is kept for one meaning, a lock on a step that is off. */
+.piano-roll-editor .gnote {
+  position: absolute;
+  box-sizing: border-box;
+  border-radius: 4px;
+  border: 1px solid var(--gc);
+  background: color-mix(in srgb, var(--gc) 14%, transparent);
+}
+
+/* A shorter ghost track repeats across the docked length, drawn lighter */
+.piano-roll-editor .gnote.repeat { opacity: 0.55; }
+
+/* ==========================================================================
+   Playhead, hit layer, tooltip
+   ========================================================================== */
+
+.piano-roll-editor .playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--color-playhead);
+  box-shadow: 0 0 8px var(--color-playhead-glow);
+  pointer-events: none;
+  z-index: 3;
+}
+
+.piano-roll-editor .wash {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: var(--pre-step-w);
+  background: rgba(255, 255, 255, 0.045);
+  pointer-events: none;
+}
+
+.piano-roll-editor .hit {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  touch-action: none;
+}
+
+.piano-roll-editor .tip {
+  position: absolute;
+  z-index: 5;
+  pointer-events: none;
+  background: var(--color-surface-hover);
+  color: var(--color-text);
+  border: 1px solid var(--color-border-light);
+  border-radius: 5px;
+  padding: 2px 7px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  white-space: nowrap;
+  transform: translate(10px, -26px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+}
+
+.piano-roll-editor .tip b {
+  color: var(--color-accent-text);
+  font-weight: 500;
+}
+
+/* Read-only (published): the roll plays and keys audition, nothing edits */
+.piano-roll-editor--readonly .hit { cursor: default; }
+
+@media (prefers-reduced-motion: reduce) {
+  .piano-roll-editor__left,
+  .piano-roll-editor .dock-scroll,
+  .piano-roll-editor .key {
+    transition: none;
+  }
+
+  .piano-roll-editor .notes { animation: none; }
+  .piano-roll-editor .dock-scroll { scroll-behavior: auto; }
+}
+
+/* ==========================================================================
+   Zoom, fold and the View controls
+   ========================================================================== */
+
+/* The View controls when the roll is used outside the dock's toolbar */
+.piano-roll-editor .roll-inline-tools {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  z-index: 8;
+}
+
+/* Two commands that touch: zoom out and zoom in */
+.dock-tool-tray {
+  display: inline-flex;
+}
+
+.dock-tool-tray .dock-tool-button {
+  min-width: 32px;
+  padding: 0 8px;
+  justify-content: center;
+  border-radius: 0;
+}
+
+.dock-tool-tray .dock-tool-button:first-child { border-radius: 4px 0 0 4px; }
+.dock-tool-tray .dock-tool-button:last-child { border-radius: 0 4px 4px 0; }
+.dock-tool-tray .dock-tool-button + .dock-tool-button { box-shadow: inset 1px 0 0 var(--color-surface); }
+
+.roll-view-tools .dock-tool-label:not(:first-child) {
+  margin-left: 8px;
+}
+
+.roll-best-range {
+  margin-left: 8px;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+/* A fold has no key proportions: each row is a full-width labelled bar with
+   its note name, C rows bold, still auditionable. */
+.piano-roll-editor .key.folded {
+  width: 100%;
+  z-index: 1;
+  background: var(--piano-key-white);
+  /* The seam is drawn inside the row, not as a border: a border would lift
+     the label a pixel off the centre line it shares with the bars' labels. */
+  border-bottom: 0;
+  border-radius: 0 2px 2px 0;
+  box-shadow: inset 0 -1px 0 var(--piano-key-surface);
+}
+
+.piano-roll-editor .key.folded.black {
+  background: var(--piano-key-black);
+}
+
+.piano-roll-editor .key.folded .lbl {
+  opacity: 1;
+}
+
+.piano-roll-editor .key.folded.c .lbl {
+  color: var(--color-text);
+  font-weight: 700;
+}
+
+/* Overview, below 12px a row: bar and key labels hide; every bar and ghost
+   keeps its outline, which does not scale with the row. */
+.piano-roll-editor--overview .note {
+  font-size: 0;
+  padding-left: 0;
+}
+
+.piano-roll-editor--overview .key .lbl {
+  display: none;
+}
+
+
+/* Pan: a drag scrolls the roll and edits nothing. Touch scrolls natively. */
+.piano-roll-editor--pan .hit {
+  touch-action: auto;
+}
+
+/* The keyboard cursor: one step and pitch, outlined while the timeline has
+   focus. PianoRollEditor scrolls it into the visible grid. */
+.piano-roll-editor .cursor-cell {
+  position: absolute;
+  width: 36px;
+  box-sizing: border-box;
+  border: 2px solid var(--color-state-on);
+  border-radius: 4px;
+  pointer-events: none;
+  z-index: 6;
+}
+
+.piano-roll-editor .hit:focus-visible {
+  outline: none;
+}

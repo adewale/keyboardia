@@ -49,10 +49,10 @@ test.describe('Track Management', () => {
 
   // This test used to try a delete button, fall back to a right-click context
   // menu, and on failing both do `console.log('Delete button not found ...')`
-  // and pass. Delete being entirely broken produced a green test. It also
-  // chased three selectors that do not exist in TrackRow.tsx — the real control
-  // is `.action-btn.delete` in `.track-actions`, rendered unconditionally
-  // (StepSequencer.tsx passes canDelete={true}) and not behind any menu.
+  // and pass. Delete being entirely broken produced a green test. The real
+  // control is the Delete button in the row's own control tile
+  // (specs/PIANO-ROLL-DOCK.md, Control tile): icon-only, named for the track,
+  // and not behind any menu or dock.
   test('can delete a track', async ({ page }) => {
     const trackRows = page.locator('.track-row');
     await expect(trackRows).toHaveCount(0);
@@ -60,9 +60,11 @@ test.describe('Track Management', () => {
     await addTrack(page);
     await expect(trackRows).toHaveCount(1);
 
-    const deleteBtn = trackRows.first().locator('.action-btn.delete');
+    const deleteBtn = trackRows.first().getByRole('button', { name: /^Delete .+ track$/ });
     await expect(deleteBtn).toBeVisible();
     await deleteBtn.click();
+    // The row's Delete acts directly: no dock opens on the way.
+    await expect(page.getByTestId('editor-dock')).not.toHaveClass(/\bopen\b/);
 
     await expect(trackRows, 'clicking Delete should remove the track').toHaveCount(0);
   });

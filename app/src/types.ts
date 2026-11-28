@@ -96,7 +96,7 @@ export interface Track {
   muted: boolean;
   soloed: boolean; // When any track is soloed, only soloed tracks play
   transpose: number; // Semitones offset for entire track (-24 to +24), default 0
-  stepCount: number; // How many steps before loop (1-128), default 16
+  stepCount: number; // Steps before the track loops: one of VALID_STEP_COUNTS (3 to 128), default 16
   fmParams?: FMParams; // Optional FM synth params (only for tone:fm-* presets)
   envelope?: TrackEnvelope; // Optional amplitude envelope override; absent = preset
   envelopeTimeUnit?: EnvelopeTimeUnit;

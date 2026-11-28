@@ -11,7 +11,17 @@
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { fireEvent, render, screen, cleanup } from '@testing-library/react';
+import * as fs from 'fs';
+import * as path from 'path';
 import { StepCell } from './StepCell';
+import type { StepMark } from './step-marks';
+
+/** The mark of a step that is off and stores no lock. */
+const NO_MARK: StepMark = {
+  level: null, pitch: null, tieFromPrevious: false, tieToNext: false, envelopeOnly: false, keptLock: false,
+};
+/** The mark of a plain active step: full level, nothing else. */
+const NOTE: StepMark = { ...NO_MARK, level: 1 };
 
 // Clean up after each test to prevent element accumulation
 afterEach(() => {
@@ -36,6 +46,7 @@ describe('StepCell', () => {
     parameterLock: null,
     swing: 0,
     selected: false,
+    mark: NO_MARK,
     onClick: vi.fn(),
     onSelect: vi.fn(),
   };
@@ -254,52 +265,121 @@ describe('StepCell', () => {
     });
   });
 
-  describe('Lock Badges', () => {
-    it('SC-L01: shows pitch badge for positive pitch lock', () => {
-      render(
-        <StepCell
-          {...defaultProps}
-          parameterLock={{ pitch: 5 }}
-        />
-      );
-      const badge = screen.getByText('↑');
-      expect(badge.classList.contains('pitch')).toBe(true);
-      expect(badge.getAttribute('title')).toContain('Pitch: +5');
+  describe('Lock Marks', () => {
+    const css = fs.readFileSync(path.resolve(__dirname, 'StepCell.css'), 'utf8');
+    /** The declarations of the first rule whose selector is exactly `selector`. */
+    const rule = (selector: string) => {
+      const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const match = new RegExp(`(?:^|\\n)${escaped}\\s*\\{([^}]*)\\}`).exec(css);
+      if (!match) throw new Error(`No rule for ${selector}`);
+      return match[1];
+    };
+    const cell = () => screen.getByRole('button');
+
+    it('SC-M01: an active cell carries its level as --note-velocity', () => {
+      render(<StepCell {...defaultProps} active mark={{ ...NOTE, level: 0.3 }} />);
+      expect(cell().style.getPropertyValue('--note-velocity')).toBe('0.3');
     });
 
-    it('SC-L02: shows pitch badge for negative pitch lock', () => {
-      render(
-        <StepCell
-          {...defaultProps}
-          parameterLock={{ pitch: -3 }}
-        />
-      );
-      const badge = screen.getByText('↓');
-      expect(badge.classList.contains('pitch')).toBe(true);
-      expect(badge.getAttribute('title')).toContain('Pitch: -3');
+    it('SC-M02: a step that is off carries no level', () => {
+      render(<StepCell {...defaultProps} />);
+      expect(cell().style.getPropertyValue('--note-velocity')).toBe('');
     });
 
-    it('SC-L03: shows volume badge for volume lock < 1', () => {
-      render(
-        <StepCell
-          {...defaultProps}
-          parameterLock={{ volume: 0.5 }}
-        />
+    it('SC-M03: the level is one gradient on the cell: accent up to the volume, the dim tint above', () => {
+      const fill = rule('.step-cell.active').replace(/\s+/g, ' ');
+      expect(fill).toContain(
+        'background: linear-gradient(to top, var(--note-velocity-accent) calc(var(--note-velocity, 1) * 100%), var(--note-velocity-dim) 0);',
       );
-      const badge = screen.getByText('−');
-      expect(badge.classList.contains('volume')).toBe(true);
-      expect(badge.getAttribute('title')).toContain('Volume: 50%');
+      // Hover and selection keep the level: neither replaces the fill.
+      expect(rule('.step-cell.active:hover')).not.toMatch(/background/);
+      expect(rule('.step-cell.active.selected')).not.toMatch(/background/);
     });
 
-    it('SC-L04: shows tie badge for tied notes', () => {
+    it('SC-M04: a pitch lock is a badge with an arrow and the semitones', () => {
+      const { rerender } = render(<StepCell {...defaultProps} active mark={{ ...NOTE, pitch: 7 }} />);
+      expect(screen.getByTestId('step-pitch-badge').textContent).toBe('↑7');
+      rerender(<StepCell {...defaultProps} active mark={{ ...NOTE, pitch: -5 }} />);
+      expect(screen.getByTestId('step-pitch-badge').textContent).toBe('↓5');
+      // The badge is decoration: the cell's label and tooltip carry the value.
+      expect(screen.getByTestId('step-pitch-badge').getAttribute('aria-hidden')).toBe('true');
+      expect(rule('.step-pitch-badge')).toMatch(/font-family:\s*var\(--font-mono\);\s*font-size:\s*10px;\s*font-weight:\s*600;/);
+    });
+
+    it('SC-M05: no badge without a pitch to show', () => {
+      render(<StepCell {...defaultProps} active mark={NOTE} parameterLock={{ volume: 0.5 }} />);
+      expect(screen.queryByTestId('step-pitch-badge')).toBeNull();
+    });
+
+    it('SC-M06: a tied cell is fused to the one before it by a bridge across the 3px gap', () => {
+      render(<StepCell {...defaultProps} active stepIndex={3} mark={{ ...NOTE, tieFromPrevious: true }} parameterLock={{ tie: true }} />);
+      expect(cell().classList.contains('tie')).toBe(true);
+      expect(cell().classList.contains('tie-next')).toBe(false);
+      expect(screen.getByTestId('step-tie-bridge')).toBeTruthy();
+      expect(cell().style.getPropertyValue('--tie-gap')).toBe('3px');
+      expect(rule('.step-cell.tie')).toMatch(/border-left-width:\s*0 !important;/);
+      const bridge = rule('.step-tie-bridge');
+      expect(bridge).toMatch(/left:\s*calc\(-1 \* var\(--tie-gap, 3px\)\);/);
+      expect(bridge).toMatch(/width:\s*var\(--tie-gap, 3px\);/);
+      // The bridge takes the cell's own fill and border colour.
+      expect(bridge).toMatch(/background:\s*inherit;/);
+      expect(bridge).toMatch(/border-color:\s*inherit;/);
+    });
+
+    it('SC-M07: the cell before a tie loses its right edge and draws no bridge of its own', () => {
+      render(<StepCell {...defaultProps} active mark={{ ...NOTE, tieToNext: true }} />);
+      expect(cell().classList.contains('tie-next')).toBe(true);
+      expect(cell().classList.contains('tie')).toBe(false);
+      expect(screen.queryByTestId('step-tie-bridge')).toBeNull();
+      expect(rule('.step-cell.tie-next')).toMatch(/border-right-width:\s*0 !important;/);
+    });
+
+    it('SC-M08: a tie across a page boundary bridges the page gap too', () => {
+      render(<StepCell {...defaultProps} active stepIndex={16} mark={{ ...NOTE, tieFromPrevious: true }} />);
+      expect(cell().style.getPropertyValue('--tie-gap')).toBe('11px');
+    });
+
+    it('SC-M09: the bridge follows swing, which moves odd steps to the right', () => {
+      // An odd, swung cell sits 4px further right at 50% swing: the gap grows.
+      const { rerender } = render(<StepCell {...defaultProps} active swing={50} stepIndex={3} mark={{ ...NOTE, tieFromPrevious: true }} />);
+      expect(cell().style.getPropertyValue('--tie-gap')).toBe('7px');
+      // An even cell after a swung one: the gap closes, and never goes negative.
+      rerender(<StepCell {...defaultProps} active swing={50} stepIndex={4} mark={{ ...NOTE, tieFromPrevious: true }} />);
+      expect(cell().style.getPropertyValue('--tie-gap')).toBe('0px');
+    });
+
+    it('SC-M10: an envelope-only lock is a corner fold', () => {
+      const { rerender } = render(<StepCell {...defaultProps} active mark={{ ...NOTE, envelopeOnly: true }} parameterLock={{ attack: 0.2 }} />);
+      expect(screen.getByTestId('step-envelope-fold')).toBeTruthy();
+      rerender(<StepCell {...defaultProps} active mark={NOTE} />);
+      expect(screen.queryByTestId('step-envelope-fold')).toBeNull();
+    });
+
+    it('SC-M11: a lock kept on a step that is off is dashed, with its badge dimmed', () => {
+      render(<StepCell {...defaultProps} mark={{ ...NO_MARK, keptLock: true, pitch: -12 }} parameterLock={{ pitch: -12 }} />);
+      expect(cell().classList.contains('kept-lock')).toBe(true);
+      expect(cell().classList.contains('active')).toBe(false);
+      expect(screen.getByTestId('step-pitch-badge').textContent).toBe('↓12');
+      expect(rule('.step-cell.kept-lock:not(.active)')).toMatch(/border-style:\s*dashed;/);
+      expect(rule('.step-cell:not(.active) .step-pitch-badge')).toMatch(/opacity:\s*0\.55;/);
+    });
+
+    it('SC-M12: the old encodings are gone: no lock border, coloured badge, contour or white wash', () => {
       render(
         <StepCell
           {...defaultProps}
-          parameterLock={{ tie: true }}
-        />
+          active
+          mark={{ ...NOTE, level: 0.5, pitch: 5, tieFromPrevious: true }}
+          parameterLock={{ pitch: 5, volume: 0.5, tie: true }}
+        />,
       );
-      const badge = screen.getByText('⌒');
-      expect(badge.classList.contains('tie')).toBe(true);
+      expect(cell().querySelector('.lock-badges, .lock-badge, .velocity-fill, .step-contour')).toBeNull();
+      expect(cell().classList.contains('has-tie')).toBe(false);
+      for (const selector of ['.lock-badge', '.velocity-fill', '.step-contour', '.has-tie']) {
+        expect(css).not.toContain(selector);
+      }
+      expect(css).not.toMatch(/\.step-cell(\.active)?\.has-lock\s*\{/);
+      expect(css).not.toContain('var(--color-purple)');
     });
   });
 });

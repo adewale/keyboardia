@@ -1,0 +1,39 @@
+/*
+ * The copy status line. Its anchor has no height, so the line never moves
+ * the grid: it is drawn upwards from the anchor into the 16px gap under the
+ * transport's border, and shows only while it has something to say.
+ */
+.copy-status-anchor {
+  position: relative;
+  height: 0;
+}
+
+.copy-status {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 16px;
+  max-width: 100%;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.copy-status:empty {
+  display: none;
+}
+
+.copy-status svg {
+  flex: none;
+  color: var(--color-text-muted);
+}
+
+.copy-status b {
+  font-weight: 600;
+}

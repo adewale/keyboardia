@@ -163,6 +163,35 @@
   --color-on-purple: #ffffff;
   --color-on-pink: #000000;
 
+  /* ===== OPEN-VIEW STATE =====
+   * A state box that is on because its view is open (a row's Notes or Tools
+   * box, a selected tab) fills light. It carries no hue, so it never reads as
+   * an instrument category or as the orange of the notes. Mute and solo keep
+   * red and yellow. */
+  --color-state-on: #e6e6e6;
+  --color-state-on-ink: #121212;
+
+  /* ===== NOTE LEVEL =====
+   * A note's volume is how full its cell or bar is: the accent up to the
+   * volume, this dim tint above it. The gradient itself is written on the
+   * cell and the bar, beside their own --note-velocity. */
+  --note-velocity-accent: var(--color-accent);
+  --note-velocity-dim: color-mix(in srgb, var(--color-accent) 32%, var(--color-surface-elevated));
+
+  /* ===== PIANO ROLL =====
+   * A dark keyboard, so the notes are the brightest marks in the dock. */
+  --piano-key-white: #2c2c2c;
+  --piano-key-white-hover: #363636;
+  --piano-key-black: #121212;
+  --piano-key-black-hover: #1f1f1f;
+  --piano-key-label: var(--color-text-muted);
+  --piano-key-surface: #1a1a1a;
+  --piano-grid-step: rgb(255 255 255 / 4.5%);
+  --piano-grid-beat: rgb(255 255 255 / 10%);
+  --piano-grid-bar: rgb(255 255 255 / 22%);
+  --piano-grid-octave: rgb(255 255 255 / 16%);
+  --piano-grid-black-row: rgb(0 0 0 / 22%);
+
   /* ===== INSTRUMENT CATEGORY COLORS ===== */
   /* Semantic aliases for instrument picker */
   --color-drums: var(--color-orange);
@@ -185,8 +214,10 @@
 
   /* ===== 8. LAYOUT DIMENSIONS ===== */
   /* MEDIUM-6: Centralized layout values to avoid magic numbers */
-  /* Track-left width includes: drag(20) + name(100) + mute(36) + solo(36) + transpose(60) + badge(36) + steps(60) + pitch(36) + velocity(36) + tools(36) + gaps */
-  --track-left-width: 512px;
+  /* The control tile (specs/PIANO-ROLL-DOCK.md): 6 x 39 - 3, six step
+     pitches less one gap. One width for the control column, the ruler
+     spacer, the dock's left panel and the roll's keyboard. */
+  --track-left-width: 231px;
   --flex-gap: 8px;
 
   /* ===== 9. MOTION ===== */

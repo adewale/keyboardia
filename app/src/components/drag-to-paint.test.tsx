@@ -23,6 +23,8 @@ const stepProps = {
   parameterLock: null,
   swing: 0,
   selected: false,
+  // A step that is off and stores no lock draws no mark.
+  mark: { level: null, pitch: null, tieFromPrevious: false, tieToNext: false, envelopeOnly: false, keptLock: false },
   onClick: vi.fn(),
   onSelect: vi.fn(),
 };

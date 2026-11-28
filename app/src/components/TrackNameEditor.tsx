@@ -9,9 +9,11 @@
  * - Double-click enters edit mode (cancels preview)
  * - Enter saves, Escape cancels
  * - Auto-focus and select-all on edit start
+ * - A name wider than its box is marked `clipped` (the row fades it out) and
+ *   its tooltip then starts with the full name
  */
 
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
 
 export interface TrackNameEditorProps {
   /** Current track name */
@@ -26,12 +28,17 @@ export interface TrackNameEditorProps {
   onSave: (name: string) => void;
   /** Callback for single-click preview (fires after 200ms delay) */
   onPreview: () => void;
-  /** Optional override for single-click behavior (e.g., toggle landscape drawer) */
+  /** Optional override for single-click behavior (e.g., the landscape dock's Track pane) */
   onClickOverride?: () => void;
-  /** Disclosure state when the name opens a landscape drawer */
+  /** Disclosure state when the name discloses something (the landscape dock) */
   disclosureExpanded?: boolean;
-  /** ID of the landscape drawer controlled by the name */
+  /** ID of the element the name discloses */
   disclosureControls?: string;
+  /**
+   * A rename asked for from elsewhere (the dock's Rename): each new number
+   * starts an inline edit, as a double-click does.
+   */
+  editRequest?: number;
 }
 
 /**
@@ -59,11 +66,41 @@ export function TrackNameEditor({
   onClickOverride,
   disclosureExpanded,
   disclosureControls,
+  editRequest,
 }: TrackNameEditorProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [editingValue, setEditingValue] = useState('');
+  const handledEditRequestRef = useRef(editRequest);
+  useEffect(() => {
+    if (editRequest === undefined || editRequest === handledEditRequestRef.current) return;
+    handledEditRequestRef.current = editRequest;
+    if (!canRename) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Intentional: a rename asked for from the dock starts the same inline edit a double-click does
+    setEditingValue(name);
+    setIsEditing(true);
+  }, [editRequest, canRename, name]);
   const clickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const displayRef = useRef<HTMLSpanElement>(null);
+  // Clipping is measured, not guessed from the name's length: the text is
+  // wider than its box. Re-measured when the name changes, when the box is
+  // resized (desktop and landscape give it different widths) and once the
+  // fonts have loaded.
+  const [isClipped, setIsClipped] = useState(false);
+  useLayoutEffect(() => {
+    const element = displayRef.current;
+    if (!element) return;
+    const measure = () => setIsClipped(element.scrollWidth > element.clientWidth + 0.5);
+    measure();
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
+    observer?.observe(element);
+    let cancelled = false;
+    void document.fonts?.ready.then(() => { if (!cancelled) measure(); });
+    return () => {
+      cancelled = true;
+      observer?.disconnect();
+    };
+  }, [name, isEditing]);
 
   // Focus and select all when entering edit mode
   useEffect(() => {
@@ -146,9 +183,11 @@ export function TrackNameEditor({
   const tooltip = (() => {
     const isRenamed = name !== instrumentName;
     const debugInfo = `ID: ${sampleId}`;
-    return isRenamed
+    const details = isRenamed
       ? `Instrument: ${instrumentName}\n${debugInfo}\nDouble-click to rename`
       : `${debugInfo}\nDouble-click to rename`;
+    // A clipped name cannot be read in the row, so its tooltip leads with it.
+    return isClipped ? `${name}\n${details}` : details;
   })();
 
   if (isEditing) {
@@ -168,7 +207,8 @@ export function TrackNameEditor({
 
   return (
     <span
-      className="track-name"
+      ref={displayRef}
+      className={isClipped ? 'track-name clipped' : 'track-name'}
       title={tooltip}
       onClick={handleClick}
       onDoubleClick={canRename ? handleDoubleClick : undefined}

@@ -9,7 +9,7 @@ afterEach(() => {
 });
 
 describe('TrackNameEditor disclosure behavior', () => {
-  it('exposes landscape drawer state and supports immediate keyboard activation', () => {
+  it('exposes the landscape dock disclosure state and supports immediate keyboard activation', () => {
     const onClickOverride = vi.fn();
     render(
       <TrackNameEditor
@@ -21,13 +21,13 @@ describe('TrackNameEditor disclosure behavior', () => {
         onPreview={vi.fn()}
         onClickOverride={onClickOverride}
         disclosureExpanded={false}
-        disclosureControls="track-drawer-track-1"
+        disclosureControls="editor-dock"
       />,
     );
 
     const trigger = screen.getByRole('button', { name: 'Kick' });
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
-    expect(trigger.getAttribute('aria-controls')).toBe('track-drawer-track-1');
+    expect(trigger.getAttribute('aria-controls')).toBe('editor-dock');
 
     fireEvent.keyDown(trigger, { key: 'Enter' });
     expect(onClickOverride).toHaveBeenCalledOnce();
@@ -60,5 +60,46 @@ describe('TrackNameEditor tooltip', () => {
 
     expect(trigger.getAttribute('title'))
       .toBe('Instrument: Kick\nID: kick\nDouble-click to rename');
+  });
+});
+
+describe('TrackNameEditor rename request', () => {
+  function editor(editRequest: number | undefined, canRename = true) {
+    return (
+      <TrackNameEditor
+        name="Bass"
+        instrumentName="Bass"
+        sampleId="synth:bass"
+        canRename={canRename}
+        onSave={vi.fn()}
+        onPreview={vi.fn()}
+        editRequest={editRequest}
+      />
+    );
+  }
+
+  it('starts an inline rename when a new request arrives, not on mount', () => {
+    const { rerender } = render(editor(undefined));
+    expect(screen.queryByRole('textbox')).toBeNull();
+
+    rerender(editor(1));
+    const input = screen.getByRole('textbox') as HTMLInputElement;
+    expect(input.value).toBe('Bass');
+    expect(document.activeElement).toBe(input);
+
+    // The same request does not reopen the edit once it is dismissed.
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(screen.queryByRole('textbox')).toBeNull();
+    rerender(editor(1));
+    expect(screen.queryByRole('textbox')).toBeNull();
+    rerender(editor(2));
+    expect(screen.getByRole('textbox')).toBeTruthy();
+  });
+
+  it('ignores a request it was mounted with, and one it may not act on', () => {
+    const { rerender } = render(editor(3));
+    expect(screen.queryByRole('textbox')).toBeNull();
+    rerender(editor(4, false));
+    expect(screen.queryByRole('textbox')).toBeNull();
   });
 });

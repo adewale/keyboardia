@@ -96,13 +96,13 @@ export interface EffectsState {
  * Scale state for Key Assistant (Phase 29E).
  * Synced across multiplayer for harmonic coordination.
  *
- * When scale lock is enabled, all players' ChromaticGrids are constrained
+ * When scale lock is enabled, all players' piano rolls are constrained
  * to the same scale, enabling harmonic safety across the ensemble.
  */
 export interface ScaleState {
   root: string;       // Root note: 'C', 'C#', 'D', etc.
   scaleId: string;    // Scale identifier: 'minor-pentatonic', 'major', 'dorian', etc.
-  locked: boolean;    // Whether scale lock is active (constrains ChromaticGrid)
+  locked: boolean;    // Whether scale lock is active (constrains the piano roll)
 }
 
 /**
@@ -111,8 +111,9 @@ export interface ScaleState {
  *
  * Includes:
  * - Standard: 4, 8, 16, 32, 64, 128 (powers of 2)
- * - Triplets: 3, 6, 12, 24, 48, 96 (divisible by 3)
- * - Polyrhythmic: 5, 7, 9, 10, 11, 13, 14, 15, 18, 20, 21, 27, 28, 36 (for complex rhythms)
+ * - Groups of 3: 3, 6, 12, 24, 48, 96. A step is always a sixteenth, so
+ *   these are 3-based lengths (12 steps is a bar of 3/4), not triplets.
+ * - Odd lengths: 5, 7, 9, 10, 11, 13, 14, 15, 18, 20, 21, 27, 28, 36
  *
  * See specs/POLYRHYTHM-SUPPORT.md for full documentation.
  */
