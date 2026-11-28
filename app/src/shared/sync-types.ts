@@ -111,8 +111,9 @@ export interface ScaleState {
  *
  * Includes:
  * - Standard: 4, 8, 16, 32, 64, 128 (powers of 2)
- * - Triplets: 3, 6, 12, 24, 48, 96 (divisible by 3)
- * - Polyrhythmic: 5, 7, 9, 10, 11, 13, 14, 15, 18, 20, 21, 27, 28, 36 (for complex rhythms)
+ * - Groups of 3: 3, 6, 12, 24, 48, 96. A step is always a sixteenth, so
+ *   these are 3-based lengths (12 steps is a bar of 3/4), not triplets.
+ * - Odd lengths: 5, 7, 9, 10, 11, 13, 14, 15, 18, 20, 21, 27, 28, 36
  *
  * See specs/POLYRHYTHM-SUPPORT.md for full documentation.
  */

@@ -1,66 +1,11 @@
 import { memo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { STEP_COUNT_OPTIONS } from '../types';
+import { STEP_COUNT_GROUPS, stepCountLabel } from './step-count-labels';
 import { useDropdownMenu } from '../hooks/useDropdownMenu';
 import { Check, ChevronDown, ChevronUp } from '../icons';
 import './Dropdown.css';
 import './StepCountDropdown.css';
-
-/**
- * Step count categories with labels for the grouped dropdown
- * See specs/PHASE-31-UI-ENHANCEMENTS.md for full documentation
- */
-const STEP_CATEGORIES = {
-  standard: {
-    label: 'Standard',
-    values: [4, 8, 16, 32, 64, 128] as const,
-  },
-  triplet: {
-    label: 'Triplet',
-    values: [3, 6, 12, 24, 48, 96] as const,
-  },
-  polyrhythmic: {
-    label: 'Polyrhythmic',
-    values: [5, 7, 9, 10, 11, 13, 14, 15, 18, 20, 21, 27, 28, 36] as const,
-  },
-} as const;
-
-type CategoryKey = keyof typeof STEP_CATEGORIES;
-
-/**
- * Short labels for each step count value
- */
-const STEP_LABELS: Record<number, string> = {
-  // Standard
-  4: '¼ bar',
-  8: '½ bar',
-  16: '1 bar',
-  32: '2 bars',
-  64: '4 bars',
-  128: '8 bars',
-  // Triplet
-  3: 'triplet',
-  6: '½ triplet',
-  12: '1 bar',
-  24: 'trap hats',
-  48: '3 bars',
-  96: '6 bars',
-  // Polyrhythmic
-  5: '5-let',
-  7: '7-let',
-  9: '9-let',
-  10: '5:4',
-  11: 'prime',
-  13: 'prime',
-  14: '7×2',
-  15: '5×3',
-  18: '6×3',
-  20: '5:4 bar',
-  21: '7×3',
-  27: '3³',
-  28: '7×4',
-  36: '6×6',
-};
 
 interface StepCountDropdownProps {
   value: number;
@@ -94,7 +39,7 @@ export const StepCountDropdown = memo(function StepCountDropdown({
     close();
   }, [onChange, close]);
 
-  const currentLabel = STEP_LABELS[value] || `${value}`;
+  const currentLabel = stepCountLabel(value);
 
   // Menu rendered via portal to escape overflow containers
   const menu = isOpen
@@ -109,11 +54,9 @@ export const StepCountDropdown = memo(function StepCountDropdown({
             left: menuPosition.left,
           }}
         >
-          {(Object.keys(STEP_CATEGORIES) as CategoryKey[]).map(categoryKey => {
-            const category = STEP_CATEGORIES[categoryKey];
-
+          {STEP_COUNT_GROUPS.map(category => {
             return (
-              <div key={categoryKey} className="dropdown-category menu-category">
+              <div key={category.key} className="dropdown-category menu-category">
                 <div className="dropdown-category-header category-header">
                   <span className="dropdown-category-label category-label">{category.label}</span>
                 </div>
@@ -123,7 +66,7 @@ export const StepCountDropdown = memo(function StepCountDropdown({
                     // Only show values that are in STEP_COUNT_OPTIONS
                     if (!STEP_COUNT_OPTIONS.includes(stepValue)) return null;
                     const isSelected = stepValue === value;
-                    const label = STEP_LABELS[stepValue];
+                    const label = stepCountLabel(stepValue);
 
                     return (
                       <button
