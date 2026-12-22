@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { platform, release } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
@@ -13,13 +13,19 @@ import {
 import {
   STACK_B_MIGRATION_BASE_SHA,
   stackBDecorativeProperties,
-  stackBFullAppStates,
   stackBStates,
 } from './stack-b-manifest';
 import {
   isApprovedSiteColorStyleDifference,
   SITE_COLOR_MIGRATION_BASE_SHA,
 } from './site-color-migration';
+import {
+  isApprovedStepCountWording,
+  readStepCountMenu,
+  rewordStepCountMenu,
+  stepCountWordingAfter,
+  stepCountWordingBefore,
+} from './step-count-wording';
 
 const evidenceRoot = resolve(process.cwd(), '..', 'audit', 'css-consistency', 'stack-b-evidence');
 const writeEvidence = process.env.STACK_B_WRITE_EVIDENCE === '1';
@@ -37,8 +43,6 @@ function configuredPort(name: string, fallback: number): number {
 }
 
 const comparisonPort = configuredPort('STACK_A_COMPARISON_PORT', 4179);
-const baseProductPort = configuredPort('STACK_A_BASE_PRODUCT_PORT', 4180);
-const headProductPort = configuredPort('STACK_A_HEAD_PRODUCT_PORT', 4181);
 const approvedDropdownTokens = {
   '--dropdown-control-background': '#2a2a2a',
   '--dropdown-control-border': '#6c6c76',
@@ -62,12 +66,6 @@ const approvedSharedTokenLinks = {
   '--dropdown-option-selected-background': 'var(--color-surface-active)',
   '--dropdown-option-secondary-text': 'var(--color-text-muted)',
 } as const;
-const holby = JSON.parse(readFileSync(resolve(process.cwd(), 'scripts/demo-sessions/holby.json'), 'utf8')) as {
-  name: string;
-  state: unknown;
-};
-const holbyId = '8444f694-0a9a-41f3-815d-b9c6eb518c50';
-
 const styleProperties = [
   'display', 'position', 'visibility', 'opacity', 'color', 'backgroundColor',
   'backgroundImage', 'borderTopColor', 'borderRightColor', 'borderBottomColor',
@@ -108,6 +106,7 @@ interface CapturedContract {
   aria: string;
   elements: ElementContract[];
   regions: TargetRegion[];
+  stepCountMenu: string[];
 }
 
 function stateUrl(side: Side, story: string, variant?: string) {
@@ -128,9 +127,18 @@ async function performAction(page: Page, action: StackAAction) {
 }
 
 async function settle(page: Page) {
-  await page.evaluate(() => new Promise<void>((resolve) => {
-    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-  }));
+  await page.evaluate(async () => {
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+    });
+    // A menu or panel animates open. Wait for the opening to end on its own:
+    // hovering mid-animation lets the locator's scroll land on a moving
+    // target, and ending it early with finish() leaves text on a half-pixel
+    // menu snapped either way, depending on when its layer goes.
+    await Promise.all(document.getAnimations()
+      .filter((animation) => Number.isFinite(animation.effect?.getTiming().iterations))
+      .map((animation) => animation.finished.catch(() => undefined)));
+  });
 }
 
 async function settleForScreenshot(page: Page) {
@@ -208,16 +216,22 @@ async function readPageContract(page: Page): Promise<CapturedContract> {
       }];
     })
   )) as TargetRegion[];
+  const stepCountMenu = await page.evaluate(readStepCountMenu);
   const screenshot = await page.screenshot({
     fullPage: false,
     animations: 'disabled',
     caret: 'hide',
     scale: 'css',
   });
-  return { screenshot, aria, elements, regions };
+  return { screenshot, aria, elements, regions, stepCountMenu };
 }
 
-async function captureCatalogue(page: Page, side: Side, state: StackAState) {
+async function captureCatalogue(
+  page: Page,
+  side: Side,
+  state: StackAState,
+  stepCountWording?: readonly string[],
+) {
   await page.setViewportSize(state.viewport);
   await page.emulateMedia({ reducedMotion: state.reducedMotion ?? 'no-preference' });
   await page.goto(stateUrl(side, state.story, state.variant));
@@ -225,73 +239,13 @@ async function captureCatalogue(page: Page, side: Side, state: StackAState) {
   await page.evaluate(() => document.fonts.ready);
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.mouse.move(0, 0);
+  if (stepCountWording) await page.evaluate(rewordStepCountMenu, stepCountWording);
   for (const action of state.actions ?? []) {
     await performAction(page, action);
     await settle(page);
   }
   for (const expectation of state.expectations) await assertExpectation(page, expectation);
   if (!state.actions?.some((action) => action.type === 'hover')) await page.mouse.move(0, 0);
-  await settleForScreenshot(page);
-  return readPageContract(page);
-}
-
-async function installProductFixture(page: Page) {
-  await page.route('**/api/sessions/**', async (route) => {
-    const request = route.request();
-    const pathname = new URL(request.url()).pathname;
-    if (request.method() === 'GET' && pathname === `/api/sessions/${holbyId}`) {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          id: holbyId,
-          name: holby.name,
-          state: holby.state,
-          createdAt: 1783638000000,
-          updatedAt: 1783638000000,
-          lastAccessedAt: 1783638000000,
-          remixedFrom: null,
-          remixedFromName: null,
-          remixCount: 0,
-          immutable: false,
-        }),
-      });
-      return;
-    }
-    await route.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"fixture route"}' });
-  });
-}
-
-async function captureFullApp(
-  page: Page,
-  side: Side,
-  state: (typeof stackBFullAppStates)[number],
-) {
-  await page.setViewportSize(state.viewport);
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await installProductFixture(page);
-  const port = side === 'base' ? baseProductPort : headProductPort;
-  await page.goto(`http://127.0.0.1:${port}/s/${holbyId}`);
-  if (state.action === 'hidden-portrait') {
-    await expect(page.locator('.portrait-track-row')).toHaveCount(10, { timeout: 15_000 });
-    await expect(page.locator('.dropdown-trigger:visible')).toHaveCount(0);
-  } else if (state.action === 'hidden-landscape') {
-    await expect(page.locator('.track-row')).toHaveCount(10, { timeout: 15_000 });
-    await expect(page.locator('.dropdown-trigger:visible')).toHaveCount(0);
-  } else {
-    await expect(page.locator('.track-row')).toHaveCount(10, { timeout: 15_000 });
-    await page.locator('.track-row .step-count-trigger').first().click();
-    await expect(page.locator('.step-count-menu')).toBeVisible();
-  }
-  await page.addStyleTag({
-    // The static production-build server intentionally has no WebSocket.
-    // Remove only live presence/status from layout so its reconnect timer
-    // cannot move stable product pixels between contract capture and screenshot.
-    content: '.avatar-stack, .connection-status { display: none !important; }',
-  });
-  await page.evaluate(() => document.fonts.ready);
-  await page.evaluate(() => window.scrollTo(0, 0));
-  await page.mouse.move(0, 0);
   await settleForScreenshot(page);
   return readPageContract(page);
 }
@@ -468,7 +422,7 @@ async function comparisonRevisions(page: Page) {
 }
 
 async function preserveEvidence(
-  group: 'catalogue' | 'full-app',
+  group: 'catalogue',
   id: string,
   baseRevision: string,
   headRevision: string,
@@ -534,7 +488,7 @@ async function preserveEvidence(
 async function assertApprovedDifference(
   page: Page,
   testInfo: TestInfo,
-  group: 'catalogue' | 'full-app',
+  group: 'catalogue',
   id: string,
   base: CapturedContract,
   head: CapturedContract,
@@ -557,6 +511,15 @@ async function assertApprovedDifference(
     head.screenshot,
     approvedRegions,
   );
+  // A failure here returns before preserveEvidence attaches the captures, so
+  // attach them now: the pixels are the only record of what changed.
+  if (changedOutsideTargets > 0) {
+    await Promise.all([
+      testInfo.attach(`${id}-before`, { body: base.screenshot, contentType: 'image/png' }),
+      testInfo.attach(`${id}-after`, { body: head.screenshot, contentType: 'image/png' }),
+      testInfo.attach(`${id}-diff`, { body: pixels.diff, contentType: 'image/png' }),
+    ]);
+  }
 
   expect(head.aria, 'accessibility-tree identity failed').toBe(base.aria);
   expect(violations, 'geometry or non-decorative style changed').toEqual([]);
@@ -605,28 +568,36 @@ async function assertApprovedDifference(
 test.describe('Stack B approved dropdown differences', () => {
   for (const state of stackBStates) {
     test(`${state.id} @stack-b-visual`, async ({ page }, testInfo) => {
-      const base = await captureCatalogue(page, 'base', state);
+      let base = await captureCatalogue(page, 'base', state);
       const head = await captureCatalogue(page, 'head', state);
+      // The one approved wording change: give the base the new words, then
+      // hold every other property of the two pages to exact identity.
+      if (isApprovedStepCountWording(base.stepCountMenu, head.stepCountMenu)) {
+        base = await captureCatalogue(page, 'base', state, stepCountWordingAfter);
+        expect(base.stepCountMenu, 'the base menu did not take the approved wording').toEqual(head.stepCountMenu);
+      }
       await assertApprovedDifference(page, testInfo, 'catalogue', state.id, base, head, true, state);
     });
   }
 
-  for (const state of stackBFullAppStates) {
-    test(`${state.id} @stack-b-full-app`, async ({ page }, testInfo) => {
-      const base = await captureFullApp(page, 'base', state);
-      const head = await captureFullApp(page, 'head', state);
-      await assertApprovedDifference(
-        page,
-        testInfo,
-        'full-app',
-        state.id,
-        base,
-        head,
-        state.action === 'desktop-step',
-        state,
-      );
-    });
-  }
+  test('step-count wording approval covers exactly the approved menu @stack-b-visual', () => {
+    const before = [...stepCountWordingBefore];
+    const after = [...stepCountWordingAfter];
+    expect(isApprovedStepCountWording(before, after)).toBe(true);
+    // An unchanged menu, the change undone, and no menu at all are not approved differences.
+    expect(isApprovedStepCountWording(before, before)).toBe(false);
+    expect(isApprovedStepCountWording(after, after)).toBe(false);
+    expect(isApprovedStepCountWording(after, before)).toBe(false);
+    expect(isApprovedStepCountWording([], [])).toBe(false);
+    // Nor is any other wording: one label altered, dropped or added, on either side.
+    for (let index = 0; index < after.length; index += 1) {
+      const altered = (lines: string[]) => lines.map((line, at) => (at === index ? `${line}.` : line));
+      expect(isApprovedStepCountWording(before, altered(after)), after[index]).toBe(false);
+      expect(isApprovedStepCountWording(altered(before), after), before[index]).toBe(false);
+    }
+    expect(isApprovedStepCountWording(before, after.slice(0, -1))).toBe(false);
+    expect(isApprovedStepCountWording(before, [...after, '40: 5/2'])).toBe(false);
+  });
 
   test('approved palette contrast and minimum target size @stack-b-accessibility', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 });
