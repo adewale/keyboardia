@@ -64,6 +64,7 @@ const protectedHarnessPaths = [
   'app/identity/stack-a-mobile-behavior.spec.ts',
   'app/identity/stack-b-manifest.ts',
   'app/identity/stack-b-visual.spec.ts',
+  'app/identity/step-count-wording.ts',
   'app/identity/test-title-inventory.txt',
   'app/playwright.stack-a.config.ts',
   'app/scripts/build-stack-b-contact-sheets.mjs',

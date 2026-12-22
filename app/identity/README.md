@@ -64,6 +64,16 @@ their own evidence. While a harness change is authorised, both revisions are
 rendered with the catalogue under review, so a catalogue edit is not reported
 as a product change.
 
+## Approved wording: the step-count menu
+
+One product change is approved in advance: the step-count menu's new labels
+(issue #118), in `step-count-wording.ts`. When the base shows exactly the old
+menu text and the head exactly the new, the gate rewrites the text on the base
+page and then compares accessibility tree, styles, geometry and pixels as
+strictly as for any other state. Any other wording, or anything else that
+changes with it, fails. The approval expires by itself once the new wording is
+in the merge base; delete the file in the next harness change after that.
+
 ## Retired: whole-product states
 
 The Stack B pilot also compared eight states of the production build, base

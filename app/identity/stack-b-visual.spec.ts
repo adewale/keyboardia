@@ -19,6 +19,13 @@ import {
   isApprovedSiteColorStyleDifference,
   SITE_COLOR_MIGRATION_BASE_SHA,
 } from './site-color-migration';
+import {
+  isApprovedStepCountWording,
+  readStepCountMenu,
+  rewordStepCountMenu,
+  stepCountWordingAfter,
+  stepCountWordingBefore,
+} from './step-count-wording';
 
 const evidenceRoot = resolve(process.cwd(), '..', 'audit', 'css-consistency', 'stack-b-evidence');
 const writeEvidence = process.env.STACK_B_WRITE_EVIDENCE === '1';
@@ -99,6 +106,7 @@ interface CapturedContract {
   aria: string;
   elements: ElementContract[];
   regions: TargetRegion[];
+  stepCountMenu: string[];
 }
 
 function stateUrl(side: Side, story: string, variant?: string) {
@@ -208,16 +216,22 @@ async function readPageContract(page: Page): Promise<CapturedContract> {
       }];
     })
   )) as TargetRegion[];
+  const stepCountMenu = await page.evaluate(readStepCountMenu);
   const screenshot = await page.screenshot({
     fullPage: false,
     animations: 'disabled',
     caret: 'hide',
     scale: 'css',
   });
-  return { screenshot, aria, elements, regions };
+  return { screenshot, aria, elements, regions, stepCountMenu };
 }
 
-async function captureCatalogue(page: Page, side: Side, state: StackAState) {
+async function captureCatalogue(
+  page: Page,
+  side: Side,
+  state: StackAState,
+  stepCountWording?: readonly string[],
+) {
   await page.setViewportSize(state.viewport);
   await page.emulateMedia({ reducedMotion: state.reducedMotion ?? 'no-preference' });
   await page.goto(stateUrl(side, state.story, state.variant));
@@ -225,6 +239,7 @@ async function captureCatalogue(page: Page, side: Side, state: StackAState) {
   await page.evaluate(() => document.fonts.ready);
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.mouse.move(0, 0);
+  if (stepCountWording) await page.evaluate(rewordStepCountMenu, stepCountWording);
   for (const action of state.actions ?? []) {
     await performAction(page, action);
     await settle(page);
@@ -553,11 +568,36 @@ async function assertApprovedDifference(
 test.describe('Stack B approved dropdown differences', () => {
   for (const state of stackBStates) {
     test(`${state.id} @stack-b-visual`, async ({ page }, testInfo) => {
-      const base = await captureCatalogue(page, 'base', state);
+      let base = await captureCatalogue(page, 'base', state);
       const head = await captureCatalogue(page, 'head', state);
+      // The one approved wording change: give the base the new words, then
+      // hold every other property of the two pages to exact identity.
+      if (isApprovedStepCountWording(base.stepCountMenu, head.stepCountMenu)) {
+        base = await captureCatalogue(page, 'base', state, stepCountWordingAfter);
+        expect(base.stepCountMenu, 'the base menu did not take the approved wording').toEqual(head.stepCountMenu);
+      }
       await assertApprovedDifference(page, testInfo, 'catalogue', state.id, base, head, true, state);
     });
   }
+
+  test('step-count wording approval covers exactly the approved menu @stack-b-visual', () => {
+    const before = [...stepCountWordingBefore];
+    const after = [...stepCountWordingAfter];
+    expect(isApprovedStepCountWording(before, after)).toBe(true);
+    // An unchanged menu, the change undone, and no menu at all are not approved differences.
+    expect(isApprovedStepCountWording(before, before)).toBe(false);
+    expect(isApprovedStepCountWording(after, after)).toBe(false);
+    expect(isApprovedStepCountWording(after, before)).toBe(false);
+    expect(isApprovedStepCountWording([], [])).toBe(false);
+    // Nor is any other wording: one label altered, dropped or added, on either side.
+    for (let index = 0; index < after.length; index += 1) {
+      const altered = (lines: string[]) => lines.map((line, at) => (at === index ? `${line}.` : line));
+      expect(isApprovedStepCountWording(before, altered(after)), after[index]).toBe(false);
+      expect(isApprovedStepCountWording(altered(before), after), before[index]).toBe(false);
+    }
+    expect(isApprovedStepCountWording(before, after.slice(0, -1))).toBe(false);
+    expect(isApprovedStepCountWording(before, [...after, '40: 5/2'])).toBe(false);
+  });
 
   test('approved palette contrast and minimum target size @stack-b-accessibility', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 });
