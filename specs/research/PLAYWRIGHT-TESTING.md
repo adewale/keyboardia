@@ -34,7 +34,7 @@ Set `USE_MOCK_API=1` for deterministic local/session-contract coverage. The Vite
 - Required-manifest and remaining-offline runs are both blocking, use zero retries, and use separate output, JSON, and HTML paths so one run cannot erase another's diagnostics.
 - The Wrangler-backed collaboration/session contract requires exactly 17 ordinary Chromium passes; mock mode is not accepted as WebSocket or Durable Object evidence.
 - Motion tests open production controls; injecting synthetic CSS fixtures is not acceptable evidence.
-- Deterministic Holby visual tests run on `macos-14` against macOS-only baselines and require two ordinary passes with zero retries/skips.
+- Deterministic Holby visual tests run on `macos-15` against macOS-only baselines and require three ordinary passes with zero retries/skips.
 - Traces, screenshots, videos, JSON, and HTML reports are retained whenever the E2E job fails.
 
 ## Configuration
