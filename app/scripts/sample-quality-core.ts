@@ -429,6 +429,16 @@ export function calculateSpectralMetrics(
   return { centroidHz: weighted / total, highFrequencyRatio: high / total };
 }
 
+// Interpolate a local maximum rather than quantizing pitch to whole samples.
+function peakLag(values: Float64Array, lag: number, min: number, max: number): number {
+  if (lag <= min || lag >= max) return lag;
+  const left = values[lag - 1];
+  const right = values[lag + 1];
+  const curvature = left - 2 * values[lag] + right;
+  if (curvature >= -1e-12) return lag;
+  return lag + Math.max(-0.5, Math.min(0.5, 0.5 * (left - right) / curvature));
+}
+
 export function estimatePitch(
   mono: Float32Array,
   sampleRate: number,
@@ -449,8 +459,9 @@ export function estimatePitch(
   const mean = calculateMean(mono, start, start + size);
   let energy = 0;
   for (let i = 0; i < size; i++) {
-    const window = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / Math.max(1, size - 1));
-    const value = (mono[start + i] - mean) * window;
+    // Compare the overlap itself. A Hann envelope biases long periods
+    // toward shorter lags even on a perfectly periodic input.
+    const value = mono[start + i] - mean;
     segment[i] = value;
     energy += value * value;
   }
@@ -460,6 +471,7 @@ export function estimatePitch(
   const expectedLag = sampleRate / expectedFrequency;
   const minLag = Math.max(2, Math.floor(expectedLag * 0.75));
   const maxLag = Math.min(Math.ceil(expectedLag * 1.25), Math.floor(size / 2));
+  const scores = new Float64Array(maxLag + 1);
   let bestLag = 0;
   let bestCorrelation = 0;
   for (let lag = minLag; lag <= maxLag; lag++) {
@@ -475,13 +487,14 @@ export function estimatePitch(
       e2 += b * b;
     }
     const corr = sum / Math.sqrt(Math.max(1e-20, e1 * e2));
+    scores[lag] = corr;
     if (corr > bestCorrelation) {
       bestCorrelation = corr;
       bestLag = lag;
     }
   }
   if (bestLag <= 0) return { midi: null, frequencyHz: null, rawCents: null, foldedCents: null, confidence: 0 };
-  const frequencyHz = sampleRate / bestLag;
+  const frequencyHz = sampleRate / peakLag(scores, bestLag, minLag, maxLag);
   const midi = frequencyToMidi(frequencyHz);
   const rawCents = (midi - midiNote) * 100;
   return {
@@ -565,14 +578,7 @@ export function estimateAbsolutePitch(
   if (!Number.isFinite(confidence) || confidence <= 0) {
     return { midi: null, frequencyHz: null, rawCents: null, foldedCents: null, confidence: 0 };
   }
-  const before = nsdf[Math.max(minLag, bestLag - 1)];
-  const center = nsdf[bestLag];
-  const after = nsdf[Math.min(maxLag, bestLag + 1)];
-  const denominator = before - 2 * center + after;
-  const offset = Math.abs(denominator) > 1e-12
-    ? Math.max(-0.5, Math.min(0.5, 0.5 * (before - after) / denominator))
-    : 0;
-  const refinedLag = bestLag + offset;
+  const refinedLag = peakLag(nsdf, bestLag, minLag, maxLag);
   const frequencyHz = sampleRate / refinedLag;
   const midi = frequencyToMidi(frequencyHz);
   const rawCents = (midi - midiNote) * 100;

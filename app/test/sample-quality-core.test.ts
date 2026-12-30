@@ -208,3 +208,12 @@ describe('sample quality core', () => {
     expect(classifySampleIssues(lossy).map(issue => issue.code)).toContain('HOT_PEAK');
   });
 });
+
+it.each([36, 52, 69, 86, 89, 94])('resolves fractional periods without hiding detuning for MIDI %i', midi => {
+  for (const detune of [-18, 0, 26]) {
+    const data = sine(midi + detune / 100);
+    const pitch = estimatePitch(data, 44100, midi, 0, data.length - 1);
+    expect(pitch.confidence).toBeGreaterThan(0.8);
+    expect(Math.abs((pitch.rawCents ?? 999) - detune)).toBeLessThan(1);
+  }
+});

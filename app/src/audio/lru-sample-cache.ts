@@ -192,16 +192,14 @@ export class LRUSampleCache {
       return;
     }
 
-    // If key exists, update it
+    // Give replacements the same admission checks as insertions. Detach
+    // only the old bytes, keeping owners of this key and avoiding a false
+    // eviction notification when the replacement itself needs more space.
     const existing = this.cache.get(key);
     if (existing) {
+      this.removeNode(existing.node);
+      this.cache.delete(key);
       this.currentSize -= existing.size;
-      existing.buffer = buffer;
-      existing.size = size;
-      existing.lastAccessedAt = Date.now();
-      this.currentSize += size;
-      this.moveToHead(existing.node);
-      return;
     }
 
     // Evict if necessary to make room

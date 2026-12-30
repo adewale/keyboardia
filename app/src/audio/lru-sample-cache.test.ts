@@ -531,3 +531,22 @@ describe('LRUSampleCache', () => {
     });
   });
 });
+
+describe('replacement accounting', () => {
+  it.each([true, false])('enforces hard limit when an existing key grows, other pinned=%s', otherPinned => {
+    const evicted = vi.fn();
+    const cache = new LRUSampleCache({ maxSize: 12, hardLimit: 12, onEvict: evicted });
+    const other = createMockBuffer(1, 2);
+    cache.set('owned', createMockBuffer(1, 1));
+    cache.acquire('owned');
+    cache.set('other', other);
+    if (otherPinned) cache.acquire('other');
+    const replacement = createMockBuffer(1, 3);
+    cache.set('owned', replacement);
+    expect(cache.getMetrics()).toMatchObject({ currentSize: 12, entryCount: 1, evictions: 1 });
+    expect(cache.get('owned')).toBe(replacement);
+    expect(cache.getRefCount('owned')).toBe(1);
+    expect(cache.getRefCount('other')).toBe(0);
+    expect(evicted).toHaveBeenCalledExactlyOnceWith('other', other);
+  });
+});
