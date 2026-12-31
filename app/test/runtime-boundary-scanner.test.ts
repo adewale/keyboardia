@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   extractModuleImports,
@@ -63,6 +66,30 @@ describe('runtime boundary scanner', () => {
       .toBe(fileURLToPath(new URL('../src/audio/midiExport.types.ts', import.meta.url)));
     expect(resolveRelativeCodeImport(engineImporter, './worklets/pitch-shift.worklet.ts?worker&url'))
       .toBe(fileURLToPath(new URL('../src/audio/worklets/pitch-shift.worklet.ts', import.meta.url)));
+  });
+
+  it('rescans changed source and resolves unchanged imports after a dependency disappears', () => {
+    const root = mkdtempSync(join(tmpdir(), 'runtime-boundary-'));
+    try {
+      const dependency = join(root, 'dep.ts');
+      writeFileSync(dependency, 'export {};');
+      writeFileSync(join(root, 'main.ts'), "import './dep';");
+      const original = scanProductionGraph(root);
+      expect(original.edges).toEqual([{ importer: 'main.ts', imported: 'dep.ts', typeOnly: false }]);
+
+      const changed = scanProductionGraph(root, {
+        sourceOverrides: new Map([['main.ts', "import 'tone';"]]),
+      });
+      expect(changed.edges).toEqual([]);
+      expect(changed.externalImports).toEqual([{ importer: 'main.ts', specifier: 'tone', typeOnly: false }]);
+      expect(scanProductionGraph(root)).toEqual(original);
+
+      rmSync(dependency);
+      expect(scanProductionGraph(root).unresolvedRelativeImports)
+        .toEqual([{ importer: 'main.ts', specifier: './dep' }]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('reports unresolved relative code imports instead of silently dropping them', () => {

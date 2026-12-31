@@ -391,6 +391,33 @@ function relativeModule(sourceRoot: string, path: string): string {
   return normalized(relative(sourceRoot, path));
 }
 
+// Mutation tests repeatedly scan the same tree. Cache only the syntax facts
+// for the latest contents of each path. Always rediscover files and resolve
+// imports against the live tree, even when the importer itself is unchanged.
+const syntaxByPath = new Map<string, {
+  source: string;
+  failures: string[];
+  expressions: string[];
+  imports: RelativeImport[];
+}>();
+
+function moduleSyntax(path: string, source: string) {
+  const previous = syntaxByPath.get(path);
+  if (previous?.source === source) return previous;
+
+  const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, scriptKindFor(path)) as
+    ts.SourceFile & { parseDiagnostics: readonly ts.Diagnostic[] };
+  const syntax = {
+    source,
+    failures: file.parseDiagnostics.map(diagnostic =>
+      ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n')),
+    expressions: findUnanalyzableModuleReferences(source, path),
+    imports: extractModuleImports(source, path),
+  };
+  syntaxByPath.set(path, syntax);
+  return syntax;
+}
+
 /** Builds the complete internal TypeScript import graph and retains scan failures. */
 export function scanProductionGraph(
   sourceRoot: string,
@@ -409,25 +436,15 @@ export function scanProductionGraph(
   for (const importerPath of modulePaths) {
     const importer = relativeModule(sourceRoot, importerPath);
     const source = options.sourceOverrides?.get(importer) ?? readFileSync(importerPath, 'utf8');
-    const sourceFile = ts.createSourceFile(
-      importerPath,
-      source,
-      ts.ScriptTarget.Latest,
-      true,
-      scriptKindFor(importerPath),
-    );
-    for (const diagnostic of sourceFile.parseDiagnostics) {
-      parseFailures.push({
-        module: importer,
-        message: ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'),
-      });
+    const syntax = moduleSyntax(importerPath, source);
+    for (const message of syntax.failures) {
+      parseFailures.push({ module: importer, message });
     }
-
-    for (const expression of findUnanalyzableModuleReferences(source, importerPath)) {
+    for (const expression of syntax.expressions) {
       unanalyzableModuleReferences.push({ importer, expression });
     }
 
-    for (const importedReference of extractModuleImports(source, importerPath)) {
+    for (const importedReference of syntax.imports) {
       const isRuntimeResource = !importedReference.typeOnly
         && isResourceCapabilitySpecifier(importedReference.specifier);
       if (isRuntimeResource) {

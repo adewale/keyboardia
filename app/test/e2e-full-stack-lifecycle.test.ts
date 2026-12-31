@@ -1,7 +1,11 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { EventEmitter } from 'node:events';
 import type { ChildProcess } from 'node:child_process';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  groupHasOnlyZombies,
   healthBelongsToRun,
   parseWallTimeout,
   signalExitCode,
@@ -30,5 +34,40 @@ describe('full-stack E2E ownership and lifecycle', () => {
     const readiness = waitForOwnedHealth(child, 'http://127.0.0.1:1', 'run', 60_000, 10_000);
     child.emit('exit', 1, null);
     await expect(readiness).rejects.toThrow(/exited before readiness/);
+  });
+});
+
+describe('Linux E2E process group cleanup', () => {
+  let proc: string;
+
+  function stat(pid: number, row: string) {
+    const dir = join(proc, String(pid));
+    mkdirSync(dir);
+    writeFileSync(join(dir, 'stat'), pid + ' ' + row);
+  }
+
+  beforeEach(() => {
+    proc = mkdtempSync(join(tmpdir(), 'keyboardia-proc-'));
+    stat(1, '(tail) S 0 1 1 0');
+    stat(101, '(workerd) Z 1 100 100 0');
+  });
+  afterEach(() => rmSync(proc, { recursive: true, force: true }));
+
+  it('accepts only a positively identified zombie-only group', () => {
+    stat(102, '(worker ) Z 1 999 fake\nname) Z 1 100 100 0');
+    mkdirSync(join(proc, '103')); // Exited between readdir and readFile.
+    expect(groupHasOnlyZombies(100, proc)).toBe(true);
+    expect(groupHasOnlyZombies(999, proc)).toBe(false);
+  });
+
+  it.each(['R', 'S', 'D', 'T'])('preserves a live %s child after its group leader exits', state => {
+    stat(102, `(node) ${state} 1 100 100 0`);
+    expect(groupHasOnlyZombies(100, proc)).toBe(false);
+  });
+
+  it('fails closed on incomplete evidence', () => {
+    stat(102, '(unreadable)');
+    expect(groupHasOnlyZombies(100, proc)).toBe(false);
+    expect(groupHasOnlyZombies(100, join(proc, 'missing'))).toBe(false);
   });
 });
