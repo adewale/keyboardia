@@ -102,6 +102,9 @@ export const SYNTH_PROGRAM_MAP: Record<string, number> = {
   lead: 81,        // Lead 1 Square
   pad: 89,         // Pad 1 New Age
   chord: 89,       // Pad 1 New Age
+  harp: 47,        // Orchestral Harp
+  clarinet: 72,    // Clarinet
+  flute: 74,       // Flute
   pluck: 46,       // Orchestral Harp
   acid: 87,        // Lead 7 Fifths
   rhodes: 5,       // Electric Piano 1

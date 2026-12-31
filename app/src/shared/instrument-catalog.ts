@@ -63,6 +63,7 @@ export const INSTRUMENT_GROUPS = {
       { id: "sampled:vibraphone", name: "Vibes", type: "sampled" },
       { id: "sampled:marimba", name: "Marimba", type: "sampled" },
       { id: "sampled:kalimba", name: "Kalimba", type: "sampled" },
+      { id: "sampled:harp", name: "Harp", type: "sampled" },
       { id: "sampled:steel-drums", name: "Steel Pan", type: "sampled" },
       { id: "sampled:hammond-organ", name: "Hammond", type: "sampled" },
       { id: "synth:rhodes", name: "Synth Rhodes", type: "synth" },
@@ -79,6 +80,8 @@ export const INSTRUMENT_GROUPS = {
     label: "Leads",
     instruments: [
       { id: "sampled:alto-sax", name: "Alto Sax", type: "sampled" },
+      { id: "sampled:flute", name: "Flute", type: "sampled" },
+      { id: "sampled:clarinet", name: "Clarinet", type: "sampled" },
       { id: "sampled:clean-guitar", name: "Clean Guitar", type: "sampled" },
       { id: "sampled:acoustic-guitar", name: "Acoustic", type: "sampled" },
       { id: "lead", name: "Lead", type: "sample" },

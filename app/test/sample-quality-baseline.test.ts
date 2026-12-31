@@ -53,7 +53,7 @@ describe('sample-quality baseline identity', () => {
 
     expect(baseline.version).toBe(3);
     expect(baseline.evaluatorBundleSha256).toBe(sampleQualityEvaluatorBundleSha256(APP_ROOT));
-    expect(baseline.waivers).toHaveLength(194);
+    expect(baseline.waivers).toHaveLength(51);
     for (const waiver of baseline.waivers) {
       const instrumentDir = path.resolve(APP_ROOT, 'public/instruments', waiver.instrumentId);
       expect(waiver.sha256, `${waiver.instrumentId}/${waiver.file}`).toBe(

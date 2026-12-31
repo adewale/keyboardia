@@ -199,16 +199,17 @@ describe('mix-role classification', () => {
 });
 
 describe('SUSTAINING_INSTRUMENT_IDS (Phase 44 §4)', () => {
-  it('classifies exactly the eight held-note instruments and keeps plucked ones out', () => {
+  it('classifies exactly the ten held-note instruments and keeps plucked ones out', () => {
     for (const id of [
       'sampled:piano', 'sampled:string-section', 'sampled:french-horn',
       'sampled:alto-sax', 'sampled:hammond-organ', 'sampled:vibraphone',
-      'sampled:clean-guitar', 'sampled:finger-bass',
+      'sampled:clean-guitar', 'sampled:finger-bass', 'sampled:clarinet', 'sampled:flute',
     ]) {
       expect(SUSTAINING_INSTRUMENT_IDS.has(id), id).toBe(true);
     }
-    expect(SUSTAINING_INSTRUMENT_IDS.size).toBe(8);
+    expect(SUSTAINING_INSTRUMENT_IDS.size).toBe(10);
     // Plucked: decaying to silence is correct, not a defect.
+    expect(SUSTAINING_INSTRUMENT_IDS.has('sampled:harp')).toBe(false);
     expect(SUSTAINING_INSTRUMENT_IDS.has('sampled:acoustic-guitar')).toBe(false);
     expect(SUSTAINING_INSTRUMENT_IDS.has('sampled:slap-bass')).toBe(false);
     // Drums and synths are not sample-length-bound in the same way.

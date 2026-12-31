@@ -15,7 +15,8 @@
   "samples": [
     {
       "note": 40,
-      "file": "E2.wav"
+      "file": "E2.wav",
+      "tuneCents": 12.54
     },
     {
       "note": 43,
@@ -40,43 +41,52 @@
     },
     {
       "note": 58,
-      "file": "Bb3.wav"
+      "file": "Bb3.wav",
+      "tuneCents": 11.94
     },
     {
       "note": 61,
-      "file": "Db4.wav"
+      "file": "Db4.wav",
+      "tuneCents": 11.11
     },
     {
       "note": 64,
-      "file": "E4.wav"
+      "file": "E4.wav",
+      "tuneCents": 12.13
     },
     {
       "note": 68,
-      "file": "Ab4.wav"
+      "file": "Ab4.wav",
+      "tuneCents": 10.77
     },
     {
       "note": 71,
-      "file": "B4.wav"
+      "file": "B4.wav",
+      "tuneCents": 11.57
     },
     {
       "note": 74,
       "file": "D5.wav",
-      "gainDb": 1.421
+      "gainDb": 1.421,
+      "tuneCents": 13.5
     },
     {
       "note": 77,
       "file": "F5.wav",
-      "gainDb": -2.412
+      "gainDb": -2.412,
+      "tuneCents": 11.98
     },
     {
       "note": 80,
       "file": "Ab5.wav",
-      "gainDb": 1.091
+      "gainDb": 1.091,
+      "tuneCents": 13.3
     },
     {
       "note": 83,
       "file": "B5.wav",
-      "gainDb": -1.319
+      "gainDb": -1.319,
+      "tuneCents": 13.6
     }
   ],
   "gainDb": 6.5

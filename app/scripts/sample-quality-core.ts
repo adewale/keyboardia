@@ -19,6 +19,7 @@ export interface SampleContext {
   loopStart?: number;
   loopEnd?: number;
   pitched: boolean;
+  tuneCents?: number;
   /** Instrument + sample gain applied by production playback. */
   playbackGainDb?: number;
   /** Runtime playback trim used to remove measured codec/onset delay. */
@@ -698,6 +699,67 @@ function calculateStereoMetrics(decoded: DecodedAudioLike, activeStart: number |
   };
 }
 
+/**
+ * A steel pan or bar can have a much louder, non-integer upper partial.
+ * Require a resolved local maximum near the mapped mode in three windows.
+ * Decline ambiguous or drifting measurements so the normal correlation
+ * check remains available. Never replace a missing peak by the expected Hz.
+ */
+export function estimateModalPitch(
+  mono: Float32Array, rate: number, note: number, start = 0, end = mono.length - 1,
+): PitchMetrics | null {
+  const expected = midiToFrequency(note);
+  const length = end - start + 1;
+  const size = Math.min(16384, Math.floor(length * 0.52));
+  if (size * expected < rate * 22) return null;
+  const bins = 2 ** Math.ceil(Math.log2(size * 3));
+  const low = Math.max(2, Math.round(expected * 0.90 * bins / rate));
+  const high = Math.min(bins / 2 - 2, Math.round(expected * 1.10 * bins / rate));
+  if (high <= low) return null;
+  const estimates: number[] = [];
+  const real = new Float64Array(bins);
+  const imaginary = new Float64Array(bins);
+  for (const fraction of [0.04, 0.28, 0.60]) {
+    const from = start + Math.floor(Math.min(rate * 0.4, length - size) * fraction);
+    let energy = 0;
+    imaginary.fill(0);
+    real.fill(0);
+    for (let i = 0; i < size; i++) {
+      const sample = mono[from+i] * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / (size-1)));
+      real[i] = sample;
+      energy += sample * sample;
+    }
+    if (energy < 1e-8) return null;
+    fft(real, imaginary);
+    let bin = low;
+    for (let i = low - 1; i <= high + 1; i++) {
+      real[i] = real[i] ** 2 + imaginary[i] ** 2;
+      if (i >= low && i <= high && real[i] > real[bin]) bin = i;
+    }
+    if (bin === low || bin === high || real[bin] < 0.006 * size * energy) return null;
+    const frequency = peakLag(real, bin, low, high) * rate / bins;
+    estimates.push(1200 * Math.log2(frequency / expected));
+  }
+  estimates.sort((a,b) => a-b);
+  const spread = estimates[2] - estimates[0];
+  if (spread > 8) return null;
+  const rawCents = estimates[1];
+  const midi = note + rawCents / 100;
+  return {midi, frequencyHz:midiToFrequency(midi), rawCents, foldedCents:foldCents(rawCents), confidence:1 - spread/25};
+}
+
+const modalInstruments = new Set(['steel-drums','kalimba','vibraphone','marimba']);
+
+function deliveredPitch(context: SampleContext, mono: Float32Array, rate: number, start: number | null, end: number | null): PitchMetrics {
+  const mode = modalInstruments.has(context.instrumentId) && start !== null && end !== null
+    ? estimateModalPitch(mono, rate, context.note, start, end) : null;
+  const pitch = mode ?? estimatePitch(mono, rate, context.note, start, end);
+  if (!context.tuneCents || pitch.rawCents === null) return pitch;
+  const rawCents = pitch.rawCents + context.tuneCents;
+  const midi = context.note + rawCents / 100;
+  return { ...pitch, midi, frequencyHz:midiToFrequency(midi), rawCents, foldedCents:foldCents(rawCents) };
+}
+
 export function analyzeDecodedSampleWithMono(context: SampleContext, decoded: DecodedAudioLike): AnalyzedDecodedSample {
   const mono = mixToMono(decoded);
   let peak = 0;
@@ -730,7 +792,7 @@ export function analyzeDecodedSampleWithMono(context: SampleContext, decoded: De
     (_, channel) => decoded.getChannelData(channel),
   );
   const pitch = context.pitched
-    ? estimatePitch(mono, decoded.sampleRate, context.note, activeStart, activeEnd)
+    ? deliveredPitch(context, mono, decoded.sampleRate, activeStart, activeEnd)
     : { midi: null, frequencyHz: null, rawCents: null, foldedCents: null, confidence: 0 };
 
   const metrics: SampleQualityMetrics = {

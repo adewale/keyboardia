@@ -200,3 +200,26 @@ For future candidates, run `npm run samples:pipeline:review`, serve the app, and
 ## TDD and fixtures
 
 The committed lossless fixture is `test/fixtures/sample-pipeline/`. Focused stage tests are `test/sample-pipeline-*.test.ts`; runtime behavior is covered by `src/audio/sample-selection*.test.ts`, `sampled-instrument-loading.test.ts`, and `sampled-instrument.playback.test.ts`. CI installs real ffmpeg plus Chromium/WebKit and runs the real encode/decode contract. The complete unit suite, build, lint, manifest validation, canonical quality audit, and browser validation remain required before merge.
+
+## Flute, clarinet and harp
+
+The CC0 [VSCO 2 Community Edition](https://github.com/sgossner/VSCO-2-CE/tree/52ceb8232052f43e60090dbdccc6eff7d0252ac2)
+single notes have a separate reproducible delivery check. Run from `app`.
+
+```bash
+# Verify the checked-in manifests and all 75 AAC files.
+node --import tsx scripts/orchestral-samples.ts
+npm run test:unit -- test/orchestral-samples.test.ts
+
+# Rebuild outside the production tree with the pinned FFmpeg version.
+mkdir /tmp/orchestral-check
+node --import tsx scripts/orchestral-samples.ts /path/to/VSCO-2-CE /tmp/orchestral-check
+```
+
+`orchestral-sources.json` pins the repository revision, license, original WAV digests, channel,
+trim, pitch correction, fade endpoint, level and delivery digests. The MIDI roots follow sounding
+pitch, including the wind recordings whose octave labels differ from Keyboardia. The top flute note
+has one recording and the harp has one recording per root. The catalog test verifies pitch and
+velocity coverage, including the endpoints. The existing sample quality audit and isolated Chromium
+track and master probes supply the automated acoustic checks. These checks make no claim about
+listener preference.

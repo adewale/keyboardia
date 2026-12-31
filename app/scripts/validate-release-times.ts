@@ -56,6 +56,9 @@ const RECOMMENDED_RELEASE_TIMES: Record<string, ReleaseTimeRange> = {
   'finger-bass': { min: 0.2, max: 0.4, rationale: 'Bass - tight low end' },
 
   // Brass/Wind
+  flute: { min: 0.3, max: 0.5, rationale: 'Flute breath decay' },
+  clarinet: { min: 0.3, max: 0.5, rationale: 'Clarinet breath decay' },
+  harp: { min: 0.6, max: 1, rationale: 'Harp string decay' },
   'french-horn': { min: 0.4, max: 0.7, rationale: 'French horn - breath decay' },
   'alto-sax': { min: 0.3, max: 0.5, rationale: 'Saxophone - breath decay' },
 

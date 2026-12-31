@@ -393,7 +393,8 @@
       "articulation": "pizz",
       "roundRobinGroup": "pizz-36-97-127",
       "roundRobinIndex": 0,
-      "gainDb": -3.397
+      "gainDb": -3.397,
+      "tuneCents": 11.6
     },
     {
       "note": 36,
@@ -403,7 +404,8 @@
       "articulation": "pizz",
       "roundRobinGroup": "pizz-36-97-127",
       "roundRobinIndex": 1,
-      "gainDb": -3.397
+      "gainDb": -3.397,
+      "tuneCents": 12.55
     },
     {
       "note": 36,
@@ -433,7 +435,8 @@
       "articulation": "pizz",
       "roundRobinGroup": "pizz-36-33-64",
       "roundRobinIndex": 0,
-      "gainDb": -3.397
+      "gainDb": -3.397,
+      "tuneCents": 9.84
     },
     {
       "note": 36,
@@ -642,7 +645,8 @@
       "velocityMax": 96,
       "articulation": "pizz",
       "roundRobinGroup": "pizz-45-65-96",
-      "roundRobinIndex": 0
+      "roundRobinIndex": 0,
+      "tuneCents": 12.34
     },
     {
       "note": 45,
@@ -651,7 +655,8 @@
       "velocityMax": 96,
       "articulation": "pizz",
       "roundRobinGroup": "pizz-45-65-96",
-      "roundRobinIndex": 1
+      "roundRobinIndex": 1,
+      "tuneCents": 20.15
     },
     {
       "note": 45,
@@ -776,7 +781,8 @@
       "velocityMax": 127,
       "articulation": "pizz",
       "roundRobinGroup": "pizz-51-97-127",
-      "roundRobinIndex": 0
+      "roundRobinIndex": 0,
+      "tuneCents": 15.3
     },
     {
       "note": 51,
@@ -785,7 +791,8 @@
       "velocityMax": 127,
       "articulation": "pizz",
       "roundRobinGroup": "pizz-51-97-127",
-      "roundRobinIndex": 1
+      "roundRobinIndex": 1,
+      "tuneCents": 16.61
     },
     {
       "note": 51,
@@ -794,7 +801,8 @@
       "velocityMax": 96,
       "articulation": "pizz",
       "roundRobinGroup": "pizz-51-65-96",
-      "roundRobinIndex": 0
+      "roundRobinIndex": 0,
+      "tuneCents": 13.53
     },
     {
       "note": 51,
@@ -803,7 +811,8 @@
       "velocityMax": 96,
       "articulation": "pizz",
       "roundRobinGroup": "pizz-51-65-96",
-      "roundRobinIndex": 1
+      "roundRobinIndex": 1,
+      "tuneCents": 13.06
     },
     {
       "note": 51,
@@ -812,7 +821,8 @@
       "velocityMax": 64,
       "articulation": "pizz",
       "roundRobinGroup": "pizz-51-33-64",
-      "roundRobinIndex": 0
+      "roundRobinIndex": 0,
+      "tuneCents": 12.17
     },
     {
       "note": 51,
@@ -821,7 +831,8 @@
       "velocityMax": 64,
       "articulation": "pizz",
       "roundRobinGroup": "pizz-51-33-64",
-      "roundRobinIndex": 1
+      "roundRobinIndex": 1,
+      "tuneCents": 16.11
     },
     {
       "note": 51,
@@ -830,7 +841,8 @@
       "velocityMax": 32,
       "articulation": "pizz",
       "roundRobinGroup": "pizz-51-0-32",
-      "roundRobinIndex": 0
+      "roundRobinIndex": 0,
+      "tuneCents": 20.61
     },
     {
       "note": 51,
@@ -839,7 +851,8 @@
       "velocityMax": 32,
       "articulation": "pizz",
       "roundRobinGroup": "pizz-51-0-32",
-      "roundRobinIndex": 1
+      "roundRobinIndex": 1,
+      "tuneCents": 14.7
     },
     {
       "note": 54,
@@ -1023,7 +1036,8 @@
       "articulation": "pizz",
       "roundRobinGroup": "pizz-60-65-96",
       "roundRobinIndex": 1,
-      "gainDb": -1.045
+      "gainDb": -1.045,
+      "tuneCents": 11.44
     },
     {
       "note": 60,
@@ -1050,7 +1064,8 @@
       "velocityMax": 32,
       "articulation": "pizz",
       "roundRobinGroup": "pizz-60-0-32",
-      "roundRobinIndex": 0
+      "roundRobinIndex": 0,
+      "tuneCents": 16.1
     },
     {
       "note": 60,
@@ -1059,7 +1074,8 @@
       "velocityMax": 32,
       "articulation": "pizz",
       "roundRobinGroup": "pizz-60-0-32",
-      "roundRobinIndex": 1
+      "roundRobinIndex": 1,
+      "tuneCents": 17.66
     }
   ]
 }

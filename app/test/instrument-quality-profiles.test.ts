@@ -11,9 +11,9 @@ const catalogueIds = Object.values(INSTRUMENT_GROUPS)
   .flatMap(group => group.instruments.map(instrument => instrument.id));
 
 describe('instrument quality profiles', () => {
-  it('covers all 99 selectable IDs exactly once', () => {
-    expect(catalogueIds).toHaveLength(99);
-    expect(INSTRUMENT_QUALITY_PROFILES).toHaveLength(99);
+  it('covers all 102 selectable IDs exactly once', () => {
+    expect(catalogueIds).toHaveLength(102);
+    expect(INSTRUMENT_QUALITY_PROFILES).toHaveLength(102);
     expect(() => assertInstrumentQualityProfileCoverage(catalogueIds)).not.toThrow();
     expect(INSTRUMENT_QUALITY_PROFILES.map(profile => profile.id).sort())
       .toEqual([...catalogueIds].sort());

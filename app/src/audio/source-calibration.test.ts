@@ -13,7 +13,7 @@ import { TONE_SYNTH_PRESETS } from './toneSynths';
 describe('catalogue-wide source calibration', () => {
   it('covers every selectable instrument without arrangement-aware rules', () => {
     const ids = Object.values(INSTRUMENT_GROUPS).flatMap(group => group.instruments.map(instrument => instrument.id));
-    expect(ids).toHaveLength(99);
+    expect(ids).toHaveLength(102);
     expect(ids.map(id => [id, getSourceCalibration(id)]).filter(([, calibration]) => calibration === null)).toEqual([]);
   });
 

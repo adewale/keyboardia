@@ -65,6 +65,7 @@ interface Manifest {
   id: string;
   name: string;
   type: string;
+  sprite?: string;
   baseNote: number;
   releaseTime: number;
   playableRange?: { min: number; max: number };

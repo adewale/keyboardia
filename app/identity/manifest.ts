@@ -231,7 +231,7 @@ export const stackAStates: StackAState[] = [
     expectations: [
       { selector: '.sample-picker', visible: true },
       { selector: '.picker-category.expanded', count: 6 },
-      { selector: '.instrument-btn', count: 99 },
+      { selector: '.instrument-btn', count: 102 },
     ],
   },
   {
@@ -285,7 +285,7 @@ export const stackAStates: StackAState[] = [
     viewport: { width: 844, height: 390 },
     expectations: [
       { selector: '.picker-category.expanded', count: 6 },
-      { selector: '.instrument-btn', count: 99 },
+      { selector: '.instrument-btn', count: 102 },
     ],
   },
   {

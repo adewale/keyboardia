@@ -124,13 +124,14 @@ const BASS_IDS = [
 
 const KEY_IDS = [
   'sampled:piano', 'sampled:vibraphone', 'sampled:marimba',
-  'sampled:kalimba', 'sampled:steel-drums', 'sampled:hammond-organ',
+  'sampled:kalimba', 'sampled:harp', 'sampled:steel-drums', 'sampled:hammond-organ',
   'synth:rhodes', 'synth:wurlitzer', 'synth:epiano', 'synth:vibes',
   'tone:fm-epiano', 'synth:organ', 'synth:organphase', 'synth:clavinet',
 ] as const;
 
 const LEAD_IDS = [
-  'sampled:alto-sax', 'sampled:clean-guitar', 'sampled:acoustic-guitar',
+  'sampled:alto-sax', 'sampled:flute', 'sampled:clarinet',
+  'sampled:clean-guitar', 'sampled:acoustic-guitar',
   'lead', 'pluck', 'synth:lead', 'synth:pluck', 'synth:supersaw',
   'synth:hypersaw', 'tone:pluck-string', 'tone:duo-lead',
   'advanced:supersaw', 'advanced:thick-lead', 'advanced:vibrato-lead',

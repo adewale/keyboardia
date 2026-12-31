@@ -124,6 +124,7 @@ const SAMPLED_RELEASES: Record<string, number> = {
   'acoustic-guitar': .4, 'acoustic-hihat-closed': .15,
   'acoustic-hihat-open': .3, 'acoustic-kick': .2, 'acoustic-ride': .5,
   'acoustic-snare': .25, 'alto-sax': .4, 'brushes-snare': .2,
+  clarinet: .4, flute: .4, harp: .8,
   'clean-guitar': .3, 'finger-bass': .3, 'french-horn': .6,
   'hammond-organ': .3, kalimba: 1, marimba: .8, piano: .5,
   'slap-bass': .15, 'steel-drums': .8, 'string-section': .8,
