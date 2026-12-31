@@ -61,7 +61,7 @@
     {
       "id": "finger-bass",
       "previousManifestSha256": "643ea3f317a0a370fdfe8b6525a4049ab18875c4dbee447d1ffcb63309d9c037",
-      "manifestSha256": "5884f4299690513ea16ea2725ed07f4eb11e1df243dffddd0fa0fffb34630e6b",
+      "manifestSha256": "9564c1d3192752fc81a6db1d52ffee43688360e8f5e766eda53a2709d2fcbdd1",
       "headroom": []
     },
     {
@@ -108,7 +108,7 @@
     {
       "id": "slap-bass",
       "previousManifestSha256": "d9691b1ee767fb5fd07ee66209028c96d599cfc65bb48c3ff428dc8cfbdd0612",
-      "manifestSha256": "164ee5b4429195ba3d65ca19f28637e6db8e9dbfe53cd5f19cc22e97e7337ccc",
+      "manifestSha256": "dae1ad3ea2f9e5538d866dea83ec7485064d9f36ad1995c927a46206095c0a29",
       "headroom": [
         {
           "file": "slap-e2.mp3",
@@ -131,7 +131,7 @@
     {
       "id": "steel-drums",
       "previousManifestSha256": "8736f68ced323044c57e5c52e6c10120100e4c0338161074b997a0e8d805914f",
-      "manifestSha256": "d98d67314b24dceebd6fcaaf6e6a814ea5060b15ec03cec90cb888e80965327d",
+      "manifestSha256": "e05de94073e5f3ef587a51f77c14886795b20c94c586722fff5969c999b12fad",
       "headroom": []
     },
     {

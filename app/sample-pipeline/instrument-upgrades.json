@@ -216,9 +216,10 @@
       "status": "retained-audited",
       "evidence": [
         "public/instruments/kalimba/manifest.json",
+        "sample-pipeline/kalimba-source.json",
         "specs/research/SAMPLE-SOURCE-SEARCH-2026-07-10.md"
       ],
-      "rationale": "Current VCSL Kenya identity passes hard gates; broader mbira sources change instrument identity or tuning."
+      "rationale": "Rebuild D♯4 from the original VCSL Kenya recording. A smooth pitch correction during the strike leaves the sustained note in tune and preserves its attack time, playback duration and loudness."
     },
     {
       "id": "marimba",
@@ -254,9 +255,10 @@
       "status": "retained-audited",
       "evidence": [
         "public/instruments/slap-bass/manifest.json",
+        "sample-pipeline/slap-bass-sources.json",
         "specs/research/SAMPLE-SOURCE-SEARCH-2026-07-10.md"
       ],
-      "rationale": "Current short slap identity passes hard gates; deeper general/sustain bass candidates change articulation identity or lack file-level authority."
+      "rationale": "Retain all four original staccato recordings and add two measured roots from the same CC0 Growlybass articulation. The four lowest playable notes still need more than six semitones of downward transposition."
     },
     {
       "id": "steel-drums",

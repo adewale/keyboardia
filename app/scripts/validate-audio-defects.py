@@ -57,9 +57,8 @@ INSTRUMENTS_DIR = os.path.join(os.path.dirname(__file__), '..', 'public', 'instr
 # (instrument, check) -> reason
 KNOWN_EXCEPTIONS = {
     ('slap-bass', 'range'):
-        'samples E2-C4 with range 28-72; no CC0 slap articulation exists '
-        'at the extremes (growlybass has none) and shrinking the range '
-        'would silence existing sessions. Documented limitation.',
+        'MIDI 28-31 still stretch the lowest measured Growlybass staccato '
+        'root (38) by 7-10 semitones. Preserve those four playable notes.',
     ('vinyl-crackle', 'range'):
         'atonal noise bed; pitch-shift distance is irrelevant.',
 }

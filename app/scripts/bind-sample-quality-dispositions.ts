@@ -19,11 +19,26 @@ interface Issue {
   value?: number | string | null;
   threshold?: number | string;
 }
-interface Report { issues: Issue[] }
+interface Report {
+  issues: Issue[];
+  evaluatorBundleSha256: string;
+  baselineSha256: string | null;
+}
+
+function pitchReason(issue: Issue) {
+  if (issue.instrumentId !== 'steel-drums') return reasons.PITCH_DEVIATION;
+  if (typeof issue.value === 'number' && Math.abs(issue.value) > 50) {
+    return 'The dominant resonance lies beyond the 50-cent automatic correction limit.';
+  }
+  if (['source-0019.m4a', 'source-0020.m4a', 'source-0022.m4a', 'source-0023.m4a'].includes(issue.file!)) {
+    return 'The dominant resonance changes from flat to sharp. No single shift improves both observations.';
+  }
+  return reasons.PITCH_DEVIATION;
+}
 
 const reasons: Record<string, string> = {
   LEADING_SILENCE: 'Hash-bound source disposition: residual onset exceeds the review threshold after safe codec compensation; further automatic trimming could remove an authored attack.',
-  PITCH_DEVIATION: 'Hash-bound source disposition: the monophonic estimator reports a deviation, but automatic retuning of this complex or inharmonic source is not perceptually safe.',
+  PITCH_DEVIATION: 'The measured deviation lacks a corroborated static correction across the attack and sustain.',
   HOT_PEAK: 'Hash-bound delivery disposition: decoded peak exceeds review headroom but remains below clipping; another lossy transcode would be more damaging than retaining it behind source/master calibration.',
   DC_OFFSET: 'Hash-bound source disposition: measurable DC exceeds the review floor but remains below the hard-failure limit and is retained without destructive reprocessing.',
   TAIL_TRUNCATION: 'Hash-bound source disposition: EOF energy exceeds the review threshold; the runtime release envelope bounds playback and automatic tail synthesis is not source-faithful.',
@@ -37,6 +52,9 @@ const reasons: Record<string, string> = {
 };
 
 const report = JSON.parse(fs.readFileSync(reportPath, 'utf8')) as Report;
+if (report.baselineSha256 !== null || report.evaluatorBundleSha256 !== sampleQualityEvaluatorBundleSha256()) {
+  throw new Error('Binding requires a fresh --no-baseline report from the current evaluator');
+}
 const unique = new Map<string, Issue>();
 for (const issue of report.issues) {
   if (!issue.file) throw new Error(`Cannot bind issue without file: ${JSON.stringify(issue)}`);
@@ -52,7 +70,8 @@ const waivers = [...unique.values()].sort((left, right) =>
   if (!fs.existsSync(filename)) throw new Error(`Disposition target is missing: ${filename}`);
   if (!fs.existsSync(manifestFilename)) throw new Error(`Disposition manifest is missing: ${manifestFilename}`);
   const reason = issue.code === 'RANGE_OVEREXTENSION' && issue.instrumentId === 'slap-bass'
-    ? 'Hash-bound manifest disposition: the playable range stretches 12 semitones beyond the outer sampled roots; retaining it preserves 12 currently playable notes, while narrowing it would remove 26.7% of capability without replacement samples or session migration.'
+    ? 'MIDI 28–31 still require transposing the lowest staccato recording down 7–10 semitones. Narrowing the range would remove four playable notes from existing sessions.'
+    : issue.code === 'PITCH_DEVIATION' ? pitchReason(issue)
     : reasons[issue.code] ?? 'Hash-bound source disposition retained after the complete automatic quality audit.';
   return {
     code: issue.code,

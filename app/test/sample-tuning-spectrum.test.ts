@@ -1,15 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { estimateModalPitch, mixToMono } from '../scripts/sample-quality-core';
-import { limitCorrection, trackRoot } from '../scripts/sample-tuning-spectrum';
+import { limitBassCorrection, limitCorrection, trackRoot } from '../scripts/sample-tuning-spectrum';
 import { requireOfflineAudio } from '../src/test/session-render';
 
 const rate = 44100;
 
-async function decode(file: string) {
+async function decode(file: string, folder = 'public/instruments/') {
   const { OfflineAudioContext } = await requireOfflineAudio();
   const context = new OfflineAudioContext(1, 1, rate);
-  const bytes = readFileSync('public/instruments/' + file);
+  const bytes = readFileSync(folder + file);
   return mixToMono(await context.decodeAudioData(Uint8Array.from(bytes).buffer));
 }
 
@@ -39,7 +39,7 @@ describe('independent spectral calibration', () => {
   });
 
   it('rejects the bass attack and sustain that would need opposite pitch shifts', async () => {
-    const windows = trackRoot(await decode('finger-bass/source-0044.m4a'), rate, 45)!;
+    const windows = trackRoot(await decode('finger-bass/source-0044.m4a', 'sample-pipeline/enrichment/unshipped-delivery/'), rate, 45)!;
     expect(windows[0].cents).toBeGreaterThan(15);
     expect(windows[2].cents).toBeLessThan(-10);
     expect(limitCorrection(12.34, windows)).toBeNull();
@@ -51,6 +51,30 @@ describe('independent spectral calibration', () => {
     expect(shift).toBeGreaterThan(17);
     expect(shift).toBeLessThan(19);
     for (const { cents } of windows) expect(Math.abs(cents + shift)).toBeLessThan(Math.abs(cents));
+  });
+
+  it.each([
+    ['source-0078.m4a', -30.10, -32.01, 28.15],
+    ['source-0079.m4a', -30.51, -33.09, 28.58],
+  ] as const)('keeps both the attack and sustain of %s in tolerance', async (file, first, second, expected) => {
+    const windows = trackRoot(await decode('finger-bass/' + file), rate, 24)!;
+    const proposed = Math.round(-(first + second) * 50) / 100;
+    expect(limitCorrection(proposed, windows)).toBe(proposed);
+    expect(windows[0].cents + proposed).toBeGreaterThan(10);
+    const shift = limitBassCorrection(proposed, windows, first, second)!;
+    expect(shift).toBeCloseTo(expected, 1);
+    for (const cents of [first, second]) expect(Math.abs(cents + shift)).toBeLessThanOrEqual(5);
+    for (const { cents } of windows) expect(Math.abs(cents + shift)).toBeLessThanOrEqual(10);
+  });
+
+  it.each([-1, 1])('bounds shifts of sign %i and refuses disjoint evidence', sign => {
+    const windows = [19, 26, 33].map(error => ({
+      cents: -sign * error, strongestCents: -sign * error, relativeDb: 0,
+    }));
+    expect(limitBassCorrection(sign * 32, windows, -sign * 31, -sign * 33)).toBe(sign * 28.5);
+    expect(limitBassCorrection(sign * 28, windows, -sign * 27, -sign * 29)).toBe(sign * 28);
+    expect(limitBassCorrection(sign * 34, windows, -sign * 33, -sign * 35)).toBeNull();
+    expect(limitBassCorrection(sign * 32, windows, NaN, -sign * 33)).toBeNull();
   });
 
   it.each([

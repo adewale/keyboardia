@@ -105,6 +105,7 @@ interface InstrumentSummary {
   errorCount: number;
   maxPeakDb: number;
   maxLeadingSilenceMs: number;
+  confidentPitchCount: number;
   worstPitchCents: number | null;
   worstPitchConfidence: number | null;
   worstNoteLevelStepDb: number;
@@ -569,7 +570,7 @@ function buildInstrumentSummaries(entries: SampleMetricEntry[], issues: QualityI
     const instrumentIssues = issues.filter(issue => issue.instrumentId === id);
     const pitchCandidates = instrumentEntries
       .map(entry => entry.metrics.pitch)
-      .filter(pitch => pitch.foldedCents !== null && pitch.confidence > 0);
+      .filter(pitch => pitch.foldedCents !== null && pitch.confidence >= DEFAULT_QUALITY_THRESHOLDS.minPitchConfidence);
     const loopDerivativeRatios = instrumentEntries
       .map(entry => entry.metrics.loop?.derivativeDiscontinuityRatio ?? null)
       .filter((value): value is number => value !== null);
@@ -588,6 +589,7 @@ function buildInstrumentSummaries(entries: SampleMetricEntry[], issues: QualityI
       errorCount: instrumentIssues.filter(issue => issue.severity === 'error').length,
       maxPeakDb: Math.max(...instrumentEntries.map(entry => entry.metrics.peakDb)),
       maxLeadingSilenceMs: Math.max(...instrumentEntries.map(entry => entry.metrics.effectiveLeadingSilenceMs)),
+      confidentPitchCount: pitchCandidates.length,
       worstPitchCents: worstPitch?.foldedCents ?? null,
       worstPitchConfidence: worstPitch?.confidence ?? null,
       worstNoteLevelStepDb: maxIssueValue(instrumentIssues, 'NOTE_LEVEL_STEP'),
@@ -642,8 +644,8 @@ function renderMarkdown(report: SampleQualityReport): string {
   lines.push('');
   lines.push('## Instrument overview');
   lines.push('');
-  lines.push('| Instrument | Samples | Errors | Review | Peak dBFS | Max lead ms | Worst pitch ¢ | Level step dB | Loop slope ratio | Min stereo corr |');
-  lines.push('|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|');
+  lines.push('| Instrument | Samples | Errors | Review | Peak dBFS | Max lead ms | Confident pitches | Worst confident pitch ¢ | Level step dB | Loop slope ratio | Min stereo corr |');
+  lines.push('|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|');
   for (const row of report.instruments) {
     lines.push([
       markdownEscape(row.id),
@@ -652,6 +654,7 @@ function renderMarkdown(report: SampleQualityReport): string {
       row.reviewCount,
       formatNumber(row.maxPeakDb),
       formatNumber(row.maxLeadingSilenceMs),
+      row.confidentPitchCount,
       formatNumber(row.worstPitchCents),
       formatNumber(row.worstNoteLevelStepDb),
       formatNumber(row.maxLoopDerivativeRatio, 2),
@@ -686,7 +689,7 @@ function renderMarkdown(report: SampleQualityReport): string {
   lines.push('## Notes');
   lines.push('');
   lines.push('- `error` means objective decode/measurement defects that should block CI unless explicitly waived.');
-  lines.push('- `review` means measurable risk that needs A/B listening or source-specific judgment.');
+  lines.push('- `review` records a measurable risk. Pitch counts and maxima use the same confidence floor as findings. The JSON retains every observation, including low confidence and missing roots.');
   lines.push('- Current baseline entries bind the source file, complete manifest, evaluator bundle, and six-decimal stored measurement/threshold; an issue measurement may deviate from its stored canonical value by at most 0.000001, while thresholds remain exact.');
   lines.push('- Metrics are generated from decoded PCM via Web Audio in Node; Chromium codec support is covered by the blocking browser decode smoke test.');
   lines.push('');

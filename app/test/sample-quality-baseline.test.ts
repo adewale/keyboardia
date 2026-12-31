@@ -53,8 +53,10 @@ describe('sample-quality baseline identity', () => {
 
     expect(baseline.version).toBe(3);
     expect(baseline.evaluatorBundleSha256).toBe(sampleQualityEvaluatorBundleSha256(APP_ROOT));
-    expect(baseline.waivers).toHaveLength(44);
-    expect(baseline.waivers).toContainEqual(expect.objectContaining({
+    expect(baseline.waivers).toHaveLength(8);
+    expect(baseline.waivers.filter(w => w.code === 'PITCH_DEVIATION').map(w => w.instrumentId))
+      .toEqual(Array(7).fill('steel-drums'));
+    expect(baseline.waivers).not.toContainEqual(expect.objectContaining({
       instrumentId: 'finger-bass', file: 'source-0044.m4a', code: 'PITCH_DEVIATION',
     }));
     expect(baseline.waivers).toContainEqual(expect.objectContaining({
@@ -81,9 +83,9 @@ describe('sample-quality baseline identity', () => {
       instrumentId: 'slap-bass',
       code: 'RANGE_OVEREXTENSION',
       file: 'manifest.json',
-      measuredValue: 12,
+      measuredValue: 10,
       threshold: 6,
-      reason: expect.stringContaining('remove 26.7% of capability'),
+      reason: expect.stringContaining('remove four playable notes'),
     }));
   });
 

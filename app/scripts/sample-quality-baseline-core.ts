@@ -46,6 +46,9 @@ export interface SampleQualityBaseline {
 export const SAMPLE_QUALITY_EVALUATOR_PATHS = [
   'scripts/bind-sample-quality-dispositions.ts',
   'scripts/sample-quality-baseline-core.ts',
+  'scripts/harmonic-pitch-evidence.ts',
+  'scripts/modal-pitch-evidence.ts',
+  'scripts/sample-analysis-fft.ts',
   'scripts/sample-quality-core.ts',
   'scripts/sample-velocity-core.ts',
   'scripts/validate-sample-quality.ts',

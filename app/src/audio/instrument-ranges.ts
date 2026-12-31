@@ -316,7 +316,7 @@ const SAMPLED_INSTRUMENT_NOTES: Record<string, number[]> = {
   'sampled:kalimba': [59, 61, 63, 66, 68, 71, 73, 75, 78, 81],
   'sampled:marimba': [41, 48, 55, 59, 65, 72, 79, 83, 89, 96],
   'sampled:piano': [36, 41, 48, 53, 60, 65, 72],
-  'sampled:slap-bass': [40, 48, 57, 60],
+  'sampled:slap-bass': [38, 40, 48, 57, 60, 69],
   'sampled:steel-drums': [60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83],
   'sampled:string-section': [36, 40, 43, 47, 50, 52, 55, 60, 65, 69, 72, 76, 79, 83, 86],
   'sampled:vibraphone': [53, 57, 60, 64, 67, 71, 74, 77, 81, 84, 88],

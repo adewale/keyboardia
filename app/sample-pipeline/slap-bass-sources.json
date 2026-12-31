@@ -1,0 +1,34 @@
+{
+  "repository": "https://github.com/sfzinstruments/karoryfer.growlybass",
+  "revision": "4f483268fc66b5a6d5781d421c0d11b8d08d3fc6",
+  "license": "CC0-1.0",
+  "licenseSha256": "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499",
+  "readmeSha256": "0a8a0a6bf9b38a65234f17cc3689c24ca9bfc135b719cdbffd786b5e63995bfa",
+  "mapping": "growlybass_vicious.sfz",
+  "mappingSha256": "2fd01237f0816b3f1f5b68e1bce402c39d2c3b5f40c1705571c80d6fce86b693",
+  "articulation": "Karoryfer Lecolds recorded these staccato takes on a Squier Jazz Bass. The Vicious mapping uses the staccato folder. Both takes retain their original sample rate and length.",
+  "ffmpeg": "7.1.5-0+deb13u1",
+  "manifestSha256": "dae1ad3ea2f9e5538d866dea83ec7485064d9f36ad1995c927a46206095c0a29",
+  "samples": [
+    {
+      "source": "staccato/db2_staccato_rr3.wav",
+      "sha256": "b97e3be18609e73366125a2401482cce15da9b37e0a310548180d285d6a62a3e",
+      "sourceKey": 37,
+      "note": 38,
+      "reason": "The SFZ labels this take Db2. Its post-attack harmonics agree on D1, the sounding pitch of D2 on this transposing bass. A native-speed mapping at 37 would play a semitone sharp.",
+      "file": "slap-d2.mp3",
+      "volumeDb": -4,
+      "outputSha256": "03128167a3eec382b47d9292858c2114ac7866168442aeeec8a22507f218ff53"
+    },
+    {
+      "source": "staccato/a4_staccato_rr5.wav",
+      "sha256": "8bfedc8a72ee80252b1b79153fb252b21be571fb94649de8383c5027aa72e5eb",
+      "sourceKey": 69,
+      "note": 69,
+      "reason": "This A4 take brings the highest note within three semitones and its decoded active RMS matches the original C4 recording within 0.3 dB.",
+      "file": "slap-a4.mp3",
+      "volumeDb": -5.5,
+      "outputSha256": "aca85d9fa6a95e803b029ca2c126adfe26fac111dc7cb602b02dea96f184d00d"
+    }
+  ]
+}
