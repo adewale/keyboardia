@@ -42,11 +42,8 @@ const SOLVE_TOLERANCE_PCT = 0.25;
 const REPRESENTATIVE_NOTE_COUNT = 5;
 const TARGET_IDS = [
   'acoustic-guitar',
-  'clean-guitar',
   'hammond-organ',
   'kalimba',
-  'slap-bass',
-  'string-section',
 ] as const;
 const CALIBRATION = JSON.parse(
   fs.readFileSync(

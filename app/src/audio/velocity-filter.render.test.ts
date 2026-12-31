@@ -146,18 +146,18 @@ function postOnsetCentroid(samples: Float32Array): number {
 describe('velocity filter on shipped samples', () => {
   it('renders byte-identical PCM at and above the bypass velocity with and without the anchor', async () => {
     for (const velocity of [VELOCITY_FILTER_BYPASS_VELOCITY, 127]) {
-      const anchored = await renderNote('slap-bass', 60, velocity);
-      const plain = await renderNote('slap-bass', 60, velocity, { disableCalibration: true });
+      const anchored = await renderNote('kalimba', 60, velocity);
+      const plain = await renderNote('kalimba', 60, velocity, { disableCalibration: true });
       expect(new Uint8Array(anchored.buffer)).toEqual(new Uint8Array(plain.buffer));
     }
   }, 120_000);
 
   it('darkens a soft strike materially instead of only attenuating it', async () => {
     for (const [instrumentId, midiNote] of [
-      ['slap-bass', 72],
+      ['acoustic-guitar', 34],
       ['kalimba', 53],
       ['kalimba', 87],
-      ['string-section', 88],
+      ['acoustic-guitar', 83],
     ] as const) {
       const soft = await renderNote(instrumentId, midiNote, 40);
       const full = await renderNote(instrumentId, midiNote, 127);
@@ -177,15 +177,15 @@ describe('velocity filter on shipped samples', () => {
   }, 120_000);
 
   it('has no audible brightness cliff between velocities 89 and 90', async () => {
-    const almostBypassed = postOnsetCentroid(await renderNote('string-section', 60, 89));
-    const bypassed = postOnsetCentroid(await renderNote('string-section', 60, 90));
+    const almostBypassed = postOnsetCentroid(await renderNote('hammond-organ', 60, 89));
+    const bypassed = postOnsetCentroid(await renderNote('hammond-organ', 60, 90));
     expect(Math.abs(bypassed - almostBypassed) / bypassed * 100).toBeLessThan(2);
   }, 120_000);
 
   it('safely bypasses calibration when priority-ready playback uses a different root', async () => {
     for (const [instrumentId, midiNote] of [
-      ['string-section', 88],
-      ['clean-guitar', 43],
+      ['acoustic-guitar', 83],
+      ['kalimba', 53],
     ] as const) {
       const priorityReady = await renderNote(
         instrumentId,
@@ -207,8 +207,8 @@ describe('velocity filter on shipped samples', () => {
   }, 120_000);
 
   it('uses byte-identical gain-only playback at unsupported hardware sample rates', async () => {
-    const calibrated = await renderNote('string-section', 60, 40, { sampleRate: 96_000 });
-    const explicitBypass = await renderNote('string-section', 60, 40, {
+    const calibrated = await renderNote('hammond-organ', 60, 40, { sampleRate: 96_000 });
+    const explicitBypass = await renderNote('hammond-organ', 60, 40, {
       sampleRate: 96_000,
       disableCalibration: true,
     });

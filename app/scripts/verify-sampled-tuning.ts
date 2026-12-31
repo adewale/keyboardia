@@ -7,12 +7,13 @@
  *   node --import tsx scripts/verify-sampled-tuning.ts [--write] [instrument ...]
  *   node --import tsx scripts/verify-sampled-tuning.ts --verify
  */
+import { beforeCoverage } from './sample-modeled-roots';
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { OfflineAudioContext } from 'node-web-audio-api';
 import playback from '../sample-pipeline/remediation-receipts/playback-calibrations.json';
-import { checkTuning } from './sample-tuning-check';
+import { checkStaccatoCorrection, checkTuning } from './sample-tuning-check';
 import takes from '../sample-pipeline/remediation-receipts/take-exchanges.json';
 
 interface Mapping {
@@ -26,7 +27,7 @@ interface Mapping {
 const write = process.argv.includes('--write');
 const verify = process.argv.includes('--verify');
 if (write && verify) throw new Error('Cannot rewrite the calibration during verification');
-const baseline: Record<string, number> = { 'steel-drums': 86, 'finger-bass': 48, 'acoustic-guitar': 10 };
+const baseline: Record<string, number> = { 'steel-drums': 86, 'finger-bass': 48, 'acoustic-guitar': 10, 'slap-bass': 2 };
 const root = 'public/instruments';
 const requested = process.argv.slice(2).filter((arg) => arg !== '--write' && arg !== '--verify');
 const instruments = requested.length
@@ -51,7 +52,7 @@ async function audit(id: string) {
     // The receipt binds file, note, velocity and round-robin identities as well
     // as the exact correction. An equal-count substitution must fail too.
     const approved = playback.instruments.find(entry => entry.id === id);
-    if (createHash('sha256').update(manifestBytes).digest('hex') !== approved?.manifestSha256) {
+    if (beforeCoverage(id, createHash('sha256').update(manifestBytes).digest('hex')) !== approved?.manifestSha256) {
       throw new Error(id + ' has an unrecorded calibration manifest');
     }
   }
@@ -69,6 +70,7 @@ async function audit(id: string) {
     const bytes = readFileSync(join(folder, sampleFile));
     async function evaluate(decoder: OfflineAudioContext, cents: number) {
       const original = await decoder.decodeAudioData(Uint8Array.from(bytes).buffer);
+      if (id === 'slap-bass' && cents) return checkStaccatoCorrection({ id, note, original }, cents);
       return checkTuning({ id, note, original }, cents, exchanged);
     }
     const result = await evaluate(primary, prior);

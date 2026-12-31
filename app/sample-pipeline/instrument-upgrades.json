@@ -63,9 +63,11 @@
       "status": "promoted-legacy-reviewed",
       "evidence": [
         "public/instruments/acoustic-guitar/manifest.json",
-        "specs/research/SAMPLE-AUDIT-2026-06-29.md"
+        "specs/research/SAMPLE-AUDIT-2026-06-29.md",
+        "sample-pipeline/remediation-receipts/coverage.json",
+        "sample-pipeline/remediation-receipts/modeled-roots.json"
       ],
-      "rationale": "The same-source Martin HD28 expansion was A/B reviewed and promoted before the exact-hash v2 decision format existed."
+      "rationale": "The same-source Martin HD28 expansion was A/B reviewed and promoted before the exact-hash v2 decision format existed. A modeled C♯2 extends the original Martin recording downwards. This library has one recorded dynamic."
     },
     {
       "id": "acoustic-hihat-closed",
@@ -160,8 +162,11 @@
         "baseline": "sample-pipeline/baselines/clean-guitar.json",
         "decision": "sample-pipeline/decisions/clean-guitar.json"
       },
-      "rationale": "Human blinded review preferred the current production samples; the exact-hash candidate was rejected and production is retained. Curated FSBS direct candidate expands four roots to eighteen, adds two velocity zones and deterministic variants, and excludes six clipped masters.",
-      "evidence": []
+      "rationale": "Human blinded review preferred the current production samples; the exact-hash candidate was rejected and production is retained. Curated FSBS direct candidate expands four roots to eighteen, adds two velocity zones and deterministic variants, and excludes six clipped masters. A separate, automatically verified expansion of the existing source adds four roots and a second recorded velocity at all eight roots.",
+      "evidence": [
+        "sample-pipeline/remediation-receipts/coverage.json",
+        "sample-pipeline/remediation-receipts/recorded-dynamics.json"
+      ]
     },
     {
       "id": "finger-bass",
@@ -170,8 +175,12 @@
         "recipe": "sample-pipeline/recipes/finger-bass.json",
         "baseline": "sample-pipeline/baselines/finger-bass.json"
       },
-      "rationale": "The historical FreePats Bass YR candidate remains blocked. The pinned CC0 Meatbass source already represented by this product ID was automatically expanded to 224 mappings across fourteen roots, four velocity layers, and four deterministic variants without contracting the playable range; the existing finger-bass/upright-bass naming mismatch remains explicit.",
-      "evidence": ["sample-pipeline/enrichment/evidence/finger-bass/promotion.json"]
+      "rationale": "The historical FreePats Bass YR candidate remains blocked. The pinned CC0 Meatbass source already represented by this product ID was automatically expanded to 224 mappings across fourteen roots, four velocity layers, and four deterministic variants without contracting the playable range; the existing finger-bass/upright-bass naming mismatch remains explicit. A modeled D♯4 carries the four velocity layers and both round robins of the neighboring take.",
+      "evidence": [
+        "sample-pipeline/enrichment/evidence/finger-bass/promotion.json",
+        "sample-pipeline/remediation-receipts/coverage.json",
+        "sample-pipeline/remediation-receipts/modeled-roots.json"
+      ]
     },
     {
       "id": "flute",
@@ -188,9 +197,11 @@
       "status": "promoted-legacy-reviewed",
       "evidence": [
         "public/instruments/french-horn/manifest.json",
-        "specs/research/SAMPLE-AUDIT-2026-06-29.md"
+        "specs/research/SAMPLE-AUDIT-2026-06-29.md",
+        "sample-pipeline/remediation-receipts/coverage.json",
+        "sample-pipeline/remediation-receipts/modeled-roots.json"
       ],
-      "rationale": "The VSCO dynamic expansion was A/B reviewed and promoted before the exact-hash v2 decision format existed."
+      "rationale": "The VSCO dynamic expansion was A/B reviewed and promoted before the exact-hash v2 decision format existed. Two modeled G4 strikes fill the fourteen-semitone gap."
     },
     {
       "id": "hammond-organ",
@@ -217,18 +228,23 @@
       "evidence": [
         "public/instruments/kalimba/manifest.json",
         "sample-pipeline/kalimba-source.json",
-        "specs/research/SAMPLE-SOURCE-SEARCH-2026-07-10.md"
+        "specs/research/SAMPLE-SOURCE-SEARCH-2026-07-10.md",
+        "sample-pipeline/remediation-receipts/coverage.json",
+        "sample-pipeline/remediation-receipts/modeled-roots.json"
       ],
-      "rationale": "Rebuild D♯4 from the original VCSL Kenya recording. A smooth pitch correction during the strike leaves the sustained note in tune and preserves its attack time, playback duration and loudness."
+      "rationale": "Rebuild D♯4 from the original VCSL Kenya recording. A smooth pitch correction during the strike leaves the sustained note in tune and preserves its attack time, playback duration and loudness. The modeled outer notes extend pitch coverage while retaining the single recorded dynamic."
     },
     {
       "id": "marimba",
       "status": "retained-audited",
       "evidence": [
         "public/instruments/marimba/manifest.json",
-        "specs/research/SAMPLE-SOURCE-SEARCH-2026-07-10.md"
+        "specs/research/SAMPLE-SOURCE-SEARCH-2026-07-10.md",
+        "sample-pipeline/remediation-receipts/coverage.json",
+        "sample-pipeline/remediation-receipts/modeled-roots.json",
+        "sample-pipeline/marimba-strikes.json"
       ],
-      "rationale": "Current set passes hard gates; no locally available, file-level-cleared candidate was materially deeper."
+      "rationale": "Current set passes hard gates; no locally available, file-level-cleared candidate was materially deeper. Two repaired soft takes remove low rumble. Six modeled outer strikes preserve the three dynamics."
     },
     {
       "id": "piano",
@@ -238,8 +254,11 @@
         "baseline": "sample-pipeline/baselines/piano.json",
         "decision": "sample-pipeline/decisions/piano.json"
       },
-      "rationale": "Human blinded review preferred the current production samples; the exact-hash candidate was rejected and production is retained. Headroom Yamaha C3 candidate expands seven roots/three layers to nine roots/five layers with explicit SFZ gain relationships.",
-      "evidence": []
+      "rationale": "Human blinded review preferred the current production samples; the exact-hash candidate was rejected and production is retained. Headroom Yamaha C3 candidate expands seven roots/three layers to nine roots/five layers with explicit SFZ gain relationships. Six Iowa performances add A1 and E♭5 at three recorded dynamics.",
+      "evidence": [
+        "sample-pipeline/remediation-receipts/coverage.json",
+        "sample-pipeline/piano-roots.json"
+      ]
     },
     {
       "id": "rhodes-ep",
@@ -256,9 +275,11 @@
       "evidence": [
         "public/instruments/slap-bass/manifest.json",
         "sample-pipeline/slap-bass-sources.json",
-        "specs/research/SAMPLE-SOURCE-SEARCH-2026-07-10.md"
+        "specs/research/SAMPLE-SOURCE-SEARCH-2026-07-10.md",
+        "sample-pipeline/remediation-receipts/coverage.json",
+        "sample-pipeline/remediation-receipts/recorded-dynamics.json"
       ],
-      "rationale": "Six Growlybass staccato recordings plus a G♯1 extension modeled from the recorded D2 string cover all 45 playable notes. Every playback shift is four semitones or less."
+      "rationale": "Six Growlybass staccato recordings plus a G♯1 extension modeled from the recorded D2 string cover all 45 playable notes. Every playback shift is four semitones or less. The soft layer uses six separate performances and its own modeled G♯1. Playback corrects the loud E2 and C4."
     },
     {
       "id": "steel-drums",
@@ -268,26 +289,34 @@
         "baseline": "sample-pipeline/baselines/steel-drums.json",
         "decision": "sample-pipeline/decisions/steel-drums.json"
       },
-      "rationale": "The historical curated jSteelDrum candidate remains rejected. Under explicit owner direction the pinned Unlicense jSteelDrum map was completely imported and automatically promoted: 401 mappings, twenty-four chromatic roots, five velocity layers, and up to six deterministic variants; one objectively clipped source master was excluded.",
-      "evidence": ["sample-pipeline/enrichment/evidence/steel-drums/promotion.json"]
+      "rationale": "The historical curated jSteelDrum candidate remains rejected. Under explicit owner direction the pinned Unlicense jSteelDrum map was completely imported and automatically promoted: 401 mappings, twenty-four chromatic roots, five velocity layers, and up to six deterministic variants; one objectively clipped source master was excluded. A modeled A3 retains five layers and two variants.",
+      "evidence": [
+        "sample-pipeline/enrichment/evidence/steel-drums/promotion.json",
+        "sample-pipeline/remediation-receipts/coverage.json",
+        "sample-pipeline/remediation-receipts/modeled-roots.json"
+      ]
     },
     {
       "id": "string-section",
       "status": "retained-audited",
       "evidence": [
         "public/instruments/string-section/manifest.json",
-        "specs/research/SAMPLE-SOURCE-SEARCH-2026-07-10.md"
+        "specs/research/SAMPLE-SOURCE-SEARCH-2026-07-10.md",
+        "sample-pipeline/remediation-receipts/coverage.json",
+        "sample-pipeline/remediation-receipts/recorded-dynamics.json"
       ],
-      "rationale": "Current section identity passes hard gates; solo TinySOL recordings are not a section replacement and the deeper VSCO section payload is not locally intake-ready."
+      "rationale": "Current section identity passes hard gates; solo TinySOL recordings are not a section replacement and the deeper VSCO section payload is not locally intake-ready. A separate expansion pairs the existing fifteen strings recordings with a second recorded velocity at each pitch."
     },
     {
       "id": "vibraphone",
       "status": "retained-audited",
       "evidence": [
         "public/instruments/vibraphone/manifest.json",
-        "specs/research/SAMPLE-SOURCE-SEARCH-2026-07-10.md"
+        "specs/research/SAMPLE-SOURCE-SEARCH-2026-07-10.md",
+        "sample-pipeline/remediation-receipts/coverage.json",
+        "sample-pipeline/remediation-receipts/modeled-roots.json"
       ],
-      "rationale": "Current exact identity passes hard gates; no materially deeper file-level-cleared local candidate was established."
+      "rationale": "Current exact identity passes hard gates; no materially deeper file-level-cleared local candidate was established. Two modeled outer bars retain both recorded dynamics."
     },
     {
       "id": "vinyl-crackle",

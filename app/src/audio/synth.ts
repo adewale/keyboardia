@@ -1321,6 +1321,9 @@ class SynthVoice {
     // stable, bounded tail convention instead of the previous +50ms truncation.
     const stopTime = time + (this.params.release > 0 ? this.params.release * 1.5 : 0.001);
 
+    // Stop the filter output at the same audio frame as its source. Otherwise
+    // the main-thread onended callback decides how much filter ringing leaks.
+    this.gainNode.gain.setValueAtTime(0, stopTime);
     // Stop all oscillators
     this.oscillator1.stop(stopTime);
     if (this.oscillator2) {

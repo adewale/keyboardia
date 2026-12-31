@@ -7,9 +7,9 @@ selectable Keyboardia instrument. It does not turn audio engineering metrics
 into a claim that one timbre is more realistic, pleasant, or musically useful
 than another. Those claims require a level-matched listening comparison.
 
-The catalogue currently contains 99 IDs: 22 procedural Web Audio buffers, 32
+The catalogue currently contains 102 IDs across 22 procedural Web Audio buffers, 32
 native Web Audio synth presets, 11 Tone presets, eight advanced Tone voices,
-and 26 sampled instruments. The evaluator must fail or lower its evidence grade
+and 29 sampled instruments. The evaluator must fail or lower its evidence grade
 when an ID is missing; it must never silently drop an instrument.
 
 Two outputs stay separate:
@@ -29,10 +29,10 @@ erase the underlying finding from the score.
 
 | Lane | Scope | What it establishes | What it does not establish |
 |---|---|---|---|
-| Catalogue + calibration | all 99 | ID, engine, category, explicit source trim | audible output or timbre |
-| Chromium sequencer probe | all 99, one representative in-range note | real preparation, isolated routing, continuous sample peak and whole-window RMS at the post-track and pre-processing masterGain taps, non-silence at both taps | final processed output, inter-sample true peak, full range, release, spectral quality, preference |
-| Decoded source audit | all 582 files used by 26 sampled instruments | headroom, clipping, DC, onset, tail, pitch estimate, loop seam, stereo/mono, layer/note levels | whether a flagged source sounds objectionable |
-| Manifest coverage | 26 sampled instruments | root distance, velocity-layer count, same-layer alternatives | artistic value of more layers/samples |
+| Catalogue + calibration | all 102 | ID, engine, category, explicit source trim | audible output or timbre |
+| Chromium sequencer probe | all 102, one representative in-range note | real preparation, isolated routing, continuous sample peak and whole-window RMS at the post-track and pre-processing masterGain taps, non-silence at both taps | final processed output, inter-sample true peak, full range, release, spectral quality, preference |
+| Decoded source audit | all files used by 29 sampled instruments | headroom, clipping, DC, onset, tail, pitch estimate, loop seam, stereo/mono, layer/note levels | whether a flagged source sounds objectionable |
+| Manifest coverage | 29 sampled instruments | root distance, velocity-layer count, same-layer alternatives | artistic value of more layers/samples |
 
 The aggregator is `app/scripts/audit-instrument-quality.ts`; pure scoring lives
 in `app/scripts/instrument-quality-rubric.ts`. JSON and Markdown reports are
@@ -172,8 +172,8 @@ schema tests and one live note are not a full timbre evaluation.
 
 ## Dry PCM matrix evaluator API
 
-`app/scripts/instrument-quality-matrix.ts` now commits 99 role profiles, builds
-all 1,683 required cases, validates contiguous finite PCM, calculates metrics
+`app/scripts/instrument-quality-matrix.ts` uses 102 role profiles, builds
+all 1,734 required cases, validates contiguous finite PCM, calculates metrics
 and gates, hashes canonical float PCM, and fails closed on incomplete receipts.
 It scores delivered PCM by musical role, never by engine. Every profile records:
 
@@ -244,26 +244,43 @@ and a clean process teardown. Relative note and gate times
 are quantized once to 44.1 kHz render frames before absolute scheduling, avoiding
 cross-context floating-point boundary ambiguity. The quick smoke proves this adapter path
 with six captures (five engine families plus a distinct seed-A replay); it is
-explicitly **not** the complete 1,683-case matrix:
+explicitly **not** the complete 1,734-case matrix:
 
 ```sh
 cd app
 npm run audit:instrument-quality:matrix:plan   # emits instructions only
-npm run audit:instrument-quality:matrix:smoke  # real 6/1,683 Chromium captures
-npm run audit:instrument-quality:matrix:verify # recomputes a supplied receipt from raw PCM
+npm run audit:instrument-quality:matrix:smoke  # real 6/1,734 Chromium captures
+npm run audit:instrument-quality:matrix:capture # all 1,734 offline Chromium renders and raw PCM
+npm run audit:instrument-quality:matrix:verify  # independently remeasure and enforce all gates
 ```
 
-`AudioWorklet.currentFrame` is treated as the authoritative render clock. A
+The full capture command requires a clean Git checkout and the Playwright
+Chromium binary. It starts a local Vite server, creates an isolated stereo
+`OfflineAudioContext` per attempt, and schedules every note through the
+production engine and track bus. Only the post-pan track output reaches the
+offline sink. Master effects and the live device clock are absent. Chromium
+can sum concurrent sources in memory-address order. The adapter uses pairwise
+unity-gain junctions in connection order so the last bit stays reproducible.
+Tone's cached noise buffers use their own fixed seed. Each case resets the
+plan seed before instrument initialization. No sample is rounded or edited
+after rendering.
+
+Allow 2.54 GB for uncompressed raw stereo PCM before hash deduplication.
+The JSON report and raw sidecars default to `reports/instrument-quality/`.
+Both capture and verification accept `--report <path>` and `--pcm-root <path>`.
+Capture retains a complete report of measured findings and exits nonzero
+when any fatal finding or evidence gap remains.
+
+For the live smoke, `AudioWorklet.currentFrame` is treated as the authoritative render clock. A
 repeat or skip fails the attempt rather than being relabelled as harmless
 diagnostic noise. The smoke receipt is durable under ignored
 `app/reports/instrument-quality/`, declares `complete: false`, binds the full
 subject commit, and verifies that the same commit remains clean immediately
 before it writes the receipt.
 
-`npm run audit:instrument-quality:full` is deliberately fail-closed: it now
-requires that verified receipt in addition to v1 evidence. Use
-`npm run audit:instrument-quality:v1` for the currently executable browser-note
-and decoded-source lanes. Neither a plan nor the representative smoke is
+`npm run audit:instrument-quality:full` requires the verified full matrix
+receipt in addition to v1 evidence. Use `npm run audit:instrument-quality:v1`
+for the browser-note and decoded-source lanes. Neither a plan nor the representative smoke is
 silently upgraded to complete-matrix evidence.
 
 Full verification requires canonical full Git commit IDs, exact matrix

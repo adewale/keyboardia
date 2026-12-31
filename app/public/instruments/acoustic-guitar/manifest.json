@@ -10,9 +10,15 @@
   "credits": {
     "source": "Discord GM Bank - Martin HD28 Steel String (Jeff Learman)",
     "url": "https://github.com/sfzinstruments/Discord-SFZ-GM-Bank",
-    "license": "CC0 1.0 Universal (Public Domain)"
+    "license": "CC0 1.0 Universal (Public Domain)",
+    "changes": "Modeled root 37 (MIDI) use spectral translation of the original recordings."
   },
   "samples": [
+    {
+      "note": 37,
+      "file": "modeled-37-E2.mp3",
+      "gainDb": 1.66
+    },
     {
       "note": 40,
       "file": "E2.wav",

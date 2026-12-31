@@ -24,6 +24,17 @@ describe('velocity analysis manifest contract', () => {
       .toEqual(new Set(['0-40', '41-64', '65-88', '89-112', '113-127']));
   });
 
+  it.each([
+    ['clean-guitar', '0-55', '56-127'],
+    ['slap-bass', '0-60', '61-127'],
+    ['string-section', '0-75', '76-127'],
+  ])('analyzes both recorded velocities at every %s root', (id, soft, loud) => {
+    const targets = manifestMeasurementTargets(manifest(id));
+    for (const note of new Set(targets.map(t => t.note))) {
+      expect(targets.filter(t => t.note === note).map(t => t.layer).sort()).toEqual([soft, loud]);
+    }
+  });
+
   it('measures only manifest-referenced files and preserves mapped segments', () => {
     const targets = manifestMeasurementTargets({
       id: 'sabotage',

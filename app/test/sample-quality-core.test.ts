@@ -235,7 +235,7 @@ it.each([-18, 3, 26])('tracks a steel pan mode offset by %i cents independently 
 });
 
 describe.each([44100, 48000])('pitched recordings with dominant overtones at %i Hz', rate => {
-  // These original recordings stay unaltered. A null result or a drop in
+  // Use the archived marimba takes with rumble. A null result or a drop in
   // confidence must not count as fixing the old correlation finding.
   it.each([
     ['finger-bass', 'source-0033.m4a', 45, 'harmonic-consensus'],
@@ -257,7 +257,8 @@ describe.each([44100, 48000])('pitched recordings with dominant overtones at %i 
   ] as const)('resolves %s/%s without shifting playback', async (id, file, note, method) => {
     const { OfflineAudioContext } = await requireOfflineAudio();
     const decoder = new OfflineAudioContext(1, 1, rate);
-    const bytes = readFileSync('public/instruments/' + id + '/' + file);
+    const folder = id === 'marimba' ? 'sample-pipeline/remediation-receipts/controls' : 'public/instruments';
+    const bytes = readFileSync(folder + '/' + id + '/' + file);
     const buffer = await decoder.decodeAudioData(Uint8Array.from(bytes).buffer);
     const { pitch } = analyzeDecodedSample({ instrumentId: id, instrumentName: id, file, note, pitched: true }, buffer);
     expect(pitch.method).toBe(method);

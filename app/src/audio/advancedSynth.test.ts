@@ -473,6 +473,17 @@ describe('AdvancedSynthEngine', () => {
   });
 
   describe('note playback', () => {
+    it.each([
+      { state: 'running', isOffline: false, plays: 1 },
+      { state: 'suspended', isOffline: false, plays: 0 },
+      { state: 'suspended', isOffline: true, plays: 1 },
+      { state: 'closed', isOffline: true, plays: 0 },
+    ])('gates scheduling for state=$state isOffline=$isOffline', ({ state, isOffline, plays }) => {
+      vi.mocked(Tone.getContext).mockReturnValueOnce({ state, isOffline } as ReturnType<typeof Tone.getContext>);
+      engine.playNoteFrequency(440, 0.1, 0.1);
+      expect(engine.getDiagnostics().playSuccesses).toBe(plays);
+    });
+
     it('plays note by semitone', () => {
       expect(() => engine.playNoteSemitone(0, 0.5)).not.toThrow();
     });

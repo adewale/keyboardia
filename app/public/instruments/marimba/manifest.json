@@ -8,13 +8,35 @@
   "credits": {
     "source": "Versilian Community Sample Library (VCSL)",
     "url": "https://github.com/sgossner/VCSL",
-    "license": "CC0 1.0 Universal (Public Domain)"
+    "license": "CC0 1.0 Universal (Public Domain)",
+    "changes": "Modeled roots 38 and 99 (MIDI) use spectral translation of the original recordings."
   },
   "playableRange": {
     "min": 35,
     "max": 102
   },
   "samples": [
+    {
+      "note": 38,
+      "file": "modeled-38-F2-pp.mp3",
+      "velocityMin": 0,
+      "velocityMax": 50,
+      "gainDb": 0.45
+    },
+    {
+      "note": 38,
+      "file": "modeled-38-F2-mf.mp3",
+      "velocityMin": 51,
+      "velocityMax": 100,
+      "gainDb": 0.45
+    },
+    {
+      "note": 38,
+      "file": "modeled-38-F2-ff.mp3",
+      "velocityMin": 101,
+      "velocityMax": 127,
+      "gainDb": 1.88
+    },
     {
       "note": 41,
       "file": "F2-pp.mp3",
@@ -234,6 +256,27 @@
       "velocityMin": 101,
       "velocityMax": 127,
       "gainDb": 0.161
+    },
+    {
+      "note": 99,
+      "file": "modeled-99-C7-pp.mp3",
+      "velocityMin": 0,
+      "velocityMax": 50,
+      "gainDb": -0.234
+    },
+    {
+      "note": 99,
+      "file": "modeled-99-C7-mf.mp3",
+      "velocityMin": 51,
+      "velocityMax": 100,
+      "gainDb": 1.466
+    },
+    {
+      "note": 99,
+      "file": "modeled-99-C7-ff.mp3",
+      "velocityMin": 101,
+      "velocityMax": 127,
+      "gainDb": 1.961
     }
   ]
 }

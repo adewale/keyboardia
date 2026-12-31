@@ -34,6 +34,14 @@ describe('audio measures', () => {
     expect(rmsDb(new Float32Array(8))).toBe(-Infinity);
   });
 
+  it('matches the direct 4x windowed sinc at both truncated edges and in the interior', () => {
+    // Reference values from direct interpolation with twelve taps per side.
+    expect(truePeakDbfs(Float32Array.of(0.75, 0.85, -0.5))).toBeCloseTo(0.44526500392502166, 12);
+    expect(truePeakDbfs(Float32Array.of(1, 1, -1, -1, 1, 1))).toBeCloseTo(2.4821282144839913, 12);
+    const long = Float32Array.from({ length: 1307 }, (_, i) => Math.sin(i * 0.425) * Math.cos(i * 0.913));
+    expect(truePeakDbfs(long)).toBeCloseTo(0.4354605723079568, 12);
+  });
+
   it('detects an intersample peak that sample-peak measurement misses', () => {
     const signal = Float32Array.from(
       { length: 2_048 },

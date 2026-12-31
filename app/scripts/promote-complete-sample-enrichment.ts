@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { verifyModeledRoots } from './sample-modeled-roots';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -307,6 +308,7 @@ function main(): void {
     return;
   }
   if (verifyOnly) {
+    verifyModeledRoots();
     for (const id of INSTRUMENT_IDS) verifyPromoted(id);
     const playback = readJson<{
       instruments: Array<{ id: string; headroom: Array<{ file: string }> }>;

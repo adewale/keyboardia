@@ -1,5 +1,7 @@
 import { OfflineAudioContext, type AudioBuffer } from 'node-web-audio-api';
-import { estimatePitch, estimateSourcePitch, mixToMono } from './sample-quality-core';
+import { midiToFrequency } from '../src/audio/instrument-ranges';
+import { observeBass } from './matrix-pitch-evidence';
+import { estimateAbsolutePitch, estimatePitch, estimateSourcePitch, mixToMono } from './sample-quality-core';
 import { limitBassCorrection, limitCorrection, trackRoot } from './sample-tuning-spectrum';
 
 interface Source {
@@ -87,4 +89,31 @@ export async function checkTuning(source: Source, prior: number, exchanged: bool
   return {
     rate, method: native.method, first, second, correction: applied, result: measured.first, control: measured.second, before, after,
   };
+}
+
+// Short staccato bass notes decay before 22 cycles of the fundamental.
+// Instead verify the entire harmonic series and two post-attack windows
+// against an independent time-domain observation, before and after replay.
+export async function checkStaccatoCorrection(source: Source, correction: number) {
+  const { original, note } = source;
+  const rate = original.sampleRate;
+  const measure = (audio: AudioBuffer) => {
+    const data = mixToMono(audio);
+    const active = data.slice(data.findIndex(v => Math.abs(v) > 0.001),
+      data.findLastIndex(v => Math.abs(v) > 0.001) + 1);
+    const time = estimateAbsolutePitch(active, rate, note - 12, 0, active.length - 1);
+    const readings = [[0, 1], [0.02, 0.17], [0.04, 0.24]].map(([start, end]) => {
+      const fit = observeBass(active.subarray(start * rate, end * rate), rate);
+      return fit ? 1200 * Math.log2(fit.hz / midiToFrequency(note - 12)) : NaN;
+    });
+    return { readings, time: time.rawCents ?? NaN };
+  };
+  const before = measure(original);
+  const after = measure(await renderCorrection(original, correction));
+  if (!before.readings.every((value, i) =>
+    Math.abs(after.readings[i]) < 5 && Math.abs(after.readings[i]) < Math.abs(value))
+    || !(Math.abs(after.time) < Math.abs(before.time))) {
+    return { rejection: 'staccato correction failed time-domain or spectral control' };
+  }
+  return { rate, correction, before, after };
 }

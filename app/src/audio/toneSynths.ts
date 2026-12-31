@@ -9,7 +9,7 @@
  * - AMSynth: Amplitude modulation (tremolo-rich sounds)
  * - MembraneSynth: Drum synthesis (kicks, toms)
  * - MetalSynth: Metallic percussion (hi-hats, cymbals)
- * - PluckSynth: Karplus-Strong (plucked strings)
+ * - Plucked strings: tuned, damped pink-noise cycles
  * - DuoSynth: Two parallel synths (rich leads)
  */
 
@@ -65,6 +65,8 @@ export interface ToneSynthPreset {
   type: BaseSynthType;
   config: Record<string, unknown>;
 }
+
+const PLUCK_CONFIG = { dampening: 4000, resonance: 0.98 };
 
 /**
  * Preset definitions for advanced synths
@@ -210,14 +212,10 @@ export const TONE_SYNTH_PRESETS: Record<ToneSynthType, ToneSynthPreset> = {
     },
   },
 
-  // Pluck Synth (Karplus-Strong)
+  // Plucked string
   'pluck-string': {
     type: 'pluck',
-    config: {
-      attackNoise: 1,
-      dampening: 4000,
-      resonance: 0.98,
-    },
+    config: PLUCK_CONFIG,
   },
 
   // Duo Synth (rich leads)
@@ -265,6 +263,29 @@ export const TONE_SYNTH_PRESETS: Record<ToneSynthType, ToneSynthPreset> = {
 
 // NOTE_NAMES imported from ../music/music-theory (canonical source)
 
+type SharedSynth = Tone.FMSynth | Tone.AMSynth | Tone.MembraneSynth | Tone.MetalSynth | Tone.DuoSynth;
+type SharedType = Exclude<BaseSynthType, 'pluck'>;
+
+/**
+ * Tone's comb delay floors its length then reads one frame behind, making a
+ * 21.07-frame C7 repeat every 22 frames. Its output is a repeating cycle of
+ * filtered pink noise, scaled by resonance each pass. Describe that cycle
+ * as harmonics so Web Audio can repeat it at the exact note frequency.
+ */
+function pluckWave(context: Tone.BaseContext, hz: number): PeriodicWave {
+  const length = Math.ceil(context.sampleRate / (2 * hz));
+  const real = new Float32Array(length);
+  const imag = new Float32Array(length);
+  for (let n = 1; n < length; n++) {
+    // Pink power falls as 1/n. Retain the 4 kHz one-pole low-pass rolloff.
+    const amplitude = 0.11 / Math.sqrt(n * (1 + (n * hz / PLUCK_CONFIG.dampening) ** 2));
+    const phase = 2 * Math.PI * Math.random();
+    real[n] = amplitude * Math.cos(phase);
+    imag[n] = amplitude * Math.sin(phase);
+  }
+  return context.createPeriodicWave(real, imag, { disableNormalization: true });
+}
+
 /**
  * ToneSynthManager - Manages Tone.js synthesizers
  *
@@ -274,10 +295,10 @@ export const TONE_SYNTH_PRESETS: Record<ToneSynthType, ToneSynthPreset> = {
  * - Semitone to frequency/note conversion
  */
 export class ToneSynthManager {
-  private synths: Map<BaseSynthType, Tone.FMSynth | Tone.AMSynth | Tone.MembraneSynth | Tone.MetalSynth | Tone.PluckSynth | Tone.DuoSynth> = new Map();
+  private synths: Map<SharedType, SharedSynth> = new Map();
   private output: Tone.Gain | null = null;
   private sourceGains: Map<BaseSynthType, Tone.Gain> = new Map();
-  private pluckEnvelope: Tone.AmplitudeEnvelope | null = null;
+  private plucks = new Set<() => void>();
   private activePresets: Map<BaseSynthType, ToneSynthType> = new Map();
   private fmOverride: { harmonicity: number; modulationIndex: number } | null = null;
   private envelopeOverride: TrackEnvelope | null = null;
@@ -316,7 +337,7 @@ export class ToneSynthManager {
   /**
    * Get or create a synth instance for the given type
    */
-  private getSynth(type: BaseSynthType): Tone.FMSynth | Tone.AMSynth | Tone.MembraneSynth | Tone.MetalSynth | Tone.PluckSynth | Tone.DuoSynth {
+  private getSynth(type: SharedType): SharedSynth {
     let synth = this.synths.get(type);
 
     if (!synth) {
@@ -325,18 +346,7 @@ export class ToneSynthManager {
         const sourceGain = new Tone.Gain(1);
         synth.connect(sourceGain);
         this.sourceGains.set(type, sourceGain);
-        if (type === 'pluck') {
-          this.pluckEnvelope = new Tone.AmplitudeEnvelope({
-            ...DEFAULT_TRACK_ENVELOPE,
-            attackCurve: 'linear',
-            decayCurve: 'linear',
-            releaseCurve: 'exponential',
-          });
-          sourceGain.connect(this.pluckEnvelope);
-          this.pluckEnvelope.connect(this.output);
-        } else {
-          sourceGain.connect(this.output);
-        }
+        sourceGain.connect(this.output);
       }
       this.synths.set(type, synth);
     }
@@ -347,7 +357,7 @@ export class ToneSynthManager {
   /**
    * Create a new synth instance
    */
-  private createSynth(type: BaseSynthType): Tone.FMSynth | Tone.AMSynth | Tone.MembraneSynth | Tone.MetalSynth | Tone.PluckSynth | Tone.DuoSynth {
+  private createSynth(type: SharedType): SharedSynth {
     switch (type) {
       case 'fm':
         return new Tone.FMSynth();
@@ -357,8 +367,6 @@ export class ToneSynthManager {
         return new Tone.MembraneSynth();
       case 'metal':
         return new Tone.MetalSynth();
-      case 'pluck':
-        return new Tone.PluckSynth();
       case 'duo':
         return new Tone.DuoSynth();
       default:
@@ -392,7 +400,7 @@ export class ToneSynthManager {
   }
 
   private applyPresetConfig(
-    synth: Tone.FMSynth | Tone.AMSynth | Tone.MembraneSynth | Tone.MetalSynth | Tone.PluckSynth | Tone.DuoSynth,
+    synth: SharedSynth,
     presetName: ToneSynthType,
     preset: ToneSynthPreset,
     noteEnvelope?: TrackEnvelope,
@@ -409,6 +417,45 @@ export class ToneSynthManager {
       synth.harmonicity.value = this.fmOverride.harmonicity;
       synth.modulationIndex.value = this.fmOverride.modulationIndex;
     }
+  }
+
+  private playPluck(
+    note: string, duration: string | number, time: number, volume: number, noteEnvelope?: TrackEnvelope,
+  ): void {
+    if (!this.output) return;
+    const context = this.output.context;
+    const hz = Tone.Frequency(note).toFrequency();
+    if (!Number.isFinite(hz) || hz < 1 || hz >= context.sampleRate / 2) throw Error('Invalid pluck frequency');
+    const gate = Tone.Time(duration).toSeconds();
+    const settings = rendererEnvelope(noteEnvelope ?? this.envelopeOverride ?? DEFAULT_TRACK_ENVELOPE);
+    const oscillator = context.createOscillator();
+    oscillator.setPeriodicWave(pluckWave(context, hz));
+    oscillator.frequency.value = hz;
+    // A note owns its own decay and ADSR. A following attack must not retune
+    // the ringing string or reopen its envelope.
+    const decay = new Tone.Gain(1);
+    const envelope = new Tone.AmplitudeEnvelope({
+      ...settings, attackCurve: 'linear', decayCurve: 'linear', releaseCurve: 'exponential',
+    });
+    const dispose = () => {
+      oscillator.onended = null;
+      oscillator.stop();
+      oscillator.disconnect();
+      decay.dispose();
+      envelope.dispose();
+      this.plucks.delete(dispose);
+    };
+    oscillator.connect(decay.input);
+    decay.connect(envelope);
+    envelope.connect(this.output);
+    const timeConstant = -1 / (hz * Math.log(PLUCK_CONFIG.resonance));
+    decay.gain.setValueAtTime(dbToGain(TONE_SOURCE_GAIN_DB['pluck-string']), time);
+    decay.gain.setTargetAtTime(0, time, timeConstant);
+    envelope.triggerAttackRelease(duration, time, volume);
+    oscillator.start(time);
+    this.plucks.add(dispose);
+    oscillator.onended = dispose;
+    oscillator.stop(time + Math.min(gate + settings.release, 12 * timeConstant));
   }
 
   /**
@@ -433,40 +480,19 @@ export class ToneSynthManager {
       throw new Error(`Unknown preset: ${presetName}`);
     }
 
-    const synth = this.getSynth(preset.type);
-    const sourceGain = this.sourceGains.get(preset.type);
-
-    // Presets describe instrument changes, not note events. Reapplying on every
-    // note erased live FM controls immediately before the attack.
-    this.applyPresetConfig(synth, presetName, preset, noteEnvelope);
-
-    // Convert note if it's a semitone number
     const noteValue = typeof note === 'number' ? this.semitoneToNoteName(note) : note;
-
     const startTime = absoluteToneStartTime(time, Tone.immediate());
-    sourceGain?.gain.setValueAtTime(dbToGain(TONE_SOURCE_GAIN_DB[presetName]), startTime);
 
-    // PluckSynth doesn't have triggerAttackRelease. A renderer error is logged
-    // at the authoritative timestamp; it must not silently move the note to a
-    // different time, because that would turn a visible failure into bad groove.
-    // Volume P-lock is passed as velocity (4th param of triggerAttackRelease)
+    // A rejected attack must not silently move to a different timestamp.
     try {
       if (preset.type === 'pluck') {
-        const envelope = rendererEnvelope(noteEnvelope ?? this.envelopeOverride ?? DEFAULT_TRACK_ENVELOPE);
-        if (this.pluckEnvelope) {
-          this.pluckEnvelope.attack = envelope.attack;
-          this.pluckEnvelope.decay = envelope.decay;
-          this.pluckEnvelope.sustain = envelope.sustain;
-          this.pluckEnvelope.release = envelope.release;
-          this.pluckEnvelope.attackCurve = 'linear';
-          this.pluckEnvelope.decayCurve = 'linear';
-          this.pluckEnvelope.releaseCurve = 'exponential';
-          this.pluckEnvelope.triggerAttackRelease(duration, startTime, volume);
-        }
-        (synth as Tone.PluckSynth).triggerAttack(noteValue, startTime);
+        this.playPluck(noteValue, duration, startTime, volume, noteEnvelope);
       } else {
-        (synth as Tone.FMSynth | Tone.AMSynth | Tone.MembraneSynth | Tone.MetalSynth | Tone.DuoSynth)
-          .triggerAttackRelease(noteValue, duration, startTime, volume);
+        const synth = this.getSynth(preset.type);
+        // Reapplying the preset on every note would erase live FM controls.
+        this.applyPresetConfig(synth, presetName, preset, noteEnvelope);
+        this.sourceGains.get(preset.type)?.gain.setValueAtTime(dbToGain(TONE_SOURCE_GAIN_DB[presetName]), startTime);
+        synth.triggerAttackRelease(noteValue, duration, startTime, volume);
       }
     } catch (error) {
       logger.audio.error(`Tone.js timing error at ${startTime.toFixed(3)} - note skipped:`, error);
@@ -602,8 +628,7 @@ export class ToneSynthManager {
       gain.dispose();
     }
     this.sourceGains.clear();
-    this.pluckEnvelope?.dispose();
-    this.pluckEnvelope = null;
+    for (const dispose of this.plucks) dispose();
 
     // Dispose output
     this.output?.dispose();

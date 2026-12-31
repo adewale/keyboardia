@@ -1,5 +1,5 @@
 import type { GridState, Sample, TrackEnvelope } from '../types';
-import { createSynthesizedSamples, selectSampleBuffer } from './samples';
+import { createSynthesizedSamples, selectSampleBuffer, selectTonalOctave } from './samples';
 import {
   synthEngine,
   SYNTH_PRESETS,
@@ -1335,7 +1335,8 @@ export class AudioEngine {
     // Resume audio context if suspended (required by browsers)
     // Note: We don't await here because playSample is sync and called from scheduler
     // The ensureAudioReady() call in handlePlayPause awaits resume before playback starts
-    if (this.audioContext.state === 'suspended') {
+    // Offline contexts must stay suspended while queuing notes for startRendering().
+    if (this.audioContext.state === 'suspended' && !('startRendering' in this.audioContext)) {
       logger.audio.log('Resuming suspended AudioContext');
       this.audioContext.resume().catch(err => {
         logger.audio.error('Failed to resume AudioContext:', err);
@@ -1354,8 +1355,11 @@ export class AudioEngine {
     }
 
     const source = this.audioContext.createBufferSource();
-    source.buffer = selectSampleBuffer(sample, variationKey);
-    if (!source.buffer) return;
+    const selected = selectSampleBuffer(sample, variationKey);
+    if (!selected) return;
+    const octave = selectTonalOctave(this.audioContext, selected, pitchSemitones);
+    source.buffer = octave.buffer;
+    pitchSemitones = octave.pitch;
 
     // Phase 25: Get track bus input for unified audio routing
     if (!this.trackBusManager) {

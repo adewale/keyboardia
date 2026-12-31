@@ -1,0 +1,626 @@
+{
+  "version": 1,
+  "sourceCommit": "2b8814698d4155f818c2c5e3792d341b5cc4cec9",
+  "ffmpeg": "7.1.5-0+deb13u1",
+  "libraries": [
+    {
+      "id": "clean-guitar",
+      "directory": "clean",
+      "repository": "sfzinstruments/karoryfer.black-and-green-guitars",
+      "revision": "b3b3249d37dc977a1a297bd2dc053e6d9b6b805c",
+      "license": "CC0-1.0",
+      "licenseSha256": "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499",
+      "softMax": 55,
+      "mapping": "Programs/modules/maps_green/ord.sfz",
+      "mappingSha256": "738d3676ae77f9a12cab3736645b61d39b466306777b608a7108337ad073a1e0",
+      "manifestSha256": "65006bf458585f7a1cb95db3969fbcaec0a3cd4d4d695ed83562c8f70785f553",
+      "retained": [
+        {
+          "note": 40,
+          "file": "E2.mp3",
+          "layer": "loud",
+          "deliverySha256": "0a06570811a887b97a866f87e0b1adaf43ad1ef6b542ddaac553a96167cacfd8"
+        },
+        {
+          "note": 52,
+          "file": "E3.mp3",
+          "layer": "loud",
+          "deliverySha256": "6053fa8e82ddca1de09db20c08e72ce4426361d062f37c94a93e1aea054d34f8"
+        },
+        {
+          "note": 64,
+          "file": "E4.mp3",
+          "layer": "loud",
+          "deliverySha256": "db02a75fd09ccc52a188bc4c688aa5171bd3179b86bbd6e2140a05bc6d12f2cd"
+        },
+        {
+          "note": 76,
+          "file": "E5.mp3",
+          "layer": "loud",
+          "deliverySha256": "e222f0764c2eb5810b154953be97fdb9f216a5f2e6f2ce83e20c13767e45227a"
+        }
+      ],
+      "deliveries": [
+        {
+          "note": 40,
+          "file": "40-soft.m4a",
+          "layer": "soft",
+          "source": "Samples/green/ord/twang_e3_p_rr1.wav",
+          "sourceSha256": "63ba7d12a642325104af0fa227155277c9e2ad9097fe666cedfeb1f009c704a3",
+          "sampleRate": 44100,
+          "trim": 0,
+          "gainDb": 19.2,
+          "cents": 0,
+          "deliverySha256": "167889975172f5ff69e602a8536a30526e5f24946af0f96c72e4b1de91abeccd",
+          "cutoffHz": 3200
+        },
+        {
+          "note": 46,
+          "file": "46-soft.m4a",
+          "layer": "soft",
+          "source": "Samples/green/ord/twang_bb3_p_rr1.wav",
+          "sourceSha256": "646fb24818dc9ed20009c3d27b3058f15a5d03ee9b3560e570de24a0710529ed",
+          "sampleRate": 44100,
+          "trim": 0,
+          "gainDb": 26.26,
+          "cents": -4,
+          "deliverySha256": "4c80fc48faa786975d91d7f3bdbefd3a1cb726f6defeca6ba016722393b26653",
+          "cutoffHz": 2600
+        },
+        {
+          "note": 46,
+          "file": "46-loud.m4a",
+          "layer": "loud",
+          "source": "Samples/green/ord/twang_bb3_mf_rr4.wav",
+          "sourceSha256": "2327476d9894db281d94c57dd12652e0be7efe63c77ecf93cce4bcaf83562f9e",
+          "sampleRate": 44100,
+          "trim": 0,
+          "gainDb": 14.91,
+          "cents": -4,
+          "deliverySha256": "0e1d87f936ac3460f563ec1f0ddae6c7fcc2cd5e12e0b020bf91ff8dcd8cda03"
+        },
+        {
+          "note": 52,
+          "file": "52-soft.m4a",
+          "layer": "soft",
+          "source": "Samples/green/ord/twang_e4_p_rr2.wav",
+          "sourceSha256": "6f0c893d7e86a8b66ca88e2dde991d39853ae62584fff666529a1c4ce9615fba",
+          "sampleRate": 44100,
+          "trim": 0,
+          "gainDb": 28.29,
+          "cents": -6,
+          "deliverySha256": "dda612af948da04e7fa693086d102c14a5e44c9343869c441eacd886bc2ed9e0",
+          "cutoffHz": 2800
+        },
+        {
+          "note": 58,
+          "file": "58-soft.m4a",
+          "layer": "soft",
+          "source": "Samples/green/ord/twang_bb4_p_rr2.wav",
+          "sourceSha256": "5935fd662557f07e98cdd2b6d5b8ec3f75109f6c71d7d921c9083f5ee9fcbaaa",
+          "sampleRate": 44100,
+          "trim": 0,
+          "gainDb": 24.92,
+          "cents": -8,
+          "deliverySha256": "e9a3d90aaad49602afb4f2bf5dedaf7b89e01c5bbd519fb1b3ab786aac7761dc",
+          "cutoffHz": 2600
+        },
+        {
+          "note": 58,
+          "file": "58-loud.m4a",
+          "layer": "loud",
+          "source": "Samples/green/ord/twang_bb4_mf_rr3.wav",
+          "sourceSha256": "83294de99ff25958a3f94adb903e169a28373360bbc655f82e1feb38d9e56565",
+          "sampleRate": 44100,
+          "trim": 0,
+          "gainDb": 16.51,
+          "cents": -8,
+          "deliverySha256": "42cc0958621a9b087e84f26c9b075516871b8784fcf8e6f6b0dc7a3ebb47ce98"
+        },
+        {
+          "note": 64,
+          "file": "64-soft.m4a",
+          "layer": "soft",
+          "source": "Samples/green/ord/twang_e5_p_rr2.wav",
+          "sourceSha256": "0b3408bea7103c2864edc6c4063431443d9168cda36c09b79a90df0656f3d8ae",
+          "sampleRate": 44100,
+          "trim": 0,
+          "gainDb": 39.79,
+          "cents": -4,
+          "deliverySha256": "cfb5584ddec4e5a035da3862b059a6cbcdea807f686e4fc9b1a80d5dcd597e66",
+          "cutoffHz": 3400
+        },
+        {
+          "note": 70,
+          "file": "70-soft.m4a",
+          "layer": "soft",
+          "source": "Samples/green/ord/twang_bb5_p_rr1.wav",
+          "sourceSha256": "cf64de1567b3ee605d38de12b444acf24fe1f00978985aecb351c17fa09985f9",
+          "sampleRate": 44100,
+          "trim": 0,
+          "gainDb": 36.27,
+          "cents": -1,
+          "deliverySha256": "8ea4afe7146d9ee0eaaf4e413cd3d4013f9976cae389a5c6c4c0c2478f74d619",
+          "cutoffHz": 3400
+        },
+        {
+          "note": 70,
+          "file": "70-loud.m4a",
+          "layer": "loud",
+          "source": "Samples/green/ord/twang_bb5_mf_rr1.wav",
+          "sourceSha256": "6f613ceac7f5cbfef2b7b3b9db4fb1d1fd8138548e8765db25902bd6045e3e03",
+          "sampleRate": 44100,
+          "trim": 0,
+          "gainDb": 22.63,
+          "cents": -1,
+          "deliverySha256": "817b096d17d0d5360475dab3fadae2050cd64e34e4ace4b51b0eba7593e6f20a"
+        },
+        {
+          "note": 76,
+          "file": "76-soft.m4a",
+          "layer": "soft",
+          "source": "Samples/green/ord/twang_e6_p_rr2.wav",
+          "sourceSha256": "8b070ae91ae80cbf1d39305bbeeda13aa8bee23b179957523d6c13f4126416d7",
+          "sampleRate": 44100,
+          "trim": 0,
+          "gainDb": 39.07,
+          "cents": 4,
+          "deliverySha256": "ca01e3fe4d5977cbdac08862aab7b47da635092e63cca372c6fba175a2ebeef5",
+          "cutoffHz": 3100
+        },
+        {
+          "note": 80,
+          "file": "80-soft.m4a",
+          "layer": "soft",
+          "source": "Samples/green/ord/twang_ab6_p_rr2.wav",
+          "sourceSha256": "5f6850884632dbd6f8c42c5feeb0d30c7916551a1fe4401198f5d31e31dfa2eb",
+          "sampleRate": 44100,
+          "trim": 0,
+          "gainDb": 44.49,
+          "cents": 9,
+          "deliverySha256": "1cf03c7f147fe1c89fc2977ca8f87dedfea6eaaf6ba0340de835524aba866a69",
+          "cutoffHz": 3000
+        },
+        {
+          "note": 80,
+          "file": "80-loud.m4a",
+          "layer": "loud",
+          "source": "Samples/green/ord/twang_ab6_mf_rr1.wav",
+          "sourceSha256": "d46740442f7383a353b829b93561c6b08b89643f98b6e2a9d6e34152507b7c13",
+          "sampleRate": 44100,
+          "trim": 0,
+          "gainDb": 25.22,
+          "cents": 9,
+          "deliverySha256": "d13d14413e05be22c5c1f122b32ca672b5fd0196c09413f7fc27f3651d5b5a2b"
+        }
+      ]
+    },
+    {
+      "id": "string-section",
+      "directory": "strings",
+      "repository": "sgossner/VSCO-2-CE",
+      "revision": "52ceb8232052f43e60090dbdccc6eff7d0252ac2",
+      "license": "CC0-1.0",
+      "licenseSha256": "36ffd9dc085d529a7e60e1276d73ae5a030b020313e6c5408593a6ae2af39673",
+      "softMax": 75,
+      "manifestSha256": "15f7a755110a57ec196cfb2cb5e555eaf0075db4ac98253f60f2e813ba6a2a10",
+      "retained": [
+        {
+          "note": 36,
+          "file": "C2.mp3",
+          "layer": "loud",
+          "deliverySha256": "3daee0f63a68bfa5a63e44281cb74f35aaeab43bf84828b6f2f4fb2bf3b92381"
+        },
+        {
+          "note": 40,
+          "file": "E2.mp3",
+          "layer": "soft",
+          "deliverySha256": "0944548c0cc4edc20730a09b295e424759ba1a926f593d6b9267104288a098e3"
+        },
+        {
+          "note": 43,
+          "file": "G2.mp3",
+          "layer": "soft",
+          "deliverySha256": "f2e2d3d37213ddbe2180526e2c1c537908a30cf09b39a62df5284f5a51a00216"
+        },
+        {
+          "note": 47,
+          "file": "B2.mp3",
+          "layer": "soft",
+          "deliverySha256": "a1b5ea3b615bd79719f1e0203f69cf0bb17851fb11ff28e9422d5a3513c2dd0d"
+        },
+        {
+          "note": 50,
+          "file": "D3.mp3",
+          "layer": "soft",
+          "deliverySha256": "c4dc38827ff8b664d76709330e3b49e492515efeded982a9dbbfc03d6bbff630"
+        },
+        {
+          "note": 52,
+          "file": "E3.mp3",
+          "layer": "soft",
+          "deliverySha256": "ed2fb3531bf2a21ae99622dcd4a73d1af3f524d983f372957c2def7d70181f79"
+        },
+        {
+          "note": 55,
+          "file": "G3.mp3",
+          "layer": "soft",
+          "deliverySha256": "5fa9312c6168e88e31293071cf41ab2d2524df2b5f87cd0ae0bbb8cb1d1a61c4"
+        },
+        {
+          "note": 60,
+          "file": "C4.mp3",
+          "layer": "loud",
+          "deliverySha256": "bb9811813423b04f3a8b32131396553467d50585091e0becdd89165af2491ac2"
+        },
+        {
+          "note": 65,
+          "file": "F4.mp3",
+          "layer": "soft",
+          "deliverySha256": "cd624f9d82b680574ef3dd098945ebaf2ecfd6fa7f7643a7e7799b7511138c20"
+        },
+        {
+          "note": 69,
+          "file": "A4.mp3",
+          "layer": "soft",
+          "deliverySha256": "bd3756cab16a201dd19ab50c10814b2c1c4ad8406a32b422a1acd928e5877433"
+        },
+        {
+          "note": 72,
+          "file": "C5.mp3",
+          "layer": "loud",
+          "deliverySha256": "d3fefebe1971edf03fd2026167affb7b4fed1355cd43554069dfed493a3b2f31"
+        },
+        {
+          "note": 76,
+          "file": "E5.mp3",
+          "layer": "soft",
+          "deliverySha256": "74799a9316ef243d3b8738967678b08291214f09ef21c7a05123aaa46756bcdb"
+        },
+        {
+          "note": 79,
+          "file": "G5.m4a",
+          "layer": "soft",
+          "deliverySha256": "ea07725ee36a14ebf400284fa3cd74de44305cefc6c7c8dd1dd43af7e9eb9f91"
+        },
+        {
+          "note": 83,
+          "file": "B5.mp3",
+          "layer": "soft",
+          "deliverySha256": "feb7e1890d5344ba93a2c7a19d4beb7e4afe17054e3d99cdf89bca470ac5d158"
+        },
+        {
+          "note": 86,
+          "file": "D6.mp3",
+          "layer": "loud",
+          "deliverySha256": "2221de991aec07bb83fa9563ed5d3799917f9861af12022b5af60eeabb480b2c"
+        }
+      ],
+      "deliveries": [
+        {
+          "note": 36,
+          "file": "36-soft.m4a",
+          "layer": "soft",
+          "source": "Strings/Cello Section/susvib/susvib_C1_v1_1.wav",
+          "sourceSha256": "abdcea431f384e135c469b0f3e4ac2a437f282f521dc5bcbe22abc221536e8de",
+          "sampleRate": 44100,
+          "trim": 1242,
+          "gainDb": 11.41,
+          "cents": 0,
+          "deliverySha256": "06fd69950e942ebf5fcf21107f9faa579dc9614e573bcb686b8734cd62cf4d7c"
+        },
+        {
+          "note": 40,
+          "file": "40-loud.m4a",
+          "layer": "loud",
+          "source": "Strings/Cello Section/susvib/susvib_E1_v3_1.wav",
+          "sourceSha256": "ee190b95be4f2416b9f41d248d255a4d7067b722f9b21482b30bc9872a9bb0d1",
+          "sampleRate": 44100,
+          "trim": 0,
+          "gainDb": 0.46,
+          "cents": -8,
+          "deliverySha256": "92ce1b88eed74fe0f9df5bed4b34a3011d8791f34a4eedd8b1721481a56912ce"
+        },
+        {
+          "note": 43,
+          "file": "43-loud.m4a",
+          "layer": "loud",
+          "source": "Strings/Cello Section/susvib/susvib_G1_v3_1.wav",
+          "sourceSha256": "e4c61d4ab855ec20ddb69ff608a1c066ff8a779ddd08d1dfe1d534d3a4563ad0",
+          "sampleRate": 44100,
+          "trim": 0,
+          "gainDb": -0.18,
+          "cents": 0,
+          "deliverySha256": "0799deb9a03e73324bf6386bf62fd98cd876ac050e9a8d84611ee694911ea4e6"
+        },
+        {
+          "note": 47,
+          "file": "47-loud.m4a",
+          "layer": "loud",
+          "source": "Strings/Cello Section/susvib/susvib_B1_v3_1.wav",
+          "sourceSha256": "8331a0e13f41243efab111f9b5e9185524c27ee48631269acecafc954ab7eaa8",
+          "sampleRate": 44100,
+          "trim": 0,
+          "gainDb": 0.72,
+          "cents": 0,
+          "deliverySha256": "071331e20c5ba6fb3fa8e6fc27fb6425c043f5a4d2446a0d4c2d82d65f839474"
+        },
+        {
+          "note": 50,
+          "file": "50-loud.m4a",
+          "layer": "loud",
+          "source": "Strings/Cello Section/susvib/susvib_D2_v3_1.wav",
+          "sourceSha256": "fc946615cd6550570c8f05d61c0d59b9079bf9daba8bf25be7943487fea5a7ae",
+          "sampleRate": 44100,
+          "trim": 0,
+          "gainDb": -0.39,
+          "cents": 0,
+          "deliverySha256": "d2f5fb1197b02839918b56f0c98a890bb6cabffe37ae632c7bdde215e8f71227"
+        },
+        {
+          "note": 52,
+          "file": "52-loud.m4a",
+          "layer": "loud",
+          "source": "Strings/Viola Section/susvib/ViolaEns_susvib_E2_v2_1.wav",
+          "sourceSha256": "bb31bed6936b5c855fceb94d829e2d3a0492f9af4ad7a2cee57e783719710ceb",
+          "sampleRate": 44100,
+          "trim": 222,
+          "gainDb": 4.87,
+          "cents": 0,
+          "deliverySha256": "77782b262bc090ac2d256bd2032685ca635c35cd3106aad1bf73257d1f1b5ab5"
+        },
+        {
+          "note": 55,
+          "file": "55-loud.m4a",
+          "layer": "loud",
+          "source": "Strings/Viola Section/susvib/ViolaEns_susvib_G2_v2_1.wav",
+          "sourceSha256": "e3552ebd2d1ac5d089cd2424d31ea88be8d887643311cb23abf5b416838ce2ba",
+          "sampleRate": 44100,
+          "trim": 145,
+          "gainDb": 3.85,
+          "cents": 0,
+          "deliverySha256": "27e65bfbcf205a62a03bddf12b8e41878ad98b15c22dc0e619208c136ecfad31"
+        },
+        {
+          "note": 60,
+          "file": "60-soft.m4a",
+          "layer": "soft",
+          "source": "Strings/Cello Section/susvib/susvib_C3_v1_1.wav",
+          "sourceSha256": "a614ee7ca821b44660236e47b89620cf914ec6ad27a99bc0d9764f47dbe512e1",
+          "sampleRate": 44100,
+          "trim": 1,
+          "gainDb": 16.64,
+          "cents": 0,
+          "deliverySha256": "8ab008741a32c3df9779bab3ae6c8e254bdaeb26bc6b237d0bb38dd1dc4b01da"
+        },
+        {
+          "note": 65,
+          "file": "65-loud.m4a",
+          "layer": "loud",
+          "source": "Strings/Viola Section/susvib/ViolaEns_susvib_F3_v2_1.wav",
+          "sourceSha256": "d281171e60b852451deecce57a6f5e9b623eea9632916336324c52c4ada6c750",
+          "sampleRate": 44100,
+          "trim": 0,
+          "gainDb": 4.95,
+          "cents": 3,
+          "deliverySha256": "8df32846c09ad2eaa32cdf00137d218e83e1eaee5898e2dd333c216df67f5bdd"
+        },
+        {
+          "note": 69,
+          "file": "69-loud.m4a",
+          "layer": "loud",
+          "source": "Strings/Viola Section/susvib/ViolaEns_susvib_A3_v2_1.wav",
+          "sourceSha256": "35984c7bfffe781d8e33bee045f66427a827794ff5c53c3d3bb82baeee3272dd",
+          "sampleRate": 44100,
+          "trim": 111,
+          "gainDb": 1.67,
+          "cents": -4,
+          "deliverySha256": "709c2f4e0cc195be51c975b33721478c5f4b7ec1ee2bae283c692e6a3dd9828d"
+        },
+        {
+          "note": 72,
+          "file": "72-soft.m4a",
+          "layer": "soft",
+          "source": "Strings/Viola Section/susvib/ViolaEns_susvib_C4_v1_1.wav",
+          "sourceSha256": "144ec7666be1b3b4da50937db4b1fc3675ca34bc2e871264707d83b8a0d526e6",
+          "sampleRate": 44100,
+          "trim": 127,
+          "gainDb": 19.57,
+          "cents": 5,
+          "deliverySha256": "9d5c8a51fdcdb719fd5757f5ce93db2d725834b7ffcedfb949fc3015cc843cdf"
+        },
+        {
+          "note": 76,
+          "file": "76-loud.m4a",
+          "layer": "loud",
+          "source": "Strings/Viola Section/susvib/ViolaEns_susvib_E4_v2_1.wav",
+          "sourceSha256": "29899afd4513761c3f1e3a4cc56f5c11cdb4de2b204f9f1467946327362e4bd7",
+          "sampleRate": 44100,
+          "trim": 120,
+          "gainDb": 4.56,
+          "cents": 0,
+          "deliverySha256": "ae171bba94917fb79466ec97d88c8b034997aa9ac1e30a20498a81090f8f5c01"
+        },
+        {
+          "note": 79,
+          "file": "79-loud.m4a",
+          "layer": "loud",
+          "source": "Strings/Viola Section/susvib/ViolaEns_susvib_G4_v2_1.wav",
+          "sourceSha256": "b09b8338945b814b9ce6dd8980a49323d10e55f89f1c4dcf6d58b04cd672d99c",
+          "sampleRate": 44100,
+          "trim": 34,
+          "gainDb": 5.13,
+          "cents": -6,
+          "deliverySha256": "c24f691e6a4880a9806d7575aa579d8f5a7b29e6e5066be89626759361fa3456"
+        },
+        {
+          "note": 83,
+          "file": "83-loud.m4a",
+          "layer": "loud",
+          "source": "Strings/Viola Section/susvib/ViolaEns_susvib_B4_v2_1.wav",
+          "sourceSha256": "cac7c5f73d9f7974156ef52c7b5202428271d8fcf9ceb11936e694c199be2f31",
+          "sampleRate": 44100,
+          "trim": 43,
+          "gainDb": 8.34,
+          "cents": -5,
+          "deliverySha256": "33578cdb7403ec389a2abf953d13492e661f8777fa8fdb775bbb4a258196517f"
+        },
+        {
+          "note": 86,
+          "file": "86-soft.m4a",
+          "layer": "soft",
+          "source": "Strings/Viola Section/susvib/ViolaEns_susvib_D5_v1_1.wav",
+          "sourceSha256": "801bcea9c53c2521900cbbbe70ff2fe4f66a1c182f26744f608144905ec5f880",
+          "sampleRate": 44100,
+          "trim": 156,
+          "gainDb": 22.64,
+          "cents": 6,
+          "deliverySha256": "7f802459005132ba52db0edd07d1983bd9de2cee2126a6fa981aa013934587cd"
+        }
+      ]
+    },
+    {
+      "id": "slap-bass",
+      "directory": "bass",
+      "repository": "sfzinstruments/karoryfer.growlybass",
+      "revision": "4f483268fc66b5a6d5781d421c0d11b8d08d3fc6",
+      "license": "CC0-1.0",
+      "licenseSha256": "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499",
+      "softMax": 60,
+      "mapping": "growlybass_clean.sfz",
+      "mappingSha256": "a912e7e142841e68f04fed16415f9294e5f8e8566cf6a442f9cd636deeeced25",
+      "manifestSha256": "439ff7a4ab16bef93b0f8e8786fd4886b7d93be41f03d4e5a39488f3a07be787",
+      "retained": [
+        {
+          "note": 32,
+          "file": "slap-gs1.mp3",
+          "layer": "loud",
+          "deliverySha256": "1d36f77fddd8d6a3a7aba5935f7de66714c0a5f87c021c96f7e667d3ed2329f4"
+        },
+        {
+          "note": 38,
+          "file": "slap-d2.mp3",
+          "layer": "loud",
+          "deliverySha256": "03128167a3eec382b47d9292858c2114ac7866168442aeeec8a22507f218ff53"
+        },
+        {
+          "note": 40,
+          "file": "slap-e2.mp3",
+          "layer": "loud",
+          "deliverySha256": "b54d41719b83c7f1fc4f7ec6e09e81f5be51e3e5f1aa6c9b199cad3b854310ef"
+        },
+        {
+          "note": 48,
+          "file": "slap-c3.mp3",
+          "layer": "loud",
+          "deliverySha256": "d90686eb0bfc35aa7a3aac872f649398cdd7d322dc7e78636b2f44f67d3b02af"
+        },
+        {
+          "note": 57,
+          "file": "slap-a3.mp3",
+          "layer": "loud",
+          "deliverySha256": "19a29c8ec6273c917966c7bb87454b59cd8a0912679c31197f3c161d8fca5e62"
+        },
+        {
+          "note": 60,
+          "file": "slap-c4.mp3",
+          "layer": "loud",
+          "deliverySha256": "83ef5cb17ee1477f3015cc955bdd32d884d4d44215c2ae24fb5776da46ce4d99"
+        },
+        {
+          "note": 69,
+          "file": "slap-a4.mp3",
+          "layer": "loud",
+          "deliverySha256": "aca85d9fa6a95e803b029ca2c126adfe26fac111dc7cb602b02dea96f184d00d"
+        }
+      ],
+      "deliveries": [
+        {
+          "note": 32,
+          "file": "32-soft.mp3",
+          "layer": "soft",
+          "source": "sustain/db2_p_rr4.wav",
+          "sourceSha256": "2f27a6a932162821219f263bd8fdbda57d6560d885d10774314b409be93e411f",
+          "sampleRate": 44100,
+          "trim": 0,
+          "gainDb": 2.34,
+          "cents": 96,
+          "deliverySha256": "aa0bf4ddb3c5f4615f17cc6e9c29fbdc89d81ca232305aa828d6b11b1b9f52ec",
+          "modeledFrom": 38
+        },
+        {
+          "note": 38,
+          "file": "38-soft.mp3",
+          "layer": "soft",
+          "source": "sustain/db2_p_rr4.wav",
+          "sourceSha256": "2f27a6a932162821219f263bd8fdbda57d6560d885d10774314b409be93e411f",
+          "sampleRate": 44100,
+          "trim": 0,
+          "gainDb": 2.34,
+          "cents": 96,
+          "deliverySha256": "405e85addce804f280442010552b707514ac589ec05f12d2c9d109480daf3284"
+        },
+        {
+          "note": 40,
+          "file": "40-soft.mp3",
+          "layer": "soft",
+          "source": "sustain/e2_p_rr4.wav",
+          "sourceSha256": "eef203039344b526d4aa3c54efba50f413f6d7cee6ac691e349d6820c93e6594",
+          "sampleRate": 44100,
+          "trim": 0,
+          "gainDb": 4.56,
+          "cents": -20,
+          "deliverySha256": "ca39e7edeacaa2729bf61c396a661ccbefd5698a7f7386b5591dc4e5044638a0"
+        },
+        {
+          "note": 48,
+          "file": "48-soft.mp3",
+          "layer": "soft",
+          "source": "sustain/c3_pp_rr1.wav",
+          "sourceSha256": "df90d2bc8a70c1bf3804ea41e68a21f2535ba2e463fdf975b9f971034d121a1a",
+          "sampleRate": 44100,
+          "trim": 0,
+          "gainDb": 9.05,
+          "cents": 0,
+          "deliverySha256": "889a15c2fc333d932c1de547ce5c3676419e6e73e01c1fb9a14fe2012b20020c"
+        },
+        {
+          "note": 57,
+          "file": "57-soft.mp3",
+          "layer": "soft",
+          "source": "sustain/a3_p_rr1.wav",
+          "sourceSha256": "dcc8e08275c55d4ec3cdd9ed2aed4ce3a64f53d815384f968c1f1cf8657b5350",
+          "sampleRate": 44100,
+          "trim": 0,
+          "gainDb": 3.19,
+          "cents": 0,
+          "deliverySha256": "1f1892a25466d346b2da52b92fc63462295200b3f44d9872b85af3b4693f221d"
+        },
+        {
+          "note": 60,
+          "file": "60-soft.mp3",
+          "layer": "soft",
+          "source": "sustain/c4_p_rr1.wav",
+          "sourceSha256": "780976fab1a39299733f4a264c2a08a538bfdb77b35812e275e71c60ecff76fd",
+          "sampleRate": 44100,
+          "trim": 0,
+          "gainDb": 3.61,
+          "cents": -6,
+          "deliverySha256": "8b4da28069d93391de3eec2d6c2bbbb7496bda0bf69be410e5b43199ba732aab"
+        },
+        {
+          "note": 69,
+          "file": "69-soft.mp3",
+          "layer": "soft",
+          "source": "sustain/a4_pp_rr4.wav",
+          "sourceSha256": "d30f0254822eaf8c9d51944c36171d0ce27637a6239f72bc69c7f5859c0f76dd",
+          "sampleRate": 44100,
+          "trim": 0,
+          "gainDb": 7.6,
+          "cents": 0,
+          "deliverySha256": "a9d2cc120541ea6b6268ab2d4e5fb0f38139f1555ecf66176b8f175f144117af"
+        }
+      ]
+    }
+  ]
+}

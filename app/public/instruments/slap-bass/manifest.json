@@ -12,43 +12,109 @@
     "source": "Karoryfer Growlybass",
     "url": "https://github.com/sfzinstruments/karoryfer.growlybass",
     "license": "CC0 1.0",
-    "changes": "The G♯1 extension uses the original D2 attack and measured string envelopes to synthesize a lower note."
+    "changes": "The G♯1 extension uses the original D2 attack and measured string envelopes to synthesize a lower note. Soft attacks come from separate quiet Growlybass performances. Their release envelopes were shortened offline to match the staccato articulation. Both G♯1 dynamics are modeled from their respective D2 sources."
   },
   "samples": [
     {
       "note": 32,
+      "file": "32-soft.mp3",
+      "velocityMin": 0,
+      "velocityMax": 60,
+      "gainDb": -1.014
+    },
+    {
+      "note": 32,
       "file": "slap-gs1.mp3",
+      "velocityMin": 61,
+      "velocityMax": 127,
       "gainDb": 1.505
     },
     {
       "note": 38,
+      "file": "38-soft.mp3",
+      "velocityMin": 0,
+      "velocityMax": 60,
+      "gainDb": -0.929
+    },
+    {
+      "note": 38,
       "file": "slap-d2.mp3",
+      "velocityMin": 61,
+      "velocityMax": 127,
       "gainDb": 1.505
     },
     {
       "note": 40,
+      "file": "40-soft.mp3",
+      "velocityMin": 0,
+      "velocityMax": 60,
+      "gainDb": -3.226
+    },
+    {
+      "note": 40,
       "file": "slap-e2.mp3",
-      "gainDb": 1.505
+      "velocityMin": 61,
+      "velocityMax": 127,
+      "gainDb": 1.505,
+      "tuneCents": -57
+    },
+    {
+      "note": 48,
+      "file": "48-soft.mp3",
+      "velocityMin": 0,
+      "velocityMax": 60,
+      "gainDb": -4.099
     },
     {
       "note": 48,
       "file": "slap-c3.mp3",
+      "velocityMin": 61,
+      "velocityMax": 127,
       "gainDb": 1.505
     },
     {
       "note": 57,
+      "file": "57-soft.mp3",
+      "velocityMin": 0,
+      "velocityMax": 60,
+      "gainDb": -2.488
+    },
+    {
+      "note": 57,
       "file": "slap-a3.mp3",
+      "velocityMin": 61,
+      "velocityMax": 127,
       "gainDb": 1.505
     },
     {
       "note": 60,
+      "file": "60-soft.mp3",
+      "velocityMin": 0,
+      "velocityMax": 60,
+      "gainDb": -3.605
+    },
+    {
+      "note": 60,
       "file": "slap-c4.mp3",
-      "gainDb": 1.505
+      "velocityMin": 61,
+      "velocityMax": 127,
+      "gainDb": 1.505,
+      "tuneCents": -18
+    },
+    {
+      "note": 69,
+      "file": "69-soft.mp3",
+      "velocityMin": 0,
+      "velocityMax": 60,
+      "gainDb": -6.439
     },
     {
       "note": 69,
       "file": "slap-a4.mp3",
+      "velocityMin": 61,
+      "velocityMax": 127,
       "gainDb": 1.505
     }
-  ]
+  ],
+  "velocityCrossfade": 4
 }

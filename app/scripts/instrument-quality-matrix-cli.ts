@@ -58,7 +58,7 @@ function main(argv: readonly string[]): void {
       cases,
     });
     console.log(`Wrote ${cases.length} dry capture instructions to ${output}`);
-    console.log('No PCM was captured; use runDryPcmMatrix with a real post-track capture adapter.');
+    console.log('Run npm run audit:instrument-quality:matrix:capture to capture PCM.');
     return;
   }
   if (command === 'verify') {

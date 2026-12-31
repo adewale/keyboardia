@@ -31,7 +31,20 @@ const toneTestState = vi.hoisted(() => ({
     triggerAttackRelease: ReturnType<typeof vi.fn>;
   }>,
   gains: [] as Array<{
-    gain: { value: number; setValueAtTime: ReturnType<typeof vi.fn> };
+    gain: {
+      value: number;
+      setValueAtTime: ReturnType<typeof vi.fn>;
+      setTargetAtTime: ReturnType<typeof vi.fn>;
+    };
+  }>,
+  rate: 44_100,
+  oscillators: [] as Array<{
+    frequency: { value: number };
+    wave: { real: Float32Array; imag: Float32Array };
+    start: ReturnType<typeof vi.fn>;
+    stop: ReturnType<typeof vi.fn>;
+    disconnect: ReturnType<typeof vi.fn>;
+    onended: (() => void) | null;
   }>,
   envelopes: [] as Array<{
     attack: number; decay: number; sustain: number; release: number;
@@ -101,17 +114,6 @@ vi.mock('tone', () => {
     set = vi.fn();
   }
 
-  class MockPluckSynth {
-    attackNoise = 1;
-    dampening = 4000;
-    resonance = 0.98;
-    triggerAttack = vi.fn();
-    connect = vi.fn().mockReturnThis();
-    toDestination = vi.fn().mockReturnThis();
-    dispose = vi.fn();
-    set = vi.fn();
-  }
-
   class MockDuoSynth {
     harmonicity = 1.5;
     vibratoAmount = 0.5;
@@ -144,7 +146,22 @@ vi.mock('tone', () => {
   }
 
   class MockGain {
+    context = {
+      get sampleRate() { return toneTestState.rate; },
+      createPeriodicWave: (real: Float32Array, imag: Float32Array) => ({ real, imag }),
+      createOscillator() {
+        const osc = {
+          wave: { real: new Float32Array(), imag: new Float32Array() },
+          frequency: { value: 0 },
+          setPeriodicWave(wave: { real: Float32Array; imag: Float32Array }) { Object.assign(this.wave, wave); },
+          start: vi.fn(), stop: vi.fn(), connect: vi.fn(), disconnect: vi.fn(), onended: null,
+        };
+        toneTestState.oscillators.push(osc);
+        return osc;
+      },
+    };
     gain = {
+      setTargetAtTime: vi.fn(),
       value: 1,
       setValueAtTime: vi.fn((value: number) => { this.gain.value = value; }),
     };
@@ -179,7 +196,10 @@ vi.mock('tone', () => {
     AMSynth: MockAMSynth,
     MembraneSynth: MockMembraneSynth,
     MetalSynth: MockMetalSynth,
-    PluckSynth: MockPluckSynth,
+    Frequency: (note: 'C4' | 'C7') => ({
+      toFrequency: () => ({ C4: 261.625565, C7: 2093.004522 })[note],
+    }),
+    Time: (duration: string | number) => ({ toSeconds: () => duration === '8n' ? .25 : duration }),
     DuoSynth: MockDuoSynth,
     PolySynth: MockPolySynth,
     Gain: MockGain,
@@ -241,6 +261,8 @@ describe('ToneSynthManager', () => {
   beforeEach(async () => {
     toneTestState.fmSynths.length = 0;
     toneTestState.gains.length = 0;
+    toneTestState.oscillators.length = 0;
+    toneTestState.rate = 44_100;
     toneTestState.envelopes.length = 0;
     manager = new ToneSynthManager();
     await manager.initialize();
@@ -386,6 +408,39 @@ describe('ToneSynthManager', () => {
       expect(toneTestState.fmSynths).toHaveLength(1);
       expect(manager.getFMParams()).toEqual({ harmonicity: 2, modulationIndex: 8 });
       expect(toneTestState.fmSynths[0].set).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([44_100, 48_000])('uses a fractional C7 period and the same per-cycle decay at %i Hz', rate => {
+      toneTestState.rate = rate;
+      manager.playNote('pluck-string', 36, '8n', .2);
+      const [osc] = toneTestState.oscillators;
+      const hz = semitoneToFrequency(36);
+      expect(osc.frequency.value).toBeCloseTo(hz, 4);
+      expect(osc.start).toHaveBeenCalledWith(.2);
+      expect(osc.wave.real).toHaveLength(Math.ceil(rate / (2 * hz)));
+      const amplitude = (n: number) => Math.hypot(osc.wave.real[n], osc.wave.imag[n]);
+      expect(amplitude(0)).toBe(0);
+      expect(amplitude(1)).toBeGreaterThan(0.09);
+      expect(amplitude(2)).toBeLessThan(amplitude(1));
+      const [target, time, tau] = toneTestState.gains[1].gain.setTargetAtTime.mock.calls[0];
+      expect([target, time]).toEqual([0, .2]);
+      expect(Math.exp(-1 / (hz * tau))).toBeCloseTo(0.98, 6);
+    });
+
+    it('lets overlapping plucks decay independently and disposes ringing voices', () => {
+      manager.playNote('pluck-string', 'C4', .25, .2, .35, { attack: 0, decay: 0, sustain: 1, release: .2 });
+      manager.playNote('pluck-string', 'C7', .5, .3);
+      const [first, second] = toneTestState.oscillators;
+      expect(first.frequency.value).toBeCloseTo(261.625565, 4);
+      expect(first.stop).toHaveBeenCalledWith(.65);
+      expect(toneTestState.envelopes).toHaveLength(2);
+      first.onended!();
+      expect(first.disconnect).toHaveBeenCalledOnce();
+      expect(second.disconnect).not.toHaveBeenCalled();
+      manager.dispose();
+      expect(first.disconnect).toHaveBeenCalledOnce();
+      expect(second.disconnect).toHaveBeenCalledOnce();
+      expect(second.onended).toBeNull();
     });
 
     it('applies ADSR, gate duration, and velocity to pluck-string', () => {

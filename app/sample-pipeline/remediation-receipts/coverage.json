@@ -1,0 +1,156 @@
+{
+  "version": 1,
+  "sourceCommit": "2b8814698d4155f818c2c5e3792d341b5cc4cec9",
+  "instruments": [
+    {
+      "id": "acoustic-guitar",
+      "baseManifestSha256": "e2aed4018d94db0c165f005dc7ee44ff9fa99de5fbe0fe0b990e57de2df1e2d1",
+      "manifestSha256": "61d7d1672bdb4b36286f60cd6ebb44df341cddba64af85b9c7626c14c5c66744",
+      "added": [
+        "modeled-37-E2.mp3"
+      ]
+    },
+    {
+      "id": "clean-guitar",
+      "baseManifestSha256": "12504850b5b818880b5e9a8964a42b583f5f11686b2a5b962d00c9a9f2d37dec",
+      "manifestSha256": "65006bf458585f7a1cb95db3969fbcaec0a3cd4d4d695ed83562c8f70785f553",
+      "added": [
+        "40-soft.m4a",
+        "46-loud.m4a",
+        "46-soft.m4a",
+        "52-soft.m4a",
+        "58-loud.m4a",
+        "58-soft.m4a",
+        "64-soft.m4a",
+        "70-loud.m4a",
+        "70-soft.m4a",
+        "76-soft.m4a",
+        "80-loud.m4a",
+        "80-soft.m4a"
+      ]
+    },
+    {
+      "id": "kalimba",
+      "baseManifestSha256": "30fcf9514117d646342db5f5554ac44400feaf8034e1af4f04641a1f612f5c38",
+      "manifestSha256": "4f4ac68b7bd605915eb4bf324aed9a2e4d71318c4c46f0a4d114e242b7d5d9bf",
+      "added": [
+        "modeled-56-B3.mp3",
+        "modeled-84-A5.mp3"
+      ]
+    },
+    {
+      "id": "slap-bass",
+      "baseManifestSha256": "633c1a2fdc2465a770b001e85fa0d0aa8ac77b363c654d5fecaea14effb14ffd",
+      "manifestSha256": "439ff7a4ab16bef93b0f8e8786fd4886b7d93be41f03d4e5a39488f3a07be787",
+      "added": [
+        "32-soft.mp3",
+        "38-soft.mp3",
+        "40-soft.mp3",
+        "48-soft.mp3",
+        "57-soft.mp3",
+        "60-soft.mp3",
+        "69-soft.mp3"
+      ]
+    },
+    {
+      "id": "string-section",
+      "baseManifestSha256": "b67391ad7888c3055298072d3f580bee7717c693ecc191a57cf95c6fb3e85c0d",
+      "manifestSha256": "15f7a755110a57ec196cfb2cb5e555eaf0075db4ac98253f60f2e813ba6a2a10",
+      "added": [
+        "36-soft.m4a",
+        "40-loud.m4a",
+        "43-loud.m4a",
+        "47-loud.m4a",
+        "50-loud.m4a",
+        "52-loud.m4a",
+        "55-loud.m4a",
+        "60-soft.m4a",
+        "65-loud.m4a",
+        "69-loud.m4a",
+        "72-soft.m4a",
+        "76-loud.m4a",
+        "79-loud.m4a",
+        "83-loud.m4a",
+        "86-soft.m4a"
+      ]
+    },
+    {
+      "id": "french-horn",
+      "baseManifestSha256": "fff9406d238dfd8f8912987f33af814075203a229fc7a64449433525d17763e1",
+      "manifestSha256": "ed91120643337b0f1db4cae4845a98843e21514d03fc139b1640dd14c3e16fd4",
+      "added": [
+        "modeled-67-C4-loud.mp3",
+        "modeled-67-C4-soft.mp3"
+      ]
+    },
+    {
+      "id": "finger-bass",
+      "baseManifestSha256": "9564c1d3192752fc81a6db1d52ffee43688360e8f5e766eda53a2709d2fcbdd1",
+      "manifestSha256": "3c7965468b24c0d7791516c403f10b921884c9cf933cc2f54bfa3911f79617d0",
+      "added": [
+        "modeled-63-source-0114.mp3",
+        "modeled-63-source-0115.mp3",
+        "modeled-63-source-0119.mp3",
+        "modeled-63-source-0120.mp3",
+        "modeled-63-source-0121.mp3",
+        "modeled-63-source-0122.mp3",
+        "modeled-63-source-0126.mp3",
+        "modeled-63-source-0127.mp3"
+      ]
+    },
+    {
+      "id": "marimba",
+      "baseManifestSha256": "f4942f40ebd1340bdb14472adf9e7395808b335a61e2b8ae57ff58f4f06f8786",
+      "manifestSha256": "f29bfdf8134fda058ac1f0bf29fcc139cb1197bcc156f695150d63202ecdda72",
+      "added": [
+        "modeled-38-F2-ff.mp3",
+        "modeled-38-F2-mf.mp3",
+        "modeled-38-F2-pp.mp3",
+        "modeled-99-C7-ff.mp3",
+        "modeled-99-C7-mf.mp3",
+        "modeled-99-C7-pp.mp3"
+      ]
+    },
+    {
+      "id": "piano",
+      "baseManifestSha256": "6a70b528a01d011334dffd209a24e0ad1d53b7646648f56a728d867b6a2544a9",
+      "manifestSha256": "94862e42877a98f07f75db3a209f90444d0d81b83054dcbbc42c34a863eef7c4",
+      "added": [
+        "A1-ff.mp3",
+        "A1-mf.mp3",
+        "A1-pp.mp3",
+        "Eb5-ff.mp3",
+        "Eb5-mf.mp3",
+        "Eb5-pp.mp3"
+      ]
+    },
+    {
+      "id": "steel-drums",
+      "baseManifestSha256": "e05de94073e5f3ef587a51f77c14886795b20c94c586722fff5969c999b12fad",
+      "manifestSha256": "1e645c6fda788b9fb37b4f2e39774927fa4292575fb269453fd5290c25c95c49",
+      "added": [
+        "modeled-57-source-0002.mp3",
+        "modeled-57-source-0003.mp3",
+        "modeled-57-source-0005.mp3",
+        "modeled-57-source-0006.mp3",
+        "modeled-57-source-0009.mp3",
+        "modeled-57-source-0010.mp3",
+        "modeled-57-source-0011.mp3",
+        "modeled-57-source-0013.mp3",
+        "modeled-57-source-0168.mp3",
+        "modeled-57-source-0169.mp3"
+      ]
+    },
+    {
+      "id": "vibraphone",
+      "baseManifestSha256": "0475f0a638c7aadd6f92de60fa91c506403be1fc7a471e0d3424f34a76a9c831",
+      "manifestSha256": "07560b7cdc15e5eca91a83042edd9aeb3f178468f90d81c96d4ee5945cee7f42",
+      "added": [
+        "modeled-50-F3-ff.mp3",
+        "modeled-50-F3-mf.mp3",
+        "modeled-91-E6-ff.mp3",
+        "modeled-91-E6-mf.mp3"
+      ]
+    }
+  ]
+}

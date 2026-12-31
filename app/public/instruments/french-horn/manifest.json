@@ -9,7 +9,8 @@
   "credits": {
     "source": "VSCO 2 Community Edition (F Horn Sustain)",
     "url": "https://github.com/sgossner/VSCO-2-CE",
-    "license": "CC0 1.0 Universal (Public Domain)"
+    "license": "CC0 1.0 Universal (Public Domain)",
+    "changes": "Modeled root 67 (MIDI) use spectral translation of the original recordings."
   },
   "playableRange": {
     "min": 33,
@@ -107,6 +108,20 @@
       "file": "C4-loud.m4a",
       "velocityMin": 81,
       "velocityMax": 127
+    },
+    {
+      "note": 67,
+      "file": "modeled-67-C4-soft.mp3",
+      "velocityMin": 0,
+      "velocityMax": 80,
+      "gainDb": 0.43
+    },
+    {
+      "note": 67,
+      "file": "modeled-67-C4-loud.mp3",
+      "velocityMin": 81,
+      "velocityMax": 127,
+      "gainDb": 0.43
     },
     {
       "note": 74,

@@ -6,7 +6,11 @@ import type { Sample } from '../types';
 import { AudioEngine } from './engine';
 
 describe('procedural sample envelope', () => {
-  it('starts muted before scheduling the note-edge ramp', () => {
+  it.each([
+    { state: 'running', offline: false, resumes: 0 },
+    { state: 'suspended', offline: false, resumes: 1 },
+    { state: 'suspended', offline: true, resumes: 0 },
+  ])('schedules the muted ramp with state=$state offline=$offline', ({ state, offline, resumes }) => {
     const automationOrder: string[] = [];
     let intrinsicValue = 1;
     const gainParam = {
@@ -33,7 +37,9 @@ describe('procedural sample envelope', () => {
     };
     const context = {
       currentTime: 1,
-      state: 'running',
+      state,
+      resume: vi.fn().mockResolvedValue(undefined),
+      ...(offline ? { startRendering: vi.fn() } : {}),
       sampleRate: 44_100,
       createBufferSource: vi.fn(() => source),
       createGain: vi.fn(() => envelopeGain),
@@ -57,6 +63,7 @@ describe('procedural sample envelope', () => {
 
     engine.playSample('snare', 'track-1', 2, 0.12);
 
+    expect(context.resume).toHaveBeenCalledTimes(resumes);
     expect(automationOrder).toEqual(['value:0', 'set:0.0001', 'ramp:1']);
     expect(source.start).toHaveBeenCalledWith(2);
   });

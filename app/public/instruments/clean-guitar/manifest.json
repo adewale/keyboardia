@@ -11,28 +11,122 @@
   "credits": {
     "source": "Karoryfer - Black and Green Guitars (Green Gretsch Anniversary)",
     "url": "https://github.com/sfzinstruments/karoryfer.black-and-green-guitars",
-    "license": "CC0 1.0 Universal (Public Domain)"
+    "license": "CC0 1.0 Universal (Public Domain)",
+    "changes": "Retained the four original Gretsch mezzo forte recordings. Added recorded piano takes at eight roots and recorded mezzo forte takes at four new roots. Reduced high-frequency noise in quiet takes and corrected measured pitch offsets."
   },
   "samples": [
     {
       "note": 40,
+      "file": "40-soft.m4a",
+      "velocityMin": 0,
+      "velocityMax": 55,
+      "gainDb": 0.282
+    },
+    {
+      "note": 40,
       "file": "E2.mp3",
+      "velocityMin": 56,
+      "velocityMax": 127,
       "gainDb": 1.505
+    },
+    {
+      "note": 46,
+      "file": "46-soft.m4a",
+      "velocityMin": 0,
+      "velocityMax": 55,
+      "gainDb": -0.279
+    },
+    {
+      "note": 46,
+      "file": "46-loud.m4a",
+      "velocityMin": 56,
+      "velocityMax": 127,
+      "gainDb": 3.589
+    },
+    {
+      "note": 52,
+      "file": "52-soft.m4a",
+      "velocityMin": 0,
+      "velocityMax": 55,
+      "gainDb": -1.664
     },
     {
       "note": 52,
       "file": "E3.mp3",
+      "velocityMin": 56,
+      "velocityMax": 127,
       "gainDb": 1.505
+    },
+    {
+      "note": 58,
+      "file": "58-soft.m4a",
+      "velocityMin": 0,
+      "velocityMax": 55,
+      "gainDb": -0.461
+    },
+    {
+      "note": 58,
+      "file": "58-loud.m4a",
+      "velocityMin": 56,
+      "velocityMax": 127,
+      "gainDb": 3.587
+    },
+    {
+      "note": 64,
+      "file": "64-soft.m4a",
+      "velocityMin": 0,
+      "velocityMax": 55,
+      "gainDb": -1.625
     },
     {
       "note": 64,
       "file": "E4.mp3",
+      "velocityMin": 56,
+      "velocityMax": 127,
       "gainDb": 1.505
+    },
+    {
+      "note": 70,
+      "file": "70-soft.m4a",
+      "velocityMin": 0,
+      "velocityMax": 55,
+      "gainDb": -0.22
+    },
+    {
+      "note": 70,
+      "file": "70-loud.m4a",
+      "velocityMin": 56,
+      "velocityMax": 127,
+      "gainDb": 3.115
+    },
+    {
+      "note": 76,
+      "file": "76-soft.m4a",
+      "velocityMin": 0,
+      "velocityMax": 55,
+      "gainDb": -3.103
     },
     {
       "note": 76,
       "file": "E5.mp3",
+      "velocityMin": 56,
+      "velocityMax": 127,
       "gainDb": 1.505
+    },
+    {
+      "note": 80,
+      "file": "80-soft.m4a",
+      "velocityMin": 0,
+      "velocityMax": 55,
+      "gainDb": 2.004
+    },
+    {
+      "note": 80,
+      "file": "80-loud.m4a",
+      "velocityMin": 56,
+      "velocityMax": 127,
+      "gainDb": -0.771
     }
-  ]
+  ],
+  "velocityCrossfade": 4
 }

@@ -70,6 +70,14 @@ async function renderPreset(params: SynthParams): Promise<Float32Array> {
 }
 
 describe('native synth envelope — offline PCM regression', () => {
+  it('silences the filter at the scheduled oscillator stop, independent of onended delivery', async () => {
+    const preset = SYNTH_PRESETS.bass;
+    const samples = await renderPreset(preset);
+    const stop = 0.05 + 0.1125 + preset.release * 1.5;
+    expect(rms(samples, 0.06, 0.14)).toBeGreaterThan(0.001);
+    expect(samples.subarray(Math.ceil(stop * SAMPLE_RATE)).every(sample => sample === 0)).toBe(true);
+  });
+
   it.each(ENVELOPE_PCM_FIXED_CANARIES)(
     'compares the %s native baseline with its translated candidate configuration',
     async presetId => {

@@ -11,10 +11,10 @@ function signal(fn: (seconds: number) => number, sampleRate = rate) {
   return Float32Array.from({ length: sampleRate }, (_, i) => fn(i / sampleRate));
 }
 
-async function recording(path: string, sampleRate = rate) {
+async function recording(path: string, sampleRate = rate, folder = 'public/instruments') {
   const { OfflineAudioContext } = await requireOfflineAudio();
   const context = new OfflineAudioContext(1, 1, sampleRate);
-  const bytes = readFileSync('public/instruments/' + path);
+  const bytes = readFileSync(folder + '/' + path);
   return context.decodeAudioData(Uint8Array.from(bytes).buffer);
 }
 
@@ -53,7 +53,9 @@ describe('phase evidence for struck modes', () => {
     ['vibraphone/F3-mf.mp3', 53], ['vibraphone/F3-ff.mp3', 53],
     ['marimba/F6-pp.mp3', 89], ['marimba/C7-pp.mp3', 96],
   ] as const)('finds the weak root of %s despite rumble or a louder upper resonance', async (path, note) => {
-    const original = await recording(path);
+    // Keep the original rumbling marimba takes as weak-root controls.
+    const folder = path.startsWith('marimba/') ? 'sample-pipeline/remediation-receipts/controls' : 'public/instruments';
+    const original = await recording(path, rate, folder);
     const result = estimateModalPitch(mixToMono(original), rate, note);
     expect(result?.method).toBe('modal-phase');
     expect(Math.abs(result?.rawCents ?? Infinity)).toBeLessThan(5);

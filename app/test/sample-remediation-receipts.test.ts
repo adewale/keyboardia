@@ -1,3 +1,4 @@
+import { beforeCoverage, coverageAdditions } from '../scripts/sample-modeled-roots';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -79,6 +80,7 @@ describe('lossless sample-remediation receipts', () => {
       const manifest = readJson<{ samples: SampleMapping[] }>(
         `public/instruments/${instrumentId}/manifest.json`,
       );
+      manifest.samples = manifest.samples.filter(s => !coverageAdditions(instrumentId).some(row => row.file === s.file));
       expect(receipt.version).toBe(1);
       expect(receipt.instrumentId).toBe(instrumentId);
       expect(receipt.transform.lossyTranscode).toBe(false);
@@ -258,7 +260,7 @@ describe('lossless sample-remediation receipts', () => {
     const actual: string[] = [];
     for (const entry of playback.instruments) {
       const filename = path.resolve('public/instruments', entry.id, 'manifest.json');
-      expect(sha256(readFileSync(filename)), entry.id).toBe(entry.manifestSha256);
+      expect(beforeCoverage(entry.id, sha256(readFileSync(filename))), entry.id).toBe(entry.manifestSha256);
       expect(entry.previousManifestSha256).toMatch(/^[0-9a-f]{64}$/);
       expect(entry.previousManifestSha256).not.toBe(entry.manifestSha256);
       const { samples } = readJson<{ samples: SampleMapping[] }>(filename);
@@ -293,7 +295,7 @@ describe('lossless sample-remediation receipts', () => {
     expect(historical).toBeDefined();
     expect(remediation).toMatchObject({
       previousManifestSha256: historical!.manifestSha256,
-      manifestSha256: productionSha256,
+      manifestSha256: beforeCoverage('french-horn', productionSha256),
       audioBytesChanged: false,
     });
   });

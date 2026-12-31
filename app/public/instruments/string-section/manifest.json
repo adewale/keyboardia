@@ -12,69 +12,218 @@
     "source": "VSCO 2 Community Edition (Cello & Viola Sections)",
     "url": "https://github.com/sgossner/VSCO-2-CE",
     "license": "CC0 1.0 Universal (Public Domain)",
-    "changes": "G5 delivery re-encoded from Strings/Viola Section/susvib/ViolaEns_susvib_G4_v1_1.wav at source revision 440300901dfe9275fd84e0b7763af1f8443ae62e (SHA-256 624a70ef842744cb7847a07fba3115ace5689746a107da91f237bf2534d42b03): trim 19.7505669 ms, +15.5 dB, 44.1 kHz stereo 160 kbps AAC-LC. This avoids decoder-specific MP3 priming."
+    "changes": "G5 delivery re-encoded from Strings/Viola Section/susvib/ViolaEns_susvib_G4_v1_1.wav at source revision 440300901dfe9275fd84e0b7763af1f8443ae62e (SHA-256 624a70ef842744cb7847a07fba3115ace5689746a107da91f237bf2534d42b03): trim 19.7505669 ms, +15.5 dB, 44.1 kHz stereo 160 kbps AAC-LC. This avoids decoder-specific MP3 priming. Paired recorded soft and loud bowed notes at each original root, retaining the same section and all prior recordings. Trimmed silence, corrected measured pitch offsets and matched playback levels."
   },
   "samples": [
     {
       "note": 36,
-      "file": "C2.mp3"
+      "file": "36-soft.m4a",
+      "velocityMin": 0,
+      "velocityMax": 75,
+      "gainDb": -5.987
+    },
+    {
+      "note": 36,
+      "file": "C2.mp3",
+      "velocityMin": 76,
+      "velocityMax": 127,
+      "gainDb": 0.195
     },
     {
       "note": 40,
       "file": "E2.mp3",
-      "gainDb": 0.329
+      "velocityMin": 0,
+      "velocityMax": 75,
+      "gainDb": 0.248
+    },
+    {
+      "note": 40,
+      "file": "40-loud.m4a",
+      "velocityMin": 76,
+      "velocityMax": 127,
+      "gainDb": -0.817
     },
     {
       "note": 43,
-      "file": "G2.mp3"
+      "file": "G2.mp3",
+      "velocityMin": 0,
+      "velocityMax": 75,
+      "gainDb": -0.387
+    },
+    {
+      "note": 43,
+      "file": "43-loud.m4a",
+      "velocityMin": 76,
+      "velocityMax": 127,
+      "gainDb": -2.267
     },
     {
       "note": 47,
-      "file": "B2.mp3"
+      "file": "B2.mp3",
+      "velocityMin": 0,
+      "velocityMax": 75,
+      "gainDb": -0.283
+    },
+    {
+      "note": 47,
+      "file": "47-loud.m4a",
+      "velocityMin": 76,
+      "velocityMax": 127,
+      "gainDb": -2.693
     },
     {
       "note": 50,
-      "file": "D3.mp3"
+      "file": "D3.mp3",
+      "velocityMin": 0,
+      "velocityMax": 75,
+      "gainDb": -0.215
+    },
+    {
+      "note": 50,
+      "file": "50-loud.m4a",
+      "velocityMin": 76,
+      "velocityMax": 127,
+      "gainDb": -2.802
     },
     {
       "note": 52,
-      "file": "E3.mp3"
+      "file": "E3.mp3",
+      "velocityMin": 0,
+      "velocityMax": 75,
+      "gainDb": -0.233
+    },
+    {
+      "note": 52,
+      "file": "52-loud.m4a",
+      "velocityMin": 76,
+      "velocityMax": 127,
+      "gainDb": -0.857
     },
     {
       "note": 55,
-      "file": "G3.mp3"
+      "file": "G3.mp3",
+      "velocityMin": 0,
+      "velocityMax": 75,
+      "gainDb": -1.735
+    },
+    {
+      "note": 55,
+      "file": "55-loud.m4a",
+      "velocityMin": 76,
+      "velocityMax": 127,
+      "gainDb": -0.802
     },
     {
       "note": 60,
-      "file": "C4.mp3"
+      "file": "60-soft.m4a",
+      "velocityMin": 0,
+      "velocityMax": 75,
+      "gainDb": -7.74
+    },
+    {
+      "note": 60,
+      "file": "C4.mp3",
+      "velocityMin": 76,
+      "velocityMax": 127
     },
     {
       "note": 65,
-      "file": "F4.mp3"
+      "file": "F4.mp3",
+      "velocityMin": 0,
+      "velocityMax": 75,
+      "gainDb": -1.492
+    },
+    {
+      "note": 65,
+      "file": "65-loud.m4a",
+      "velocityMin": 76,
+      "velocityMax": 127,
+      "gainDb": -1.699
     },
     {
       "note": 69,
-      "file": "A4.mp3"
+      "file": "A4.mp3",
+      "velocityMin": 0,
+      "velocityMax": 75,
+      "gainDb": -1.263
+    },
+    {
+      "note": 69,
+      "file": "69-loud.m4a",
+      "velocityMin": 76,
+      "velocityMax": 127,
+      "gainDb": -1.694
     },
     {
       "note": 72,
-      "file": "C5.mp3"
+      "file": "72-soft.m4a",
+      "velocityMin": 0,
+      "velocityMax": 75,
+      "gainDb": -5.478
+    },
+    {
+      "note": 72,
+      "file": "C5.mp3",
+      "velocityMin": 76,
+      "velocityMax": 127,
+      "gainDb": 1.211
     },
     {
       "note": 76,
-      "file": "E5.mp3"
+      "file": "E5.mp3",
+      "velocityMin": 0,
+      "velocityMax": 75,
+      "gainDb": -0.242
+    },
+    {
+      "note": 76,
+      "file": "76-loud.m4a",
+      "velocityMin": 76,
+      "velocityMax": 127,
+      "gainDb": -0.739
     },
     {
       "note": 79,
-      "file": "G5.m4a"
+      "file": "G5.m4a",
+      "velocityMin": 0,
+      "velocityMax": 75,
+      "gainDb": -2.129
+    },
+    {
+      "note": 79,
+      "file": "79-loud.m4a",
+      "velocityMin": 76,
+      "velocityMax": 127,
+      "gainDb": -0.94
     },
     {
       "note": 83,
-      "file": "B5.mp3"
+      "file": "B5.mp3",
+      "velocityMin": 0,
+      "velocityMax": 75,
+      "gainDb": -0.56
+    },
+    {
+      "note": 83,
+      "file": "83-loud.m4a",
+      "velocityMin": 76,
+      "velocityMax": 127,
+      "gainDb": -0.73
     },
     {
       "note": 86,
-      "file": "D6.mp3"
+      "file": "86-soft.m4a",
+      "velocityMin": 0,
+      "velocityMax": 75,
+      "gainDb": -6.577
+    },
+    {
+      "note": 86,
+      "file": "D6.mp3",
+      "velocityMin": 76,
+      "velocityMax": 127,
+      "gainDb": 0.966
     }
-  ]
+  ],
+  "velocityCrossfade": 4
 }

@@ -26,8 +26,8 @@ export function verifySlapBassDelivery(root = published) {
     samples: { file: string; note: number }[];
   };
   for (const sample of [...recipe.samples, recipe.modalRoot]) {
-    const mapping = samples.find(s => s.note === sample.note);
-    if (mapping?.file !== sample.file) throw new Error(`Unexpected mapping at ${sample.note}`);
+    const mapping = samples.find(s => s.note === sample.note && s.file === sample.file);
+    if (!mapping) throw new Error(`Unexpected mapping at ${sample.note}`);
     verify(path.join(root, sample.file), sample.outputSha256);
   }
 }

@@ -1,3 +1,4 @@
+import { coverageAdditions } from './sample-modeled-roots';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -105,6 +106,10 @@ export function verifyCuratedDelivery(
   root = process.cwd(), receipt = recordedExchanges,
 ): void {
   const { id, shipped, unshipped, after } = curation;
+  // Only the parent recordings participated in the historic SFZ curation.
+  // New roots have their own hash-bound receipt and must also exist on disk.
+  const extensions = coverageAdditions(id).filter(row => samples.some(s => s.file === row.file));
+  samples = samples.filter(s => !extensions.some(row => row.file === s.file));
   const enrichment = path.join(root, 'sample-pipeline/enrichment');
   const hashes = new Map(outputs.map(({ file, sha256 }) => [file, sha256]));
   assert(hashes.size === outputs.length, `${id}: duplicate promotion output`);
@@ -144,6 +149,10 @@ export function verifyCuratedDelivery(
     const recipe = JSON.parse(fs.readFileSync(path.join(enrichment, 'recipes', `${id}.json`), 'utf8')) as SampleRecipe;
     verifyTonalGroups(id, samples, recipe, previousByReplacement);
     if (id === 'steel-drums') verifyPanRebuilds(root, recipe, delivery, exchanged, outputs);
+  }
+  for (const {file, deliverySha256} of extensions) {
+    assert(!delivery.has(file), id + ': modeled file replaces a curated delivery');
+    delivery.set(file, deliverySha256);
   }
   verifyDirectory(path.join(root, 'public/instruments', id), delivery, true);
   verifyDirectory(path.join(enrichment, 'unshipped-delivery', id), archive, false);

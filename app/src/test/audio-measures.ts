@@ -96,6 +96,36 @@ export function truePeakDbfs(
   for (let index = 0; index < samples.length; index++) {
     peak = Math.max(peak, Math.abs(samples[index]));
   }
+  // The 4x gate samples exactly representable quarter-frame phases.
+  // At each phase the same windowed sinc applies at every frame. Compute
+  // it once, retaining the original tap order and truncated edge weights.
+  if (oversample === 4 && halfTaps === 12) {
+    for (let phase = 1; phase < 4; phase++) {
+      const weights = new Float64Array(24);
+      let total = 0;
+      for (let j = 0; j < weights.length; j++) {
+        const distance = phase / 4 + 11 - j;
+        weights[j] = sinc(distance) * (0.5 + 0.5 * Math.cos(Math.PI * distance / 12));
+        total += weights[j];
+      }
+      for (let base = 0; base + 1 < samples.length; base++) {
+        const start = base - 11;
+        let sum = 0;
+        let weightSum = total;
+        if (start >= 0 && start + weights.length <= samples.length) {
+          for (let j = 0; j < weights.length; j++) sum += samples[start + j] * weights[j];
+        } else {
+          weightSum = 0;
+          for (let j = Math.max(0, -start); j < Math.min(weights.length, samples.length - start); j++) {
+            sum += samples[start + j] * weights[j];
+            weightSum += weights[j];
+          }
+        }
+        if (Math.abs(weightSum) > DEFAULT_FLOOR) peak = Math.max(peak, Math.abs(sum / weightSum));
+      }
+    }
+    return linearToDb(peak);
+  }
   for (let base = 0; base + 1 < samples.length; base++) {
     for (let phase = 1; phase < oversample; phase++) {
       const position = base + phase / oversample;

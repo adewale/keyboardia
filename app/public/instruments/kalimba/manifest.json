@@ -11,9 +11,15 @@
   "credits": {
     "source": "VCSL (Kalimba, Kenya) — keys retuned to equal temperament (<=45 cents)",
     "url": "https://github.com/sgossner/VCSL",
-    "license": "CC0 1.0 Universal (Public Domain)"
+    "license": "CC0 1.0 Universal (Public Domain)",
+    "changes": "Modeled roots 56 and 84 (MIDI) use spectral translation of the original recordings."
   },
   "samples": [
+    {
+      "note": 56,
+      "file": "modeled-56-B3.mp3",
+      "gainDb": 0.39
+    },
     {
       "note": 59,
       "file": "B3.mp3"
@@ -56,6 +62,11 @@
       "note": 81,
       "file": "A5.mp3",
       "gainDb": 0.101
+    },
+    {
+      "note": 84,
+      "file": "modeled-84-A5.mp3",
+      "gainDb": 0.581
     }
   ]
 }

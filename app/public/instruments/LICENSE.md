@@ -51,33 +51,35 @@ from Public Domain to CC0 to permissive free-use terms.
 
 - **URL:** https://github.com/sfzinstruments/Discord-SFZ-GM-Bank
 - **License:** CC0 1.0 Universal (Public Domain)
+- **Keyboardia adaptation:** Modeled root 37 (MIDI) use spectral translation of the original recordings.
 - **Used by:** `acoustic-guitar`
 
 ### jSteelDrum v2 by Jack Learman (hand-made Trinidad steel pan)
 
 - **URL:** https://github.com/sfzinstruments/jlearman.SteelDrum
 - **License:** The Unlicense (Public Domain) — https://github.com/sfzinstruments/jlearman.SteelDrum/blob/e429428dd65dc645e4c9b1f134da4d2e40c400c6/LICENSE
-- **Keyboardia adaptation:** All usable SFZ mappings retained across 24 chromatic roots and five velocity zones; deterministic round-robin conversion; AAC-LC delivery and uniform group leveling. Delivery curated by objective defect, onset, headroom, DC, and within-layer level consistency metrics; at most two variants per tonal layer, four per snare velocity zone.
+- **Keyboardia adaptation:** All usable SFZ mappings retained across 24 chromatic roots and five velocity zones; deterministic round-robin conversion; AAC-LC delivery and uniform group leveling. Delivery curated by objective defect, onset, headroom, DC, and within-layer level consistency metrics; at most two variants per tonal layer, four per snare velocity zone. Modeled root 57 (MIDI) use spectral translation of the original recordings.
 - **Used by:** `steel-drums`
 
 ### Karoryfer - Black and Green Guitars (Green Gretsch Anniversary)
 
 - **URL:** https://github.com/sfzinstruments/karoryfer.black-and-green-guitars
 - **License:** CC0 1.0 Universal (Public Domain)
+- **Keyboardia adaptation:** Retained the four original Gretsch mezzo forte recordings. Added recorded piano takes at eight roots and recorded mezzo forte takes at four new roots. Reduced high-frequency noise in quiet takes and corrected measured pitch offsets.
 - **Used by:** `clean-guitar`
 
 ### Karoryfer Growlybass
 
 - **URL:** https://github.com/sfzinstruments/karoryfer.growlybass
 - **License:** CC0 1.0
-- **Keyboardia adaptation:** The G♯1 extension uses the original D2 attack and measured string envelopes to synthesize a lower note.
+- **Keyboardia adaptation:** The G♯1 extension uses the original D2 attack and measured string envelopes to synthesize a lower note. Soft attacks come from separate quiet Growlybass performances. Their release envelopes were shortened offline to match the staccato articulation. Both G♯1 dynamics are modeled from their respective D2 sources.
 - **Used by:** `slap-bass`
 
 ### Karoryfer Meatbass
 
 - **URL:** https://github.com/sfzinstruments/karoryfer.meatbass
 - **License:** CC0 1.0 Universal (Public Domain) — https://github.com/sfzinstruments/karoryfer.meatbass/blob/ac9e859564bda286ab5ec672d00ff1aa2fef2895/LICENSE
-- **Keyboardia adaptation:** Complete tonal pizzicato map: fourteen roots, four velocity layers, four deterministic round robins; AAC-LC delivery, uniform group leveling, and manifest trim calibrated to the canonical C4/MIDI-90 loudness contract. Delivery curated by objective defect, onset, headroom, DC, and within-layer level consistency metrics; at most two variants per tonal layer, four per snare velocity zone.
+- **Keyboardia adaptation:** Complete tonal pizzicato map: fourteen roots, four velocity layers, four deterministic round robins; AAC-LC delivery, uniform group leveling, and manifest trim calibrated to the canonical C4/MIDI-90 loudness contract. Delivery curated by objective defect, onset, headroom, DC, and within-layer level consistency metrics; at most two variants per tonal layer, four per snare velocity zone. Modeled root 63 (MIDI) use spectral translation of the original recordings.
 - **Used by:** `finger-bass`
 
 ### Swirly Drums by Karoryfer Samples
@@ -103,12 +105,14 @@ from Public Domain to CC0 to permissive free-use terms.
 
 - **URL:** https://github.com/sgossner/VCSL
 - **License:** CC0 1.0 Universal (Public Domain)
+- **Keyboardia adaptation:** Modeled roots 56 and 84 (MIDI) use spectral translation of the original recordings.
 - **Used by:** `kalimba`, `marimba`, `vibraphone`
 
 ### VSCO 2 Community Edition (F Horn Sustain)
 
 - **URL:** https://github.com/sgossner/VSCO-2-CE
 - **License:** CC0 1.0 Universal (Public Domain)
+- **Keyboardia adaptation:** Modeled root 67 (MIDI) use spectral translation of the original recordings.
 - **Used by:** `french-horn`, `string-section`
 
 ### VSCO 2 Community Edition (Clarinet sustain)

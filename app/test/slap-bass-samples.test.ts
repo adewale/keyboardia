@@ -12,7 +12,7 @@ import { nearestSampleNote } from '../src/audio/sample-selection';
 import { hitCorrelation, spectralCentroidHz } from '../src/test/audio-measures';
 import { requireOfflineAudio } from '../src/test/session-render';
 
-const roots = manifest.samples.map(s => s.note);
+const roots = [...new Set(manifest.samples.map(s => s.note))];
 
 // The low take has a weak fundamental and a short decay. Infer its pitch from
 // strong overtones, each observed for at least 22 cycles. Only allow adjacent

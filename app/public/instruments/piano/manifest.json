@@ -15,6 +15,27 @@
   },
   "samples": [
     {
+      "note": 33,
+      "file": "A1-pp.mp3",
+      "velocityMin": 0,
+      "velocityMax": 50,
+      "gainDb": 0.405
+    },
+    {
+      "note": 33,
+      "file": "A1-mf.mp3",
+      "velocityMin": 51,
+      "velocityMax": 100,
+      "gainDb": 0.46
+    },
+    {
+      "note": 33,
+      "file": "A1-ff.mp3",
+      "velocityMin": 101,
+      "velocityMax": 127,
+      "gainDb": 2.44
+    },
+    {
       "note": 36,
       "file": "C2-pp.mp3",
       "velocityMin": 0,
@@ -168,6 +189,27 @@
         "sideGain": 0.617
       },
       "gainDb": 4.003
+    },
+    {
+      "note": 75,
+      "file": "Eb5-pp.mp3",
+      "velocityMin": 0,
+      "velocityMax": 50,
+      "gainDb": 0.305
+    },
+    {
+      "note": 75,
+      "file": "Eb5-mf.mp3",
+      "velocityMin": 51,
+      "velocityMax": 100,
+      "gainDb": 0.24
+    },
+    {
+      "note": 75,
+      "file": "Eb5-ff.mp3",
+      "velocityMin": 101,
+      "velocityMax": 127,
+      "gainDb": 1.67
     }
   ]
 }

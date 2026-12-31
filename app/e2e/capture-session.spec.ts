@@ -13,6 +13,7 @@ import {
   pumpingProfile,
   truePeakDbfs,
 } from '../src/test/audio-measures';
+import { buildDryPcmMatrixPlan } from '../scripts/instrument-quality-matrix';
 import { TRACK_SAMPLE_PEAK_CEILING } from '../src/audio/constants';
 import {
   LEGACY_MISSING_EFFECTS_STATE,
@@ -292,7 +293,9 @@ test('keeps the per-track ceiling at unity below threshold and contains overload
     Boolean(process.env.PLAYWRIGHT_BASE_URL),
     'the production Worker build does not serve source modules for the dynamics probe',
   );
-  await page.goto(API_BASE);
+  // Same origin as the dev modules without the editor redirecting to a
+  // newly created session halfway through the offline probe.
+  await page.goto(new URL('/keyboardia.svg', API_BASE).href);
 
   const result = await page.evaluate(async () => {
     const { TrackBus } = await import('/src/audio/track-bus.ts');
@@ -374,7 +377,27 @@ test('keeps the per-track ceiling at unity below threshold and contains overload
     };
   });
 
-  console.log('track ceiling render', result);
+  // A sample ceiling by itself misses reconstructed peaks. Eight claps on
+  // one frame exceeded 0 dBTP despite every sample meeting the -1 dB limit.
+  const clap = buildDryPcmMatrixPlan().find(row => row.id === 'clap/polyphony/8-voices');
+  if (!clap) throw Error('Missing clap polyphony fixture');
+  const clapTruePeaks = [];
+  for (const sampleRate of [44_100, 48_000] as const) {
+    const pcm = await page.evaluate(async row => {
+      const { renderOffline } = await import('/e2e/dry-pcm-offline-adapter.ts');
+      return renderOffline(row);
+    }, { ...clap, sampleRate });
+    const bytes = Buffer.from(pcm.data, 'base64');
+    expect(bytes.length).toBe(8 * Math.round(clap.durationSeconds * sampleRate));
+    for (let channel = 0; channel < 2; channel++) {
+      const samples = new Float32Array(bytes.buffer, bytes.byteOffset + channel * pcm.frames * 4, pcm.frames);
+      const peak = truePeakDbfs(samples);
+      expect(peak).toBeGreaterThan(-12);
+      expect(peak).toBeLessThanOrEqual(0);
+      clapTruePeaks.push({ sampleRate, channel, peak });
+    }
+  }
+  console.log('track ceiling render', result, clapTruePeaks);
   expect(Math.abs(result.quietThroughGainDb)).toBeLessThanOrEqual(0.05);
   expect(result.overloadedPeak).toBeLessThanOrEqual(1);
   for (const transient of result.transientPeaks) {
@@ -386,6 +409,7 @@ test('keeps the per-track ceiling at unity below threshold and contains overload
     JSON.stringify({
       schemaVersion: 1,
       fixture: 'production TrackBus against a pan-matched bypass reference',
+      clapTruePeaks,
       ...result,
     }, null, 2) + '\n',
   );

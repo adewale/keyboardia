@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { matrixPitch } from './matrix-pitch-evidence';
 import { getInstrumentRange } from '../src/audio/instrument-ranges';
 import {
   dcOffset,
@@ -12,7 +13,6 @@ import {
 } from '../src/test/audio-measures';
 import {
   analyzeDecodedSampleWithMono,
-  estimateAbsolutePitch,
   type DecodedAudioLike,
 } from './sample-quality-core';
 import {
@@ -746,11 +746,12 @@ export function analyzeDryPcmCapture(
     instrumentName: profile.id,
     file: matrixCase.id,
     note: matrixCase.notes[0]?.targetMidi ?? profile.render.canonicalMidi,
-    pitched: profile.pitchMode === 'tonal',
+    pitched: false, // Matrix pitch is measured independently below.
   }, decoded);
   const sampleMetrics = analyzed.metrics;
   const absolutePitch = profile.pitchMode === 'tonal'
-    ? estimateAbsolutePitch(
+    ? matrixPitch(
+      profile.id,
       analyzed.mono,
       capture.sampleRate,
       matrixCase.notes[0]?.targetMidi ?? profile.render.canonicalMidi,

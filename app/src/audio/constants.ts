@@ -108,9 +108,12 @@ export const MASTER_COMPRESSOR_SETTINGS = Object.freeze({
   release: 0.08,
 });
 
-/** Transparent per-track transient ceiling before tracks reach the master sum. */
+/**
+ * Leave room for compressor attack and inter-sample peaks. At -2 dB,
+ * unison percussion and overlapping bass notes hit the hard sample bound.
+ */
 export const TRACK_PEAK_LIMITER_SETTINGS = Object.freeze({
-  threshold: -2,
+  threshold: -4,
   knee: 0,
   ratio: 20,
   attack: 0,
@@ -118,7 +121,7 @@ export const TRACK_PEAK_LIMITER_SETTINGS = Object.freeze({
 });
 
 /** Chromium's measured automatic makeup for the track ceiling above. */
-export const TRACK_PEAK_LIMITER_AUTO_MAKEUP_DB = 1.139863;
+export const TRACK_PEAK_LIMITER_AUTO_MAKEUP_DB = 2.279842;
 
 /** Preserve unity gain below the track ceiling despite compressor makeup. */
 export const TRACK_PEAK_LIMITER_MAKEUP_GAIN = 10 ** (

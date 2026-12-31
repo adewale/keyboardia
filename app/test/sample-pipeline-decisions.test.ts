@@ -1,3 +1,4 @@
+import { coverageAdditions } from '../scripts/sample-modeled-roots';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -114,6 +115,7 @@ describe('exact-hash human rejection decisions', () => {
         verifyCuratedDelivery(curation!, productionManifest.samples, enrichment.outputs);
       } else {
         const historicalHashes = [...new Set<string>(productionManifest.samples.map((sample: { file: string }) => sample.file))]
+          .filter(file => !coverageAdditions(instrumentId).some(s => s.file === file))
           .map(file => originalRecordingHash(instrumentId, file));
         const calibration = mappingCalibrationReceipt.instruments.find(entry => entry.id === instrumentId);
         expect(historicalManifest).toBe(

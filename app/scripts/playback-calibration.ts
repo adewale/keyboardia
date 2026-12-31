@@ -1,3 +1,4 @@
+import { beforeCoverage } from './sample-modeled-roots';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -14,6 +15,7 @@ export function beforePlaybackCalibration(id: string, deliveredManifest: string)
       playback.perceptualPreferenceClaimed !== false || playback.sourceCommit !== repairs.sourceCommit) {
     throw new Error('Invalid objective playback calibration receipt');
   }
+  deliveredManifest = beforeCoverage(id, deliveredManifest);
   const revision = playback.instruments.find(entry => entry.id === id);
   if (!revision) return deliveredManifest;
   if (revision.manifestSha256 !== deliveredManifest) throw new Error(`${id}: unrecorded manifest change`);

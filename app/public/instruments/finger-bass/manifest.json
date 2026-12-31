@@ -14,7 +14,7 @@
     "url": "https://github.com/sfzinstruments/karoryfer.meatbass",
     "license": "CC0 1.0 Universal (Public Domain)",
     "licenseUrl": "https://github.com/sfzinstruments/karoryfer.meatbass/blob/ac9e859564bda286ab5ec672d00ff1aa2fef2895/LICENSE",
-    "changes": "Complete tonal pizzicato map: fourteen roots, four velocity layers, four deterministic round robins; AAC-LC delivery, uniform group leveling, and manifest trim calibrated to the canonical C4/MIDI-90 loudness contract. Delivery curated by objective defect, onset, headroom, DC, and within-layer level consistency metrics; at most two variants per tonal layer, four per snare velocity zone."
+    "changes": "Complete tonal pizzicato map: fourteen roots, four velocity layers, four deterministic round robins; AAC-LC delivery, uniform group leveling, and manifest trim calibrated to the canonical C4/MIDI-90 loudness contract. Delivery curated by objective defect, onset, headroom, DC, and within-layer level consistency metrics; at most two variants per tonal layer, four per snare velocity zone. Modeled root 63 (MIDI) use spectral translation of the original recordings."
   },
   "samples": [
     {
@@ -1109,6 +1109,86 @@
       "roundRobinGroup": "pizz-60-0-32",
       "roundRobinIndex": 1,
       "tuneCents": 17.66
+    },
+    {
+      "note": 63,
+      "file": "modeled-63-source-0127.mp3",
+      "velocityMin": 97,
+      "velocityMax": 127,
+      "articulation": "pizz",
+      "roundRobinGroup": "pizz-63-97-127",
+      "roundRobinIndex": 0,
+      "gainDb": 1.465
+    },
+    {
+      "note": 63,
+      "file": "modeled-63-source-0126.mp3",
+      "velocityMin": 97,
+      "velocityMax": 127,
+      "articulation": "pizz",
+      "roundRobinGroup": "pizz-63-97-127",
+      "roundRobinIndex": 1,
+      "gainDb": 1.445
+    },
+    {
+      "note": 63,
+      "file": "modeled-63-source-0122.mp3",
+      "velocityMin": 65,
+      "velocityMax": 96,
+      "articulation": "pizz",
+      "roundRobinGroup": "pizz-63-65-96",
+      "roundRobinIndex": 0,
+      "gainDb": -0.615
+    },
+    {
+      "note": 63,
+      "file": "modeled-63-source-0121.mp3",
+      "velocityMin": 65,
+      "velocityMax": 96,
+      "articulation": "pizz",
+      "roundRobinGroup": "pizz-63-65-96",
+      "roundRobinIndex": 1,
+      "gainDb": -0.615
+    },
+    {
+      "note": 63,
+      "file": "modeled-63-source-0120.mp3",
+      "velocityMin": 33,
+      "velocityMax": 64,
+      "articulation": "pizz",
+      "roundRobinGroup": "pizz-63-33-64",
+      "roundRobinIndex": 0,
+      "gainDb": 0.42
+    },
+    {
+      "note": 63,
+      "file": "modeled-63-source-0119.mp3",
+      "velocityMin": 33,
+      "velocityMax": 64,
+      "articulation": "pizz",
+      "roundRobinGroup": "pizz-63-33-64",
+      "roundRobinIndex": 1,
+      "gainDb": 0.41
+    },
+    {
+      "note": 63,
+      "file": "modeled-63-source-0115.mp3",
+      "velocityMin": 0,
+      "velocityMax": 32,
+      "articulation": "pizz",
+      "roundRobinGroup": "pizz-63-0-32",
+      "roundRobinIndex": 0,
+      "gainDb": 0.41
+    },
+    {
+      "note": 63,
+      "file": "modeled-63-source-0114.mp3",
+      "velocityMin": 0,
+      "velocityMax": 32,
+      "articulation": "pizz",
+      "roundRobinGroup": "pizz-63-0-32",
+      "roundRobinIndex": 1,
+      "gainDb": 0.43
     }
   ]
 }
