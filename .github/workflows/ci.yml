@@ -652,7 +652,7 @@ jobs:
     needs: verification-scope
     if: needs.verification-scope.outputs.full == 'true'
     timeout-minutes: 30
-    runs-on: macos-15
+    runs-on: macos-15-intel
     defaults:
       run:
         working-directory: ./app
