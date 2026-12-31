@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { isolateFixtureRepositories } from './fixture-git-environment';
 // @ts-expect-error -- dependency-free ESM eval tooling, checked here rather than by tsc
 import {
   addArtifact,
@@ -39,6 +40,8 @@ import { scoreExecution } from '../../evals/score-execution.mjs';
 import { verifyExecutionReceipt } from '../../evals/verify-execution-receipt.mjs';
 // @ts-expect-error -- dependency-free ESM eval tooling, checked here rather than by tsc
 import { verifyCompleteTaskMatrix } from '../../evals/import-harness-receipt.mjs';
+
+isolateFixtureRepositories();
 
 function git(root: string, ...args: string[]): string {
   return execFileSync('git', ['-C', root, ...args], { encoding: 'utf8' }).trim();
