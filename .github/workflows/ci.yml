@@ -683,8 +683,11 @@ jobs:
 
       - name: Run deterministic Holby visual tests
         shell: bash
+        # Three simultaneous Chromium launches competed for the cold Vite
+        # module graph. Reuse one worker while keeping an isolated context
+        # per viewport and the original screenshot and timing budgets.
         run: |
-          npx playwright test e2e/populated-visual.spec.ts --project=chromium --retries=0
+          npx playwright test e2e/populated-visual.spec.ts --project=chromium --workers=1 --retries=0
           node scripts/assert-playwright-stats.mjs test-results/visual-results.json lane visual-macos
         env:
           USE_MOCK_API: '1'
