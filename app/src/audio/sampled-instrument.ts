@@ -35,6 +35,7 @@ import { velocitySampleCutoff, VELOCITY_FILTER_Q } from './velocity-sample-filte
 import { velocityFilterAnchorHz } from './velocity-filter-calibration';
 import { isDrumInstrument } from '../shared/instrument-classification';
 import {
+  hasCodecPriming,
   compensatedSampleStartOffset,
   measureDecodedLeadingSilenceSeconds,
 } from './sample-onset';
@@ -691,7 +692,7 @@ export class SampledInstrument {
   private loadedSampleFromMapping(mapping: SampleMapping, buffer: AudioBuffer, cacheKey: string): LoadedSample {
     const configuredStart = mapping.startOffset ?? this.manifest?.startOffset;
     const adaptCodecDelay = isDrumInstrument(`sampled:${this.instrumentId}`)
-      || mapping.file?.toLowerCase().endsWith('.m4a') === true;
+      || hasCodecPriming(mapping.file);
     const start = compensatedSampleStartOffset(
       configuredStart,
       adaptCodecDelay ? measureDecodedLeadingSilenceSeconds(buffer) : 0,

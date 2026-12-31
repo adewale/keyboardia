@@ -104,14 +104,17 @@ export async function checkStaccatoCorrection(source: Source, correction: number
     const time = estimateAbsolutePitch(active, rate, note - 12, 0, active.length - 1);
     const readings = [[0, 1], [0.02, 0.17], [0.04, 0.24]].map(([start, end]) => {
       const fit = observeBass(active.subarray(start * rate, end * rate), rate);
-      return fit ? 1200 * Math.log2(fit.hz / midiToFrequency(note - 12)) : NaN;
+      return fit && fit.confidence >= 0.8
+        ? 1200 * Math.log2(fit.hz / midiToFrequency(note - 12))
+        : NaN;
     });
-    return { readings, time: time.rawCents ?? NaN };
+    return { readings, time: time.confidence >= 0.65 ? time.rawCents ?? NaN : NaN };
   };
   const before = measure(original);
   const after = measure(await renderCorrection(original, correction));
   if (!before.readings.every((value, i) =>
-    Math.abs(after.readings[i]) < 5 && Math.abs(after.readings[i]) < Math.abs(value))
+    Math.abs(after.readings[i]) < 5 && Math.abs(after.readings[i]) < Math.abs(value)
+      && Math.abs(after.readings[i] - value - correction) < 1.5)
     || !(Math.abs(after.time) < Math.abs(before.time))) {
     return { rejection: 'staccato correction failed time-domain or spectral control' };
   }

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { OfflineAudioContext } from 'node-web-audio-api';
 import { describe, expect, it } from 'vitest';
-import { compensatedSampleStartOffset, measureDecodedLeadingSilenceSeconds } from '../src/audio/sample-onset';
+import { hasCodecPriming, compensatedSampleStartOffset, measureDecodedLeadingSilenceSeconds } from '../src/audio/sample-onset';
 import { conditionSample, type SampleConditioning } from '../src/audio/sample-conditioning';
 import { shiftMp3Headroom } from '../scripts/mp3-headroom';
 import { analyzeDecodedSample, classifySampleIssues, DEFAULT_QUALITY_THRESHOLDS } from '../scripts/sample-quality-core';
@@ -68,7 +68,7 @@ describe('sample conditioning', () => {
     const decoded = await decoder.decodeAudioData(Uint8Array.from(bytes).buffer);
     conditionSample(decoded, sample.conditioning);
     const start = compensatedSampleStartOffset(
-      undefined, measureDecodedLeadingSilenceSeconds(decoded), entry.file.endsWith('.m4a'),
+      undefined, measureDecodedLeadingSilenceSeconds(decoded), hasCodecPriming(entry.file),
       manifest.maxAdaptiveCodecDelay,
     );
     const after = analyzeDecodedSample({ ...context, playbackStartOffsetMs: (start ?? 0) * 1_000 }, decoded);

@@ -5,6 +5,7 @@ import path from 'path';
 import { execFileSync } from 'node:child_process';
 import {
   MAX_EFFECTIVE_PERCUSSION_ONSET_SECONDS,
+  hasCodecPriming,
   compensatedSampleStartOffset,
 } from '../src/audio/sample-onset';
 import { isDrumInstrument } from '../src/shared/instrument-classification';
@@ -220,7 +221,7 @@ test('browser decodeAudioData decodes every referenced sampled-instrument file',
     // Match SampledInstrument.loadedSampleFromMapping: percussion and AAC
     // deliveries compensate bounded decoder priming at playback time.
     const adaptive = isDrumInstrument(`sampled:${expected.instrumentId}`)
-      || browser!.file.toLowerCase().endsWith('.m4a');
+      || hasCodecPriming(browser!.file);
     const browserStart = compensatedSampleStartOffset(
       browser!.startOffset,
       browser!.leadingSilenceMs! / 1000,
@@ -266,14 +267,15 @@ test('browser decodeAudioData decodes every referenced sampled-instrument file',
   // A manifest-level codec-delay allowance applies to every mapped file, so
   // prove the whole scope rather than only the representative calibration
   // note. This test is intentionally run in both Chromium and WebKit: their
-  // AAC timelines differ, and the adaptive trim must preserve either attack.
+  // AAC and MP3 timelines differ. Check every lossy file, even outside manifests
+  // with a custom AAC delay allowance, without relying on the runtime selector.
   const configuredAdaptiveSamples = results.filter(result =>
-    result.ok && result.maxAdaptiveCodecDelay !== undefined
+    result.ok && (result.maxAdaptiveCodecDelay !== undefined || /\.(mp3|m4a)$/i.test(result.file))
   );
   expect(configuredAdaptiveSamples.length).toBeGreaterThan(0);
   for (const browser of configuredAdaptiveSamples) {
     const adaptive = isDrumInstrument(`sampled:${browser.instrumentId}`)
-      || browser.file.toLowerCase().endsWith('.m4a');
+      || hasCodecPriming(browser.file);
     const start = compensatedSampleStartOffset(
       browser.startOffset,
       browser.leadingSilenceMs! / 1000,

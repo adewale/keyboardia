@@ -26,6 +26,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { OfflineAudioContext } from 'node-web-audio-api';
 import {
+  hasCodecPriming,
   compensatedSampleStartOffset,
   measureDecodedLeadingSilenceSeconds,
 } from '../src/audio/sample-onset';
@@ -267,7 +268,7 @@ export async function measureInstrument(id: string): Promise<InstrumentMeasureme
     // use authored segment offsets directly and are intentionally not adapted.
     const adaptCodecDelay = manifest.sprite === undefined && (
       isDrumInstrument(`sampled:${manifest.id}`)
-      || target.file.toLowerCase().endsWith('.m4a')
+      || hasCodecPriming(target.file)
     );
     const samples = mappedSamples(buffer, target, adaptCodecDelay);
     usable.push(usableSeconds(samples, buffer.sampleRate));

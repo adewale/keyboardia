@@ -33,7 +33,10 @@ but adds no independent performance. At the ends of the range, this avoids
 slowing or speeding up the entire strike by six semitones. The remaining
 single-layer Martin guitar and Kenyan kalimba use recalibrated velocity
 filters. Their timbre changes with velocity, but their recorded layer count
-stays at one. No listening preference is inferred from these measurements.
+stays at one. The Martin HD28 in Discord-SFZ-GM-Bank at `7a9c478` has
+15 single-take recordings. The 15 VCSL Kenya files at `7f9e4b5` all use
+the same vl3_rr2 dynamic. The other regional sets use different instruments.
+No listening preference is inferred from these measurements.
 
 ## Reproduce the measurements
 
@@ -44,6 +47,8 @@ the published app.
 
 ```sh
 npm run validate:instruments
+python3 scripts/test_validate_acoustic_pitch.py
+python3 scripts/validate-acoustic-pitch.py
 node --import tsx scripts/verify-sampled-tuning.ts --verify
 npm run audit:instrument-quality:evidence
 npm run audit:instrument-quality:matrix:capture
@@ -60,6 +65,13 @@ strong partials including adjacent harmonic orders. For struck instruments
 it checks resonances or a stable dominant mode. The requested MIDI note only
 enters the spectral calculation after fitting. Off-key, wrong-octave, missing
 voice and noise controls are in `test/matrix-pitch-evidence.test.ts`.
+
+The staccato verifier checks the two authored Slap Bass corrections against
+three spectral windows at each rate and a separate time-domain estimate.
+Those settings live in the manifest. The general tuning search does not
+derive them. WebKit can leave roughly 25 ms of priming on a pitched MP3.
+The loader measures the decoded attack and leaves 5 ms of margin, under
+the same bounded rule as AAC. Chromium often needs no trim.
 
 The six procedural tonal voices now follow the scheduler's C4 reference at
 zero transpose. This changes pitches in existing sessions using those voices.

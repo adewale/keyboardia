@@ -108,12 +108,20 @@ function spectralPitch(id: string, pcm: Float32Array, rate: number): Observation
   if (!main || main.power < 0.02) return null;
   const ratios = intervals.get(id);
   if (ratios) return layered(peaks, ratios);
+  // Do not replace a periodicity estimate with its louder overtone when
+  // the lower fundamental itself is clearly present in the spectrum.
+  const lower = peaks.some(p => p.power >= 0.2 * main.power &&
+    [2, 3, 4, 5, 6].some(h => Math.abs(cents(main.hz / p.hz / h)) < 30));
+  if (lower) return null;
   if (movingFilters.has(id)) {
     // A moving cutoff and sidebands can disrupt cycle correlation. Require
     // the strongest line and a separate resolved overtone at 2x or 3x.
     const partial = peaks.find(p => p.power >= 0.002 &&
       [2, 3].some(h => Math.abs(cents(p.hz / main.hz / h)) < 20));
-    if (partial) return { hz: main.hz, confidence: 1 - Math.abs(cents(partial.hz / main.hz / Math.round(partial.hz / main.hz))) / 100 };
+    if (partial) {
+      const ratio = partial.hz / main.hz;
+      return { hz: main.hz, confidence: 1 - Math.abs(cents(ratio / Math.round(ratio))) / 100 };
+    }
   }
   if (id === 'sampled:vibraphone') {
     // The lowest bar has a quiet fundamental under its dominant bending

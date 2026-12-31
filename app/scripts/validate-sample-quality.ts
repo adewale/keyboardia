@@ -31,6 +31,7 @@ import {
 } from './sample-quality-core';
 import { findVelocityRmsInversions } from './sample-velocity-core';
 import {
+  hasCodecPriming,
   compensatedSampleStartOffset,
   measureDecodedLeadingSilenceSeconds,
 } from '../src/audio/sample-onset';
@@ -738,7 +739,7 @@ async function main(): Promise<void> {
           const decoded = await decodeFile(audioContext, filePath);
           conditionSample(decoded, sample.conditioning);
           const configuredStart = sample.startOffset ?? manifest.startOffset;
-          const adaptCodecDelay = sample.file.toLowerCase().endsWith('.m4a')
+          const adaptCodecDelay = hasCodecPriming(sample.file)
             || manifest.playbackNote !== undefined;
           const playbackStartOffset = compensatedSampleStartOffset(
             configuredStart,

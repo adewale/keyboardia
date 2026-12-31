@@ -7,7 +7,7 @@ import { verifyModeledRoots } from '../scripts/sample-modeled-roots';
 import { sha256File } from '../scripts/sample-quality-baseline-core';
 import { analyzeDecodedSampleWithMono, classifySampleIssues } from '../scripts/sample-quality-core';
 import { trackRoot } from '../scripts/sample-tuning-spectrum';
-import { compensatedSampleStartOffset, measureDecodedLeadingSilenceSeconds } from '../src/audio/sample-onset';
+import { hasCodecPriming, compensatedSampleStartOffset, measureDecodedLeadingSilenceSeconds } from '../src/audio/sample-onset';
 import { requireOfflineAudio } from '../src/test/session-render';
 
 interface Mapping {
@@ -79,7 +79,7 @@ describe.each([44100, 48000])('spectral extensions at %i Hz', rate => {
     async function measure(mapping: Mapping) {
       const bytes = readFileSync(path.join('public/instruments', id, mapping.file));
       const decoded = await decoder.decodeAudioData(Uint8Array.from(bytes).buffer);
-      const adapt = mapping.file.endsWith('.m4a');
+      const adapt = hasCodecPriming(mapping.file);
       const start = compensatedSampleStartOffset(
         undefined, adapt ? measureDecodedLeadingSilenceSeconds(decoded) : 0, adapt, maxAdaptiveCodecDelay,
       );

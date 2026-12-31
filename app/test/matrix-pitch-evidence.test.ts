@@ -36,6 +36,17 @@ describe('dry matrix pitch evidence', () => {
     }
   });
 
+  it('retains the observed octave when a lower fundamental has a louder second harmonic', () => {
+    const pcm = tone(110, [1]).map((v, i) => v * 0.2
+      + 0.25 * Math.sin(2 * Math.PI * 220 * i / rate)
+      + 0.07 * Math.sin(2 * Math.PI * 440 * i / rate));
+    for (const id of ['synth:wobble', 'synth:stab', 'advanced:wobble-bass', 'sampled:kalimba', 'sampled:vibraphone']) {
+      const result = matrixPitch(id, pcm, rate, 57, 0, rate-1);
+      expect(result!.confidence).toBeGreaterThanOrEqual(0.8);
+      expect(result!.rawCents).toBeCloseTo(-1200, 0);
+    }
+  });
+
   it('does not manufacture missing voices or infer pitch from broadband noise', () => {
     const onlyRoot = tone(220, [1]);
     const rng = mulberry32(234);

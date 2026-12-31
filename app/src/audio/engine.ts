@@ -1,5 +1,5 @@
 import type { GridState, Sample, TrackEnvelope } from '../types';
-import { createSynthesizedSamples, selectSampleBuffer, selectTonalOctave } from './samples';
+import { createSynthesizedSamples, selectSampleBuffer, selectTonalOctave, tonalOctaveOffset } from './samples';
 import {
   synthEngine,
   SYNTH_PRESETS,
@@ -1462,14 +1462,14 @@ export class AudioEngine {
         ? Math.max(0, resolvedEnvelope.holdSeconds ?? 0)
         : 0;
       const decayStart = attackEnd + hold;
-      if (hold > 0) envGain.gain.setValueAtTime(volume, decayStart);
+      if (hold > 0) envGain.gain.setValueAtTime(calibratedVolume, decayStart);
       const decayEnd = decayStart + Math.max(0, resolvedEnvelope.decaySeconds);
       envGain.gain.linearRampToValueAtTime(ENVELOPE_EPSILON, decayEnd);
       source.stop(decayEnd + RELEASE_TAIL_GUARD_SEC);
     }
 
     if (releaseStart !== undefined) {
-      if (!releaseDuringAttack) envGain.gain.setValueAtTime(volume, releaseStart);
+      if (!releaseDuringAttack) envGain.gain.setValueAtTime(calibratedVolume, releaseStart);
       const release = envelope?.release ?? .1;
       if (release > 0) {
         envGain.gain.exponentialRampToValueAtTime(ENVELOPE_EPSILON, releaseStart + release);
@@ -1572,6 +1572,8 @@ export class AudioEngine {
       || Math.abs(pitchSemitones) <= 6
       || !this.pitchShiftLoaded
       || !this.audioContext) return 0;
+    const offset = tonalOctaveOffset(this.samples.get(sampleId)?.buffer, pitchSemitones);
+    if (Math.abs(pitchSemitones - offset) <= 6) return 0;
     return PITCH_SHIFT_GRAIN_SIZE / this.audioContext.sampleRate;
   }
   getSampleIds(): string[] {

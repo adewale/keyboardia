@@ -577,14 +577,20 @@ const octaveBanks = new WeakMap<AudioBuffer, {
   buffers: Map<number, AudioBuffer>;
 }>();
 
+/** Resolve the octave without rendering a buffer during scheduler latency probes. */
+export function tonalOctaveOffset(buffer: AudioBuffer | null | undefined, pitch: number): number {
+  if (!buffer || !octaveBanks.has(buffer) || !Number.isFinite(pitch)) return 0;
+  return Math.max(-4, Math.min(4, Math.round(pitch / 12))) * 12;
+}
+
 /** Render at most one buffer per octave on first use. This keeps the native
  * rate change within half an octave across transpose and pitch locks (±48).
  * A granular effect on a periodic source otherwise introduces sidebands and
  * clamps the outer two octaves to the worklet's ±24-semitone limit. */
 export function selectTonalOctave(context: AudioContext, buffer: AudioBuffer, pitch: number) {
-  const bank = octaveBanks.get(buffer);
-  if (!bank || !Number.isFinite(pitch)) return { buffer, pitch };
-  const offset = Math.max(-4, Math.min(4, Math.round(pitch / 12))) * 12;
+  const offset = tonalOctaveOffset(buffer, pitch);
+  if (!offset) return { buffer, pitch };
+  const bank = octaveBanks.get(buffer)!;
   let root = bank.buffers.get(offset);
   if (!root) {
     root = bank.render(context, midiToFrequency(SCHEDULER_BASE_MIDI_NOTE + offset));

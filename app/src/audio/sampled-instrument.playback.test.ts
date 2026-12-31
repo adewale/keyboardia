@@ -335,6 +335,29 @@ describe('sample-specific playback metadata (pipeline stages 5-6)', () => {
     expect(ctx.lastSource.startCalls[0].offset).toBeCloseTo(0.008, 8);
   });
 
+  it.each([
+    ['G4.mp3', 1208, 968],
+    ['G4.mp3', 7, 0],
+    ['G4.wav', 1208, 0],
+    ['G4.mp3', 2400, 0],
+  ] as const)('adapts only measured priming on pitched %s with %i quiet frames', async (file, onset, trim) => {
+    const id = 'french-horn';
+    vi.stubGlobal('fetch', makeSampleFetchStub({
+      id, name: 'French Horn', type: 'sampled', releaseTime: 0.6, samples: [{ note: 67, file }],
+    }));
+    const ctx = new FakeAudioContext();
+    ctx.decodeAudioData = async () => {
+      const buffer = ctx.createBuffer(1, 48000, 48000);
+      buffer.getChannelData(0)[onset] = 0.9;
+      return buffer;
+    };
+    const instrument = new SampledInstrument(id);
+    instrument.initialize(ctx.asAudioContext(), new FakeGainNode() as unknown as AudioNode);
+    expect(await instrument.ensureLoaded()).toBe(true);
+    instrument.playNote('horn', 67, 2, 0.25, 1);
+    expect(ctx.lastSource.startCalls[0].offset ?? 0).toBeCloseTo(trim / 48000, 8);
+  });
+
   it('uses a provenance-backed AAC ceiling only when this decoder exposes delay', async () => {
     const id = 'alto-sax';
     const fullManifest: InstrumentManifest = {

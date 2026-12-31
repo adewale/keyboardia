@@ -6,7 +6,7 @@ import { verifyRecordedDynamics } from '../scripts/sample-dynamics';
 import receipt from '../sample-pipeline/remediation-receipts/recorded-dynamics.json';
 import { analyzeDecodedSampleWithMono, classifySampleIssues } from '../scripts/sample-quality-core';
 import { trackRoot } from '../scripts/sample-tuning-spectrum';
-import { compensatedSampleStartOffset, measureDecodedLeadingSilenceSeconds } from '../src/audio/sample-onset';
+import { hasCodecPriming, compensatedSampleStartOffset, measureDecodedLeadingSilenceSeconds } from '../src/audio/sample-onset';
 import { selectVelocityGroupBlend } from '../src/audio/sample-selection';
 import { spectralCentroidHz } from '../src/test/audio-measures';
 import { requireOfflineAudio } from '../src/test/session-render';
@@ -63,7 +63,7 @@ for (const { id, softMax, retained, deliveries } of receipt.libraries) {
           const file = sample.file;
           const data = Uint8Array.from(readFileSync(join(directory, file)));
           const decoded = await decoder.decodeAudioData(data.buffer);
-          const start = compensatedSampleStartOffset(undefined, measureDecodedLeadingSilenceSeconds(decoded), file.endsWith('.m4a'));
+          const start = compensatedSampleStartOffset(undefined, measureDecodedLeadingSilenceSeconds(decoded), hasCodecPriming(file));
           const { metrics: m, mono } = analyzeDecodedSampleWithMono({
             instrumentId: id, instrumentName: id, note, file, pitched: true, playbackStartOffsetMs: (start ?? 0) * 1000,
           }, decoded);
