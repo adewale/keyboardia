@@ -8,7 +8,8 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    # Run the same gates for the collaborative editing PR stacked on the instrument work.
+    branches: [main, 'codex/orchestral-instruments']
   schedule:
     - cron: '17 3 * * 0'
   workflow_dispatch:
