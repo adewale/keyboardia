@@ -308,7 +308,10 @@ export function updateUrlWithSession(sessionId: string): void {
  * Create a new session
  * Phase 14: Uses retry with exponential backoff
  */
-export async function createSession(initialState?: Partial<SessionState>): Promise<Session> {
+export async function createSession(
+  initialState?: Partial<SessionState>,
+  beforeSelect?: () => Promise<void>,
+): Promise<Session> {
   const generation = ++loadGeneration;
   reading = undefined;
   const response = await fetchWithRetry(API_BASE, {
@@ -325,7 +328,7 @@ export async function createSession(initialState?: Partial<SessionState>): Promi
   if (generation !== loadGeneration) throw new Error('Session selection superseded');
 
   // Load the full session to get timestamps
-  const session = await loadSession(data.id);
+  const session = await loadSession(data.id, API_BASE, beforeSelect);
   if (!session) throw new Error('Session created but not found');
 
   return session;
@@ -338,6 +341,7 @@ export async function createSession(initialState?: Partial<SessionState>): Promi
 export async function loadSession(
   sessionId: string,
   apiBase: string = API_BASE,
+  beforeSelect?: () => Promise<void>,
 ): Promise<Session | null> {
   const generation = ++loadGeneration;
   reading = sessionId;
@@ -358,6 +362,12 @@ export async function loadSession(
 
     const session = await response.json() as Session;
     if (generation !== loadGeneration) return null;
+    // A delayed New or Remix can span another local edit. Do not let the
+    // destination own saves until the previous session has settled.
+    if (beforeSelect) {
+      await beforeSelect();
+      if (generation !== loadGeneration) return null;
+    }
     views.delete(sessionId);
     if (session.serverSeq !== undefined) observeRoomRevision(sessionId, session.serverSeq, true);
     session.state.scale = normalizeSessionScale(session.state.scale, 'legacy-session');
@@ -502,6 +512,7 @@ export async function saveSessionNow(sessionId: string, state: GridState): Promi
 export async function remixSession(
   sourceId: string,
   apiBase: string = API_BASE,
+  beforeSelect?: () => Promise<void>,
 ): Promise<Session> {
   const generation = ++loadGeneration;
   reading = undefined;
@@ -517,7 +528,7 @@ export async function remixSession(
   if (generation !== loadGeneration) throw new Error('Session selection superseded');
 
   // Load the full session
-  const session = await loadSession(data.id, apiBase);
+  const session = await loadSession(data.id, apiBase, beforeSelect);
   if (!session) throw new Error('Remixed session not found');
 
   return session;

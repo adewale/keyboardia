@@ -1,13 +1,4 @@
 {
-  "EditorHandoff": [
-    {"state":{"local":0,"saved":0}},
-    {"action":"Begin","state":{"capture":0}},
-    {"action":"Reply","params":[true],"state":{"request":"switching"}},
-    {"action":"Edit","state":{"local":1}},
-    {"action":"ResolveSwitch","state":{"switched":false,"capture":1}},
-    {"action":"Reply","params":[true],"state":{"saved":1}},
-    {"action":"ResolveSwitch","state":{"switched":true}}
-  ],
   "Ensemble": [
     {"state":{"session":1}},
     {"action":"Apply","state":{"phase":"ready"}},
@@ -22,14 +13,5 @@
     {"action":"Decoded","params":[1],"state":{"bytes":0}},
     {"action":"Decoded","params":[2],"state":{"bytes":2}},
     {"action":"Ready","state":{"playing":2}}
-  ],
-  "SaveReplay": [
-    {"state":{"rev":0,"note":false}},
-    {"action":"Toggle","state":{"visible":true}},
-    {"action":"Capture","state":{"phase":"captured"}},
-    {"action":"Put","state":{"rev":1,"note":true}},
-    {"action":"Peer","params":["tempo"],"state":{"rev":2}},
-    {"action":"Grant","state":{"visible":true,"sent":0}},
-    {"action":"Save","state":{"note":true,"rev":2}}
   ]
 }

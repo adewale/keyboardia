@@ -23,7 +23,7 @@ Retry == /\ phase = "degraded" /\ phase' = "ready" /\ work' = {"rest"}
 Dispose == /\ phase # "disposed" /\ phase' = "disposed" /\ disposed' = TRUE
            /\ primary' = FALSE /\ extra' = FALSE /\ UNCHANGED work
 
-Next == Load \/ (\E k \in work : Decode(k)) \/ Fail \/ Retry \/ Dispose
+Next == Load \/ (\E k \in {"main", "rest"} : Decode(k)) \/ Fail \/ Retry \/ Dispose
 CompleteBank == /\ disposed => phase = "disposed"
                 /\ phase \in {"full", "ready", "degraded"} => primary
                 /\ phase = "full" => extra

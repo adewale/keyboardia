@@ -1,0 +1,10 @@
+{
+  "name": "keyboardia-formal",
+  "private": true,
+  "scripts": {
+    "test": "node check.mjs"
+  },
+  "devDependencies": {
+    "everystate": "0.4.14"
+  }
+}

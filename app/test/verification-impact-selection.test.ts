@@ -46,6 +46,12 @@ describe('cost-aware verification impact selection', () => {
     });
   });
 
+  it('runs Worker conformance when only its formal fixture changes', () => {
+    const { selected } = selectVerificationScope(['specs/formal/clients/worker-traces.json'], inventory);
+    expect(selected.worker).toBe(true);
+    expect(selected.audio).toBe(false);
+  });
+
   it('selects overlapping contracts for an audio engine change', () => {
     const result = selectVerificationScope(['app/src/audio/sample-voice.ts'], inventory);
 

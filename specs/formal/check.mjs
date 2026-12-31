@@ -1,6 +1,6 @@
 // Usage and interpretation are in README.md. No network or production writes.
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -28,8 +28,11 @@ function run(cmd, args, expected = 0, cwd = root) {
 }
 
 function replay(name, trace, kind) {
-  const path = paths.get(name);
-  assert(path && trace.length > 1);
+  const path = paths.get(name.split('.')[0]);
+  assert(path, `No model for ${name}`);
+  const label = kind === 'scenario' ? name + '.scenario' : name;
+  assert(!Object.hasOwn(traces, label), `Duplicate trace for ${label}`);
+  assert(trace.length > 1, `Missing transitions for ${name}`);
   const file = join(scratch, name + '.json');
   const args = ['conform', '-json', '-trace', file, path];
   writeFileSync(file, JSON.stringify(trace));
@@ -42,13 +45,15 @@ function replay(name, trace, kind) {
   const invalid = structuredClone(trace);
   const last = invalid.at(-1).state;
   const key = Object.keys(last)[0];
+  assert(key, `Missing final observation for ${name}`);
   const value = last[key];
-  last[key] = typeof value === 'boolean' ? !value : typeof value === 'number' ? value + 1000 : 'unreachable';
+  last[key] = Array.isArray(value) ? [...value, 999] :
+    typeof value === 'boolean' ? !value : typeof value === 'number' ? value + 1000 : 'unreachable';
   writeFileSync(file, JSON.stringify(invalid));
   const rejected = JSON.parse(run(checker, args, 20));
   assert.equal(rejected.status, 'mismatch');
   assert.equal(rejected.matched, trace.length - 1);
-  traces[name] = { kind, trace, result, rejected };
+  traces[label] = { kind, trace, result, rejected };
   console.log(name, kind, trace.length, 'observations matched, altered last step rejected');
 }
 
@@ -57,6 +62,11 @@ try {
   const version = run(checker, ['--version']);
   let states = 0;
   for (const [group, names] of Object.entries(models)) {
+    const files = readdirSync(join(root, group));
+    for (const ext of ['.tla', '.cfg']) {
+      assert.deepEqual(files.filter(file => file.endsWith(ext)).sort(),
+        names.map(name => name + ext).sort(), `Unregistered or missing ${group} ${ext} file`);
+    }
     for (const name of names) {
       const path = join(root, group, name + '.tla');
       const config = read(join(root, group, name + '.cfg'));
@@ -87,6 +97,9 @@ try {
   const observed = JSON.parse(run(process.execPath, ['--import', 'tsx', join(root, 'observe.mjs')],
     0, resolve(root, '../../app')));
   for (const [name, trace] of Object.entries(observed)) replay(name, trace, 'implementation');
+  for (const [name, trace] of Object.entries(JSON.parse(read(join(root, 'app-traces.json'))))) {
+    replay(name, trace, 'App fixture');
+  }
   for (const [name, trace] of Object.entries(JSON.parse(read(join(root, 'scenarios.json'))))) {
     replay(name, trace, 'scenario');
   }
@@ -95,6 +108,10 @@ try {
     replay(name, trace, 'Worker fixture');
   }
 
+  // Additional paths through a model (e.g. RejectedCapture.unchanged)
+  // cannot substitute for the primary trace or for an unrelated model.
+  const bound = Object.keys(traces).filter(name => !name.includes('.') && traces[name].kind !== 'scenario');
+  assert.deepEqual(bound.sort(), [...paths.keys()].sort(), 'Every model needs a code-backed trace');
   const totals = { models: paths.size, states, faults: Object.keys(checks).length - paths.size,
     traces: Object.keys(traces).length, observations: Object.values(traces).reduce((n, t) => n + t.trace.length, 0) };
   console.log(version, totals);

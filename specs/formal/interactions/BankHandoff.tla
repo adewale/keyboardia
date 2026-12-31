@@ -20,7 +20,7 @@ Prepare == /\ bank = track \/ Fault = "empty"
            /\ runtime' = track /\ UNCHANGED <<track, loading, bank, cached, desired, playing>>
 Ready == /\ runtime = track /\ (desired \/ Fault = "stop")
          /\ playing' = runtime /\ UNCHANGED <<track, loading, bank, cached, runtime, desired>>
-Next == Play \/ Stop \/ Swap \/ Prepare \/ Ready \/ \E k \in loading : Decode(k)
+Next == Play \/ Stop \/ Swap \/ Prepare \/ Ready \/ \E k \in 1..2 : Decode(k)
 SameBank == /\ bank \in {0, track} /\ cached \subseteq {track}
             /\ runtime # 0 => runtime = bank /\ runtime \in cached
             /\ playing # 0 => desired /\ playing = track

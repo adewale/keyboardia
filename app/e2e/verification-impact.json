@@ -40,6 +40,7 @@
         "app/package-lock.json",
         "app/package.json",
         "app/src/App.tsx",
+        "specs/formal/clients/worker-traces.json",
         "app/tsconfig.worker.json",
         "app/wrangler.jsonc"
       ]

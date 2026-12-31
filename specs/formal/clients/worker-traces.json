@@ -1,4 +1,63 @@
 {
+  "Ensemble": [
+    {"state":{"session":1,"bank":"loading"}},
+    {"action":"Apply","state":{"phase":"ready"}},
+    {"action":"Grant","state":{"socket":"open"}},
+    {"action":"Edit","state":{"delivery":"pending"}},
+    {"action":"Gap","state":{"recovery":true}},
+    {"action":"Flush","state":{"save":0,"delivery":"idle"}},
+    {"action":"New","state":{"session":2,"bank":"loading"}},
+    {"action":"Apply","state":{"phase":"ready"}},
+    {"action":"Decoded","params":[1],"state":{"bank":"loading"}},
+    {"action":"Decoded","params":[2],"state":{"bank":"ready"}}
+  ],
+  "SharedSession": [
+    {"state":{"same":true,"grid":[],"local":[[],[]]}},
+    {"action":"Edit","params":[1],"state":{"local":[[1],[]],"pending":[1]}},
+    {"action":"Edit","params":[2],"state":{"local":[[1],[1]],"pending":[1,2]}},
+    {"action":"Deliver","params":[1,false],"state":{"grid":[1],"pending":[1,2]}},
+    {"action":"Wake","state":{"grid":[1],"receipts":[1]}},
+    {"action":"Deliver","params":[2,true],"state":{"grid":[],"local":[[1],[]],"pending":[1]}},
+    {"action":"Grant","params":[1],"state":{"pending":[],"local":[[],[]],"receipts":[1,2]}}
+  ],
+  "ClientOrder": [
+    {"state":{"kind":"tempo","room":0,"rev":0,"visible":0,"pending":false,"seen":0}},
+    {"action":"Local","state":{"visible":138,"pending":true,"seen":0}},
+    {"action":"Commit","params":[2,true],"state":{"room":145,"rev":1,"visible":145,"pending":true,"seen":1}},
+    {"action":"Grant","state":{"visible":138,"pending":true,"seen":1}},
+    {"action":"Commit","params":[1,true],"state":{"room":138,"rev":2,"visible":138,"pending":false,"seen":2}}
+  ],
+  "SocketRoom": [
+    {"state":{"live":[],"playing":[]}},
+    {"action":"Check","params":[1],"state":{"live":[],"playing":[]}},
+    {"action":"Grant","params":[1],"state":{"live":[1],"playing":[]}},
+    {"action":"Check","params":[3],"state":{"live":[1],"playing":[]}},
+    {"action":"Grant","params":[3],"state":{"live":[1,3],"playing":[]}},
+    {"action":"Play","params":[1],"state":{"live":[1,3],"playing":[1]}},
+    {"action":"Check","params":[2],"state":{"live":[1,3],"playing":[1]}},
+    {"action":"Grant","params":[2],"state":{"live":[2,3],"playing":[]}},
+    {"action":"Play","params":[2],"state":{"live":[2,3],"playing":[2]}},
+    {"action":"Wake","state":{"live":[2,3],"playing":[2]}}
+  ],
+  "SaveRace": [
+    {"state":{"rev":0,"grid":[]}},
+    {"action":"Capture","params":[1],"state":{"captured":{"1":[1],"...":0},"base":{"1":0,"...":0}}},
+    {"action":"Capture","params":[2],"state":{"captured":[[1],[2]],"base":[0,0]}},
+    {"action":"Write","params":[1,"put",false],"state":{"rev":1,"grid":[1]}},
+    {"action":"Write","params":[2,"put",true],"state":{"rev":1,"grid":[1],"failed":[2]}},
+    {"action":"Write","params":[2,"ws",true],"state":{"rev":2,"grid":[1,2]}},
+    {"action":"Write","params":[1,"put",true],"state":{"rev":2,"grid":[1,2],"failed":[1,2]}},
+    {"action":"Write","params":[1,"ws",true],"state":{"rev":2,"grid":[1,2],"written":[1,2]}}
+  ],
+  "SaveReplay": [
+    {"state":{"rev":0,"note":false}},
+    {"action":"Toggle","state":{"visible":true}},
+    {"action":"Capture","state":{"visible":true,"rev":0}},
+    {"action":"Put","state":{"rev":1,"note":true}},
+    {"action":"Peer","params":["tempo"],"state":{"rev":2,"note":true}},
+    {"action":"Grant","state":{"visible":true,"sent":0,"receipt":true}},
+    {"action":"Save","state":{"note":true,"rev":2}}
+  ],
   "WriteReceipt": [
     {"state":{"revision":0,"tempo":120}},
     {"action":"Start","params":["grid"],"state":{"view":0}},
@@ -7,6 +66,13 @@
     {"action":"Wake","state":{"revision":1,"tempo":130}},
     {"action":"Reply","state":{"view":1}},
     {"action":"NextSave","state":{"revision":2,"tempo":135}}
+  ],
+  "RejectedCapture.unchanged": [
+    {"state":{"revision":0,"tempo":120}},
+    {"action":"Reject","state":{"revision":0,"recorded":true}},
+    {"action":"Wake","state":{"revision":0,"tempo":120}},
+    {"action":"Put","params":[3,3],"state":{"fresh":"accepted","tempo":140,"revision":1}},
+    {"action":"Put","params":[1,3],"state":{"late":"unchanged","tempo":140,"revision":1}}
   ],
   "RejectedCapture": [
     {"state":{"revision":0,"tempo":120}},

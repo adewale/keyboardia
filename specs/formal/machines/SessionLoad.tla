@@ -15,7 +15,7 @@ Apply == /\ phase = "applying" /\ phase' = "ready" /\ grid' = target
 Save == /\ phase = "ready" \/ (Fault = "early" /\ phase = "applying")
         /\ outgoing' = outgoing \cup {<<target, grid>>}
         /\ UNCHANGED <<target, grid, requests, phase>>
-Next == Navigate \/ Apply \/ Save \/ \E k \in requests : Resolve(k)
+Next == Navigate \/ Apply \/ Save \/ \E k \in 1..2 : Resolve(k)
 AppliedBeforeSave ==
     /\ phase \in {"applying", "ready"} => target \notin requests
     /\ \A pair \in outgoing : pair[1] = pair[2]

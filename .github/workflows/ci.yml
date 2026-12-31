@@ -161,6 +161,14 @@ jobs:
       - name: Run verification-tooling tests
         run: npm run test:verification-tooling
 
+      # Check the finite models even for a specs-only change. The app tests
+      # above and the Worker job exercise the code that supplies the fixtures.
+      - name: Check TLA+ models, fault controls and conformance traces
+        working-directory: ./specs/formal
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm test
+
   stack-a-identity:
     name: Stack A Identity
     needs: verification-scope

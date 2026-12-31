@@ -1,8 +1,9 @@
 // Exercise production classes in process. Only the asynchronous input is
 // controlled here. Read the externally observable state after each operation.
 import { AudioRuntimeReadiness } from '../../app/src/audio/audio-runtime-readiness.ts';
-import { LRUSampleCache } from '../../app/src/audio/lru-sample-cache.ts';
-import { SampledInstrumentRegistry } from '../../app/src/audio/sampled-instrument.ts';
+import { FakeAudioContext, FakeGainNode, makeSampleFetchStub } from '../../app/src/audio/__fakes__/FakeWebAudio.ts';
+import { LRUSampleCache, sampleCache } from '../../app/src/audio/lru-sample-cache.ts';
+import { SampledInstrument, SampledInstrumentRegistry } from '../../app/src/audio/sampled-instrument.ts';
 import { RecoveryManager } from '../../app/src/sync/RecoveryManager.ts';
 import { MutationTracker } from '../../app/src/sync/mutation-tracker.ts';
 import { AsyncActionLatch } from '../../app/src/utils/AsyncActionLatch.ts';
@@ -115,5 +116,95 @@ function record(model, project) {
   log('Snapshot', 1);
   tracker.clearOnSnapshot(2);
   log('Snapshot', 2);
+}
+// A real load, background failure and retry, with deterministic audio bytes.
+const originalFetch = globalThis.fetch;
+try {
+  const instrument = new SampledInstrument('partial');
+  instrument.initialize(new FakeAudioContext(), new FakeGainNode());
+  const log = record('SampleLoad', () => {
+    const phase = instrument.getLoadState();
+    const primary = instrument.isReady();
+    return {
+      primary, extra: instrument.getSampleNotes().includes(72),
+      phase: phase === 'complete' ? 'full' :
+        phase === 'priority-ready' || (phase === 'loading' && primary) ? 'ready' : phase,
+    };
+  });
+  const reply = Promise.withResolvers();
+  const serve = makeSampleFetchStub({
+    name: 'partial', priorityNotes: [60],
+    samples: [{ note: 60, file: 'main.wav' }, { note: 72, file: 'rest.wav' }],
+  });
+  globalThis.fetch = url => url.endsWith('rest.wav') ? reply.promise : serve(url);
+  const pending = instrument.ensureLoaded();
+  log('Load');
+  await pending;
+  log('Decode', 'main');
+  reply.resolve(new Response(null, {status: 503}));
+  await instrument.waitForBackgroundLoad();
+  log('Fail');
+  globalThis.fetch = serve;
+  const retry = instrument.ensureLoaded();
+  log('Retry');
+  await retry;
+  log('Decode', 'rest');
+  instrument.dispose();
+} finally {
+  globalThis.fetch = originalFetch;
+  sampleCache.clear();
+}
+
+// Hold both native decodes. The first bank finishes after a replacement
+// registers with the same ID. Follow the byte label to the scheduled source.
+try {
+  const context = new FakeAudioContext();
+  const registry = new SampledInstrumentRegistry();
+  const runtime = new AudioRuntimeReadiness();
+  const decode = context.decodeAudioData.bind(context);
+  function loadBank(name) {
+    const started = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    context.decodeAudioData = async bytes => {
+      started.resolve();
+      await release.promise;
+      return decode(bytes);
+    };
+    globalThis.fetch = makeSampleFetchStub({ name, samples: [{ note: 60, file: name + '.wav' }] });
+    registry.initialize(context, new FakeGainNode());
+    registry.register('bank');
+    const result = registry.load('bank');
+    return { started: started.promise, release: release.resolve, result };
+  }
+  const previous = loadBank('1');
+  await previous.started;
+  const log = record('BankHandoff', () => ({
+    bank: registry.get('bank').isReady() ? Number(registry.get('bank').getName()) : 0,
+    cached: sampleCache.keys().map(key => Number(key.split(':')[1][0])),
+    runtime: Number(runtime.getState().instruments?.[0] ?? 0),
+    playing: Number(context.createdSources[0]?.buffer?.label?.[0] ?? 0),
+  }));
+  registry.dispose();
+  const current = loadBank('2');
+  await current.started;
+  log('Swap');
+  previous.release();
+  await previous.result;
+  log('Decode', 1);
+  current.release();
+  await current.result;
+  log('Decode', 2);
+  const generation = runtime.beginStart();
+  runtime.markBaseReady(generation);
+  log('Play');
+  runtime.beginPreparing(generation, [registry.get('bank').getName()]);
+  log('Prepare');
+  runtime.markReady(generation);
+  registry.get('bank').playNote('voice', 60, 0);
+  log('Ready');
+  registry.dispose();
+} finally {
+  globalThis.fetch = originalFetch;
+  sampleCache.clear();
 }
 console.log(JSON.stringify(traces));

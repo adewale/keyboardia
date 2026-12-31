@@ -1,0 +1,64 @@
+{
+  "SessionLoad": [
+    {"state":{"grid":0,"outgoing":[]}},
+    {"action":"Navigate","state":{"phase":"loading","target":1}},
+    {"action":"Resolve","params":[1],"state":{"grid":0,"outgoing":[]}},
+    {"action":"Apply","state":{"grid":1,"outgoing":[]}},
+    {"action":"Save","state":{"grid":1,"outgoing":[[1,1]]}}
+  ],
+  "EditorHandoff": [
+    {"state":{"local":0,"saved":0}},
+    {"action":"Begin","state":{"capture":0}},
+    {"action":"Reply","params":[true],"state":{"request":"switching"}},
+    {"action":"Edit","state":{"local":1}},
+    {"action":"ResolveSwitch","state":{"switched":false,"capture":1}},
+    {"action":"Reply","params":[true],"state":{"saved":1}},
+    {"action":"ResolveSwitch","state":{"switched":true}}
+  ],
+  "SessionQueue": [
+    {"state":{"stored":0,"inflight":0}},
+    {"action":"Edit","state":{"latest":1,"inflight":0}},
+    {"action":"Flush","state":{"inflight":1}},
+    {"action":"Edit","state":{"latest":2,"inflight":1}},
+    {"action":"Reply","params":[false],"state":{"stored":0}},
+    {"action":"Flush","state":{"inflight":2}},
+    {"action":"Reply","params":[true],"state":{"stored":2}}
+  ],
+  "Playback": [
+    {"state":{"running":0}},
+    {"action":"Play","state":{"running":0}},
+    {"action":"Stop","state":{"running":0}},
+    {"action":"Play","state":{"running":0}},
+    {"action":"Ready","params":[1],"state":{"running":0}},
+    {"action":"Ready","params":[2],"state":{"running":2}},
+    {"action":"Stop","state":{"running":0}}
+  ],
+  "Preparation": [
+    {"state":{"track":1,"started":0}},
+    {"action":"Play","state":{"started":0}},
+    {"action":"Prepare","state":{"joined":1}},
+    {"action":"Swap","state":{"track":2}},
+    {"action":"Finish","params":[true],"state":{"started":0}},
+    {"action":"Prepare","state":{"joined":2}},
+    {"action":"Finish","params":[true],"state":{"started":2}}
+  ],
+  "Transport": [
+    {"state":{"open":0}},
+    {"action":"Dial","state":{"serial":1,"open":0}},
+    {"action":"Dial","state":{"serial":2,"open":0}},
+    {"action":"Ready","params":[2],"state":{"open":2}},
+    {"action":"Ready","params":[1],"state":{"open":2}},
+    {"action":"Close","params":[1],"state":{"open":2}}
+  ],
+  "RoomHandoff": [
+    {"state":{"connection":"offline"}},
+    {"action":"Dial","state":{"connection":"opening"}},
+    {"action":"Toggle","state":{"edit":"queued"}},
+    {"action":"Snapshot","state":{"visible":1,"connection":"open"}},
+    {"action":"Send","state":{"edit":"pending"}},
+    {"action":"Cut","state":{"connection":"offline"}},
+    {"action":"Dial","state":{"connection":"opening"}},
+    {"action":"Snapshot","state":{"visible":1,"connection":"open"}},
+    {"action":"Send","state":{"edit":"pending"}}
+  ]
+}

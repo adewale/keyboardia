@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import traces from '../../../specs/formal/app-traces.json';
 import type { GridState } from '../types';
 import type { Session } from '../shared/state';
 import {
@@ -59,6 +60,41 @@ describe('session persistence destinations and complete state', () => {
     await flushPendingSessionSave();
     vi.unstubAllGlobals();
     vi.useRealTimers();
+  });
+
+  it('sends the newest pending grid after an earlier flush failed', async () => {
+    await selectSession(sessionA);
+    let stored = 0;
+    let reply!: (response: Response) => void;
+    const inflight = () => {
+      const body = vi.mocked(fetch).mock.lastCall?.[1]?.body;
+      return body ? JSON.parse(String(body)).state.tempo - 100 : 0;
+    };
+    vi.mocked(fetch).mockImplementation(() => new Promise<Response>(resolve => {
+      reply = response => {
+        if (response.ok) stored = inflight();
+        resolve(response);
+      };
+    }));
+    const trace: unknown[] = [{ state: { stored, inflight: inflight() } }];
+    function edit(tempo: number) {
+      const next = state(tempo);
+      saveSession(next);
+      trace.push({ action: 'Edit', state: { latest: next.tempo - 100, inflight: inflight() } });
+    }
+    edit(101);
+    const first = flushPendingSessionSave(sessionA);
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+    trace.push({ action: 'Flush', state: { inflight: inflight() } });
+    edit(102);
+    reply(new Response(null, { status: 409 }));
+    trace.push({ action: 'Reply', params: [await first], state: { stored } });
+    const second = flushPendingSessionSave(sessionA);
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    trace.push({ action: 'Flush', state: { inflight: inflight() } });
+    reply(Response.json({ serverSeq: 1 }));
+    trace.push({ action: 'Reply', params: [await second], state: { stored } });
+    expect(trace).toEqual(traces.SessionQueue);
   });
 
   it('captures the destination when a debounced save is scheduled', async () => {

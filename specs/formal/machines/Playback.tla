@@ -14,6 +14,6 @@ Ready(k) ==
     /\ running' = IF (desired \/ Fault = "late") /\ (k = ticket \/ Fault = "old")
                   THEN k ELSE running
     /\ UNCHANGED <<ticket, desired>>
-Next == Play \/ Stop \/ \E k \in pending : Ready(k)
+Next == Play \/ Stop \/ \E k \in 1..2 : Ready(k)
 OnlyRequested == running = 0 \/ (desired /\ running = ticket)
 ====

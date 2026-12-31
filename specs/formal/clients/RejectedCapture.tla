@@ -18,7 +18,10 @@ Wake ==
 Put(first,last) ==
     LET contains == (IF Fault = "lastOnly" THEN last <= 2 ELSE first <= 2) /\ 2 <= last
         blocked == revision # 0 \/ (fence /\ (contains \/ Fault = "blocked"))
-        answer == IF blocked THEN "conflict" ELSE "accepted"
+        \* Both captures request 140. If the fresh one arrived first,
+        \* the older grid is identical and returns no new receipt.
+        answer == IF revision # 0 /\ tempo = 140 THEN "unchanged"
+                  ELSE IF blocked THEN "conflict" ELSE "accepted"
     IN /\ rejected /\ last = 3
        /\ IF first = 1 THEN late = "pending" ELSE fresh = "pending"
        /\ late' = IF first = 1 THEN answer ELSE late
