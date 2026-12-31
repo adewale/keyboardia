@@ -1092,7 +1092,8 @@
       "articulation": "sustain",
       "gainDb": 2.43,
       "roundRobinGroup": "sustain-64-65-88",
-      "roundRobinIndex": 0
+      "roundRobinIndex": 0,
+      "tuneCents": 12.98
     },
     {
       "note": 64,
@@ -1496,7 +1497,8 @@
       "articulation": "sustain",
       "gainDb": 4.367,
       "roundRobinGroup": "sustain-60-89-112",
-      "roundRobinIndex": 0
+      "roundRobinIndex": 0,
+      "tuneCents": -11.9
     },
     {
       "note": 60,
@@ -1506,7 +1508,8 @@
       "articulation": "sustain",
       "gainDb": 4.367,
       "roundRobinGroup": "sustain-60-89-112",
-      "roundRobinIndex": 1
+      "roundRobinIndex": 1,
+      "tuneCents": -11.49
     },
     {
       "note": 61,
@@ -1536,7 +1539,8 @@
       "articulation": "sustain",
       "gainDb": 2.749,
       "roundRobinGroup": "sustain-62-89-112",
-      "roundRobinIndex": 0
+      "roundRobinIndex": 0,
+      "tuneCents": -16.54
     },
     {
       "note": 62,
@@ -1576,7 +1580,8 @@
       "articulation": "sustain",
       "gainDb": 5.093,
       "roundRobinGroup": "sustain-64-89-112",
-      "roundRobinIndex": 0
+      "roundRobinIndex": 0,
+      "tuneCents": 12.88
     },
     {
       "note": 64,
@@ -1989,7 +1994,8 @@
       "articulation": "sustain",
       "gainDb": 2.671,
       "roundRobinGroup": "sustain-60-113-127",
-      "roundRobinIndex": 1
+      "roundRobinIndex": 1,
+      "tuneCents": -11.24
     },
     {
       "note": 61,
@@ -2041,7 +2047,8 @@
       "articulation": "sustain",
       "gainDb": 3.005,
       "roundRobinGroup": "sustain-63-113-127",
-      "roundRobinIndex": 0
+      "roundRobinIndex": 0,
+      "tuneCents": -12.71
     },
     {
       "note": 63,
@@ -2051,7 +2058,8 @@
       "articulation": "sustain",
       "gainDb": 3.005,
       "roundRobinGroup": "sustain-63-113-127",
-      "roundRobinIndex": 1
+      "roundRobinIndex": 1,
+      "tuneCents": -13.53
     },
     {
       "note": 64,
@@ -2071,7 +2079,8 @@
       "articulation": "sustain",
       "gainDb": 3.782,
       "roundRobinGroup": "sustain-64-113-127",
-      "roundRobinIndex": 1
+      "roundRobinIndex": 1,
+      "tuneCents": 12.22
     },
     {
       "note": 65,
