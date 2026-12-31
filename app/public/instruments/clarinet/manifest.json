@@ -1,0 +1,251 @@
+{
+  "id": "clarinet",
+  "name": "Clarinet",
+  "type": "sampled",
+  "releaseTime": 0.4,
+  "maxAdaptiveCodecDelay": 0.06,
+  "gainDb": 4.415,
+  "velocityCrossfade": 8,
+  "credits": {
+    "source": "VSCO 2 Community Edition (Clarinet sustain)",
+    "url": "https://github.com/sgossner/VSCO-2-CE/tree/52ceb8232052f43e60090dbdccc6eff7d0252ac2",
+    "license": "CC0 1.0 Universal (Public Domain)"
+  },
+  "playableRange": {
+    "min": 50,
+    "max": 89
+  },
+  "samples": [
+    {
+      "note": 50,
+      "file": "50-1.m4a",
+      "velocityMin": 0,
+      "velocityMax": 55,
+      "gainDb": -2.676
+    },
+    {
+      "note": 50,
+      "file": "50-2.m4a",
+      "velocityMin": 56,
+      "velocityMax": 94,
+      "gainDb": -2.692
+    },
+    {
+      "note": 50,
+      "file": "50-3.m4a",
+      "velocityMin": 95,
+      "velocityMax": 127,
+      "gainDb": -1.205
+    },
+    {
+      "note": 53,
+      "file": "53-1.m4a",
+      "velocityMin": 0,
+      "velocityMax": 55,
+      "gainDb": -3.128
+    },
+    {
+      "note": 53,
+      "file": "53-2.m4a",
+      "velocityMin": 56,
+      "velocityMax": 94,
+      "gainDb": -1.936
+    },
+    {
+      "note": 53,
+      "file": "53-3.m4a",
+      "velocityMin": 95,
+      "velocityMax": 127,
+      "gainDb": 0.166
+    },
+    {
+      "note": 58,
+      "file": "58-1.m4a",
+      "velocityMin": 0,
+      "velocityMax": 55,
+      "gainDb": -6.494
+    },
+    {
+      "note": 58,
+      "file": "58-2.m4a",
+      "velocityMin": 56,
+      "velocityMax": 94,
+      "gainDb": -3.389
+    },
+    {
+      "note": 58,
+      "file": "58-3.m4a",
+      "velocityMin": 95,
+      "velocityMax": 127,
+      "gainDb": 0.148
+    },
+    {
+      "note": 62,
+      "file": "62-1.m4a",
+      "velocityMin": 0,
+      "velocityMax": 55,
+      "gainDb": -6.626
+    },
+    {
+      "note": 62,
+      "file": "62-2.m4a",
+      "velocityMin": 56,
+      "velocityMax": 94,
+      "gainDb": -4.602
+    },
+    {
+      "note": 62,
+      "file": "62-3.m4a",
+      "velocityMin": 95,
+      "velocityMax": 127,
+      "gainDb": -2.409
+    },
+    {
+      "note": 65,
+      "file": "65-1.m4a",
+      "velocityMin": 0,
+      "velocityMax": 55,
+      "gainDb": -8.764
+    },
+    {
+      "note": 65,
+      "file": "65-2.m4a",
+      "velocityMin": 56,
+      "velocityMax": 94,
+      "gainDb": -6.358
+    },
+    {
+      "note": 65,
+      "file": "65-3.m4a",
+      "velocityMin": 95,
+      "velocityMax": 127,
+      "gainDb": -3.689
+    },
+    {
+      "note": 70,
+      "file": "70-1.m4a",
+      "velocityMin": 0,
+      "velocityMax": 55,
+      "gainDb": -8.478
+    },
+    {
+      "note": 70,
+      "file": "70-2.m4a",
+      "velocityMin": 56,
+      "velocityMax": 94,
+      "gainDb": -5.718
+    },
+    {
+      "note": 70,
+      "file": "70-3.m4a",
+      "velocityMin": 95,
+      "velocityMax": 127,
+      "gainDb": -2.968
+    },
+    {
+      "note": 74,
+      "file": "74-1.m4a",
+      "velocityMin": 0,
+      "velocityMax": 55,
+      "gainDb": -7.199
+    },
+    {
+      "note": 74,
+      "file": "74-2.m4a",
+      "velocityMin": 56,
+      "velocityMax": 94,
+      "gainDb": -4.405
+    },
+    {
+      "note": 74,
+      "file": "74-3.m4a",
+      "velocityMin": 95,
+      "velocityMax": 127,
+      "gainDb": -1.46
+    },
+    {
+      "note": 77,
+      "file": "77-1.m4a",
+      "velocityMin": 0,
+      "velocityMax": 55,
+      "gainDb": -2.199
+    },
+    {
+      "note": 77,
+      "file": "77-2.m4a",
+      "velocityMin": 56,
+      "velocityMax": 94,
+      "gainDb": -4.269
+    },
+    {
+      "note": 77,
+      "file": "77-3.m4a",
+      "velocityMin": 95,
+      "velocityMax": 127,
+      "gainDb": -0.366
+    },
+    {
+      "note": 82,
+      "file": "82-1.m4a",
+      "velocityMin": 0,
+      "velocityMax": 55,
+      "gainDb": -3.714
+    },
+    {
+      "note": 82,
+      "file": "82-2.m4a",
+      "velocityMin": 56,
+      "velocityMax": 94,
+      "gainDb": -1.601
+    },
+    {
+      "note": 82,
+      "file": "82-3.m4a",
+      "velocityMin": 95,
+      "velocityMax": 127,
+      "gainDb": -0.002
+    },
+    {
+      "note": 86,
+      "file": "86-1.m4a",
+      "velocityMin": 0,
+      "velocityMax": 55,
+      "gainDb": -7.791
+    },
+    {
+      "note": 86,
+      "file": "86-2.m4a",
+      "velocityMin": 56,
+      "velocityMax": 94,
+      "gainDb": -6.612
+    },
+    {
+      "note": 86,
+      "file": "86-3.m4a",
+      "velocityMin": 95,
+      "velocityMax": 127,
+      "gainDb": -2.085
+    },
+    {
+      "note": 89,
+      "file": "89-1.m4a",
+      "velocityMin": 0,
+      "velocityMax": 55,
+      "gainDb": -5.922
+    },
+    {
+      "note": 89,
+      "file": "89-2.m4a",
+      "velocityMin": 56,
+      "velocityMax": 94,
+      "gainDb": -4.169
+    },
+    {
+      "note": 89,
+      "file": "89-3.m4a",
+      "velocityMin": 95,
+      "velocityMax": 127,
+      "gainDb": -2.069
+    }
+  ]
+}

@@ -3,6 +3,7 @@ import { StrictMode } from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { Track } from '../types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import traces from '../../../specs/formal/app-traces.json';
 const mocks = vi.hoisted(() => ({
   start: vi.fn(),
   stop: vi.fn(),
@@ -10,6 +11,10 @@ const mocks = vi.hoisted(() => ({
   setOnBeat: vi.fn(),
   preload: vi.fn<() => Promise<void>>(),
   dispatch: vi.fn(),
+  row: vi.fn<(props: {
+    onToggleStep: (step: number) => void;
+    onSetParameterLock: (step: number, lock: null) => void;
+  }) => null>(() => null),
   requireAudioEngine: vi.fn(),
   ensureAudioReady: vi.fn(),
   isToneInitialized: vi.fn(),
@@ -69,7 +74,7 @@ vi.mock('./PitchOverview', () => ({ PitchOverview: () => null }));
 vi.mock('./LoopRuler', () => ({ LoopRuler: () => null }));
 vi.mock('./KeyboardShortcutsPanel/KeyboardShortcutsPanel', () => ({ KeyboardShortcutsPanel: () => null }));
 vi.mock('./CursorOverlay', () => ({ CursorOverlay: () => null }));
-vi.mock('./TrackRow', () => ({ TrackRow: () => null }));
+vi.mock('./TrackRow', () => ({ TrackRow: mocks.row }));
 vi.mock('./TrackSkeleton', () => ({ TrackSkeleton: () => null }));
 
 import { StepSequencer } from './StepSequencer';
@@ -78,6 +83,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.state.tracks = [];
   mocks.state.isPlaying = false;
+  mocks.state.currentStep = -1;
   mocks.mediaHandlers = null;
   mocks.ensureAudioReady.mockResolvedValue(true);
   mocks.isToneInitialized.mockReturnValue(true);
@@ -106,6 +112,31 @@ afterEach(() => {
 });
 
 describe('StepSequencer playback lifecycle', () => {
+  it('keeps grid handlers stable across ticks and redirects them after replacing the track', () => {
+    const track: Track = {
+      id: 'first', name: 'Lead', sampleId: 'synth:lead',
+      steps: Array(128).fill(false), parameterLocks: Array(128).fill(null),
+      volume: 1, muted: false, soloed: false, transpose: 0, stepCount: 16,
+    };
+    mocks.state.tracks = [track];
+    mocks.state.isPlaying = true;
+    mocks.state.currentStep = 0;
+    const view = render(<StepSequencer />);
+    const before = mocks.row.mock.lastCall![0];
+    mocks.state.currentStep = 1;
+    view.rerender(<StepSequencer />);
+    const after = mocks.row.mock.lastCall![0];
+    expect(after.onToggleStep).toBe(before.onToggleStep);
+    expect(after.onSetParameterLock).toBe(before.onSetParameterLock);
+    mocks.state.tracks = [{ ...track, id: 'second' }];
+    view.rerender(<StepSequencer />);
+    const replacement = mocks.row.mock.lastCall![0];
+    replacement.onToggleStep(7);
+    replacement.onSetParameterLock(7, null);
+    expect(dispatch).toHaveBeenCalledWith({ type: 'TOGGLE_STEP', trackId: 'second', step: 7 });
+    expect(dispatch).toHaveBeenCalledWith({ type: 'SET_PARAMETER_LOCK', trackId: 'second', step: 7, lock: null });
+  });
+
   it('does not start playback when preload resolves after unmount', async () => {
     let release!: () => void;
     preload.mockImplementationOnce(() => new Promise<void>(resolve => { release = resolve; }));
@@ -202,20 +233,37 @@ describe('StepSequencer playback lifecycle', () => {
 
   it('converges on the latest Media Session intent across play-pause-play startup', async () => {
     let release!: () => void;
-    preload
-      .mockImplementationOnce(() => new Promise<void>(resolve => { release = resolve; }))
-      .mockResolvedValueOnce(undefined);
+    const waitForPreload = () => new Promise<void>(resolve => { release = resolve; });
+    preload.mockImplementationOnce(waitForPreload).mockImplementationOnce(waitForPreload);
     render(<StepSequencer />);
 
+    // Project the last actual scheduler command, including which readiness
+    // generation had settled by the time start was called.
+    const running = () => {
+      const lastStart = start.mock.invocationCallOrder.at(-1) ?? 0;
+      const lastStop = stop.mock.invocationCallOrder.at(-1) ?? 0;
+      return lastStart > lastStop ? preload.mock.invocationCallOrder.filter(order => order < lastStart).length : 0;
+    };
+    const trace: unknown[] = [{ state: { running: running() } }];
     mocks.mediaHandlers!.play();
     await waitFor(() => expect(preload).toHaveBeenCalledOnce());
+    trace.push({ action: 'Play', state: { running: running() } });
     mocks.mediaHandlers!.pause();
+    trace.push({ action: 'Stop', state: { running: running() } });
     mocks.mediaHandlers!.play();
+    trace.push({ action: 'Play', state: { running: running() } });
     release();
 
-    await waitFor(() => expect(mocks.prepareForPlayback).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(preload).toHaveBeenCalledTimes(2));
+    trace.push({ action: 'Ready', params: [1], state: { running: running() } });
+    release();
     await waitFor(() => expect(start).toHaveBeenCalledOnce());
+    trace.push({ action: 'Ready', params: [2], state: { running: running() } });
+    expect(mocks.prepareForPlayback).toHaveBeenCalledTimes(2);
     expect(dispatch.mock.calls.filter(([action]) => action.type === 'SET_PLAYING' && action.isPlaying)).toHaveLength(1);
+    mocks.mediaHandlers!.pause();
+    trace.push({ action: 'Stop', state: { running: running() } });
+    expect(trace).toEqual(traces.Playback);
   });
 
   it('refreshes readiness without toggling an already active Media Session transport', async () => {
@@ -248,4 +296,44 @@ describe('StepSequencer playback lifecycle', () => {
     expect(mocks.mediaCleanup).toHaveBeenCalledOnce();
     expect(start).not.toHaveBeenCalled();
   });
+});
+
+it('prepares the replacement renderer if an instrument changes during startup', async () => {
+  let release!: () => void;
+  const waitForPreload = () => new Promise<void>(resolve => { release = resolve; });
+  preload.mockImplementationOnce(waitForPreload).mockImplementationOnce(waitForPreload);
+  const renderer = (tracks: Track[]) => tracks.some(track => track.id === 'added') ? 2 : 1;
+  const joined = () => renderer(mocks.prepareForPlayback.mock.lastCall![0]);
+  const started = () => start.mock.calls.length ? joined() : 0;
+  const trace: unknown[] = [{ state: { track: renderer(mocks.state.tracks), started: started() } }];
+  const view = render(<StepSequencer />);
+  mocks.mediaHandlers!.play();
+  trace.push({ action: 'Play', state: { started: started() } });
+  await waitFor(() => expect(preload).toHaveBeenCalledOnce());
+  trace.push({ action: 'Prepare', state: { joined: joined() } });
+  mocks.state.tracks = [{
+    id: 'added', name: 'Kick', sampleId: 'kick',
+    steps: Array(128).fill(false), parameterLocks: Array(128).fill(null),
+    volume: 1, muted: false, soloed: false, transpose: 0, stepCount: 16,
+  }];
+  view.rerender(<StepSequencer />);
+  trace.push({ action: 'Swap', state: { track: renderer(mocks.state.tracks) } });
+  release();
+  await waitFor(() => expect(preload).toHaveBeenCalledTimes(2));
+  trace.push({ action: 'Finish', params: [true], state: { started: started() } });
+  trace.push({ action: 'Prepare', state: { joined: joined() } });
+  release();
+  await waitFor(() => expect(start).toHaveBeenCalledOnce());
+  expect(mocks.prepareForPlayback).toHaveBeenLastCalledWith(mocks.state.tracks);
+  expect(mocks.prepareForPlayback).toHaveBeenCalledTimes(2);
+  trace.push({ action: 'Finish', params: [true], state: { started: started() } });
+  expect(trace).toEqual(traces.Preparation);
+});
+
+it('ignores a retained Media Session play callback after cleanup', () => {
+  const view = render(<StepSequencer />);
+  const retained = mocks.mediaHandlers!;
+  view.unmount();
+  retained.play();
+  expect(mocks.requireAudioEngine).not.toHaveBeenCalled();
 });

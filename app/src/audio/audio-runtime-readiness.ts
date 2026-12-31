@@ -22,6 +22,14 @@ export type AudioRuntimeState =
     }
   | { readonly status: 'disposed'; readonly generation: number };
 
+export type PlaybackTrack = { readonly id?: string; readonly sampleId: string };
+
+/** Only renderer identity affects warm-up. A note edit should not delay Play. */
+export function samePlaybackTracks(a: readonly PlaybackTrack[], b: readonly PlaybackTrack[]): boolean {
+  return a.length === b.length && a.every((track, i) =>
+    track.id === b[i].id && track.sampleId === b[i].sampleId);
+}
+
 type Listener = (state: AudioRuntimeState) => void;
 
 /**
@@ -68,7 +76,10 @@ export class AudioRuntimeReadiness {
 
   beginPreparing(generation: number, instruments: readonly string[]): boolean {
     if (!this.isCurrent(generation)) return false;
-    if (this.state.status !== 'base-ready' && this.state.status !== 'ready') {
+    // Retrying preparation uses the native graph that already exists. Its
+    // generation changes only when that graph is rebuilt.
+    if (this.state.status !== 'base-ready' && this.state.status !== 'ready'
+        && !(this.state.status === 'failed' && this.state.stage === 'preparing')) {
       this.invalidTransition('preparing');
     }
     this.publish(Object.freeze({

@@ -496,7 +496,11 @@ describe('Reducer-Mutation Equivalence', () => {
   });
 
   describe('Property-based equivalence tests', () => {
-    // Arbitrary for tempo (30-300 BPM)
+    // Setter properties exercise each fixture value explicitly plus 100 random
+    // draws. Move the starting value on a collision so every target is exercised
+    // and a broken setter that returns its input still fails the change check.
+
+    // Include tempos outside the supported range to exercise clamping.
     const arbTempo = fc.integer({ min: 30, max: 300 });
 
     // Arbitrary for swing (0-100)
@@ -515,6 +519,7 @@ describe('Reducer-Mutation Equivalence', () => {
       fc.assert(
         fc.property(arbTempo, (tempo) => {
           const gridState = createTestGridState();
+          if (tempo === gridState.tempo) gridState.tempo += 1;
           const action: GridAction = { type: 'SET_TEMPO', tempo };
 
           const reducerResult = gridReducer(gridState, action);
@@ -526,7 +531,7 @@ describe('Reducer-Mutation Equivalence', () => {
 
           expectEquivalentAndChanged(gridStateToSessionState(reducerResult), mutationResult, sessionState);
         }),
-        { numRuns: 100 }
+        { numRuns: 101, examples: [[120]] }
       );
     });
 
@@ -534,11 +539,7 @@ describe('Reducer-Mutation Equivalence', () => {
       fc.assert(
         fc.property(arbSwing, (swing) => {
           const gridState = createTestGridState();
-          // The fixture starts at swing 0, so that one draw is a no-op and the
-          // change witness cannot hold for it. Skipping the identity keeps the
-          // boundary in the arbitrary while leaving every executed run able to
-          // detect a mutation that does nothing.
-          fc.pre(swing !== gridState.swing);
+          if (swing === gridState.swing) gridState.swing += 1;
           const action: GridAction = { type: 'SET_SWING', swing };
 
           const reducerResult = gridReducer(gridState, action);
@@ -550,7 +551,7 @@ describe('Reducer-Mutation Equivalence', () => {
 
           expectEquivalentAndChanged(gridStateToSessionState(reducerResult), mutationResult, sessionState);
         }),
-        { numRuns: 100 }
+        { numRuns: 101, examples: [[0]] }
       );
     });
 
@@ -577,6 +578,7 @@ describe('Reducer-Mutation Equivalence', () => {
       fc.assert(
         fc.property(arbVolume, (volume) => {
           const gridState = createTestGridState();
+          if (volume === gridState.tracks[0].volume) gridState.tracks[0].volume = 1;
           const action: GridAction = { type: 'SET_TRACK_VOLUME', trackId: 'track-1', volume };
 
           const reducerResult = gridReducer(gridState, action);
@@ -588,7 +590,7 @@ describe('Reducer-Mutation Equivalence', () => {
 
           expectEquivalentAndChanged(gridStateToSessionState(reducerResult), mutationResult, sessionState);
         }),
-        { numRuns: 100 }
+        { numRuns: 101, examples: [[0.9]] }
       );
     });
 
@@ -596,9 +598,7 @@ describe('Reducer-Mutation Equivalence', () => {
       fc.assert(
         fc.property(arbTranspose, (transpose) => {
           const gridState = createTestGridState();
-          // track-1 starts at transpose 0 — same identity-draw reasoning as
-          // PBT-EQ-002 above.
-          fc.pre(transpose !== gridState.tracks[0].transpose);
+          if (transpose === gridState.tracks[0].transpose) gridState.tracks[0].transpose += 1;
           const action: GridAction = { type: 'SET_TRACK_TRANSPOSE', trackId: 'track-1', transpose };
 
           const reducerResult = gridReducer(gridState, action);
@@ -610,7 +610,7 @@ describe('Reducer-Mutation Equivalence', () => {
 
           expectEquivalentAndChanged(gridStateToSessionState(reducerResult), mutationResult, sessionState);
         }),
-        { numRuns: 100 }
+        { numRuns: 101, examples: [[0]] }
       );
     });
 

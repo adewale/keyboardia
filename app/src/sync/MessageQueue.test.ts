@@ -395,3 +395,17 @@ describe('MessageQueue model-based property', () => {
     );
   });
 });
+
+it('keeps sequenced order and retains the failed tail for a subsequent grant', () => {
+  const queue = new MessageQueue();
+  queue.enqueue({type:'set_tempo', tempo:112, seq:1});
+  queue.enqueue({type:'delete_track',trackId:'t', seq:2});
+  const sent: number[] = [];
+  expect(() => queue.replay(data => {
+    const {seq} = JSON.parse(data);
+    if (seq === 2) throw Error('closed');
+    sent.push(seq);
+  })).toThrow('closed');
+  queue.replay(data => sent.push(JSON.parse(data).seq));
+  expect(sent).toEqual([1,2]);
+});

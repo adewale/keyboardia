@@ -1,0 +1,149 @@
+{
+  "version": 1,
+  "sourceCommit": "aa67598560f8eaf2509a3ad4bc73edee2f8bea8a",
+  "claim": "objective-playback-calibration",
+  "perceptualPreferenceClaimed": false,
+  "instruments": [
+    {
+      "id": "acoustic-guitar",
+      "previousManifestSha256": "0dd0a30b13a862688d391d218c91958687a9b512f80f2de6c92eaccec4375f61",
+      "manifestSha256": "e2aed4018d94db0c165f005dc7ee44ff9fa99de5fbe0fe0b990e57de2df1e2d1",
+      "headroom": []
+    },
+    {
+      "id": "alto-sax",
+      "previousManifestSha256": "2a0ae9c350bf4137546d0ae92ab2dbb08e2b7c3b4a5ad496f20b898b70b89bed",
+      "manifestSha256": "68134fb7ab800aeb7c48f8aa15b9af30dc7e77570dcd6a08628ef0257495bdee",
+      "headroom": []
+    },
+    {
+      "id": "brushes-snare",
+      "previousManifestSha256": "c1e61ba3123e8eea73139e3c2b99c9ddf0580e10709eca26535b622f7ccbbf44",
+      "manifestSha256": "91d6d3cac09cd20c1722eacab21b8e3947f771fe51a3b79f10b27462d059aa62",
+      "headroom": [
+        {
+          "file": "brush-hit.mp3",
+          "deliverySha256": "835ac3f67010e89f5af1061af5f8ef310dc44d71cb40c065e883539cc109d4ab"
+        },
+        {
+          "file": "brush-hard.mp3",
+          "deliverySha256": "d57d85e61a6b44524a7077c6dac922836d2e12484b755a0bec5896b8949c35e5"
+        },
+        {
+          "file": "brush-tap.mp3",
+          "deliverySha256": "7244c452e4b477a2e8ebf11314143ef89a73ba78c5c9ff77658ab19a8412f91a"
+        }
+      ]
+    },
+    {
+      "id": "clean-guitar",
+      "previousManifestSha256": "8d9139d1ab4ba87557e3697a04e5c880fc9a6d5edf8c0d6405a0c7d0d99a264e",
+      "manifestSha256": "12504850b5b818880b5e9a8964a42b583f5f11686b2a5b962d00c9a9f2d37dec",
+      "headroom": [
+        {
+          "file": "E2.mp3",
+          "deliverySha256": "0a06570811a887b97a866f87e0b1adaf43ad1ef6b542ddaac553a96167cacfd8"
+        },
+        {
+          "file": "E3.mp3",
+          "deliverySha256": "6053fa8e82ddca1de09db20c08e72ce4426361d062f37c94a93e1aea054d34f8"
+        },
+        {
+          "file": "E4.mp3",
+          "deliverySha256": "db02a75fd09ccc52a188bc4c688aa5171bd3179b86bbd6e2140a05bc6d12f2cd"
+        },
+        {
+          "file": "E5.mp3",
+          "deliverySha256": "e222f0764c2eb5810b154953be97fdb9f216a5f2e6f2ce83e20c13767e45227a"
+        }
+      ]
+    },
+    {
+      "id": "finger-bass",
+      "previousManifestSha256": "643ea3f317a0a370fdfe8b6525a4049ab18875c4dbee447d1ffcb63309d9c037",
+      "manifestSha256": "5884f4299690513ea16ea2725ed07f4eb11e1df243dffddd0fa0fffb34630e6b",
+      "headroom": []
+    },
+    {
+      "id": "marimba",
+      "previousManifestSha256": "d1623105eb469e64c5d245c5f946c9c70d9487bba2d133695b7556f97c8eee5f",
+      "manifestSha256": "f4942f40ebd1340bdb14472adf9e7395808b335a61e2b8ae57ff58f4f06f8786",
+      "headroom": []
+    },
+    {
+      "id": "piano",
+      "previousManifestSha256": "278cc136e55303b1097b30e68dd029ff7e8c35a0b7ccd1106c13f13c1684ac00",
+      "manifestSha256": "6a70b528a01d011334dffd209a24e0ad1d53b7646648f56a728d867b6a2544a9",
+      "headroom": [
+        {
+          "file": "C2-ff.mp3",
+          "deliverySha256": "111e463873ba84394a7303185c596a93c93a11fd8e4f7cac4e68964437157e69"
+        },
+        {
+          "file": "F2-ff.mp3",
+          "deliverySha256": "dcf846f5eb165eec1fcd812a71f80c62c3ebdf1d80ad7df89945ac937feb8b7f"
+        },
+        {
+          "file": "C3-ff.mp3",
+          "deliverySha256": "c69ac54428bec27b9a6fc8cc137980f321a99eb92353baffa2eac52cc338a7a0"
+        },
+        {
+          "file": "F3-ff.mp3",
+          "deliverySha256": "96c078a88c2182a32154f04c940c5a4727a684800634fd238b65874d44b34d84"
+        },
+        {
+          "file": "C4-ff.mp3",
+          "deliverySha256": "1453e0721b88bbf99813f66d4c36ed3f088d664d964ac1adc5feaf881a03774b"
+        },
+        {
+          "file": "F4-ff.mp3",
+          "deliverySha256": "d2c1507135a23e553f3408377a7295647e4914308e4b45e2c3b95bab1b58869e"
+        },
+        {
+          "file": "C5-ff.mp3",
+          "deliverySha256": "56f8b80f6eff8f78c238d2404d3471d82d7affb130fee3734e1dbcdf0c6d5455"
+        }
+      ]
+    },
+    {
+      "id": "slap-bass",
+      "previousManifestSha256": "d9691b1ee767fb5fd07ee66209028c96d599cfc65bb48c3ff428dc8cfbdd0612",
+      "manifestSha256": "164ee5b4429195ba3d65ca19f28637e6db8e9dbfe53cd5f19cc22e97e7337ccc",
+      "headroom": [
+        {
+          "file": "slap-e2.mp3",
+          "deliverySha256": "b54d41719b83c7f1fc4f7ec6e09e81f5be51e3e5f1aa6c9b199cad3b854310ef"
+        },
+        {
+          "file": "slap-c3.mp3",
+          "deliverySha256": "d90686eb0bfc35aa7a3aac872f649398cdd7d322dc7e78636b2f44f67d3b02af"
+        },
+        {
+          "file": "slap-a3.mp3",
+          "deliverySha256": "19a29c8ec6273c917966c7bb87454b59cd8a0912679c31197f3c161d8fca5e62"
+        },
+        {
+          "file": "slap-c4.mp3",
+          "deliverySha256": "83ef5cb17ee1477f3015cc955bdd32d884d4d44215c2ae24fb5776da46ce4d99"
+        }
+      ]
+    },
+    {
+      "id": "steel-drums",
+      "previousManifestSha256": "8736f68ced323044c57e5c52e6c10120100e4c0338161074b997a0e8d805914f",
+      "manifestSha256": "d98d67314b24dceebd6fcaaf6e6a814ea5060b15ec03cec90cb888e80965327d",
+      "headroom": []
+    },
+    {
+      "id": "vinyl-crackle",
+      "previousManifestSha256": "4bb9fcade1c89d0f455f600b85d62a2758563c6bc0e5ed71eac23d47d1630db3",
+      "manifestSha256": "74d310ae8f1d1b71f57e47ed8ff5dd007648287793445ce92f50cea048fdba8a",
+      "headroom": [
+        {
+          "file": "crackle.mp3",
+          "deliverySha256": "fbc07ac816b3eca65f708096404269e16e7b0263b7bc8dfb3569250939ab042c"
+        }
+      ]
+    }
+  ]
+}

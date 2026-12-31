@@ -4,6 +4,9 @@
 
 import { useEffect, useRef, useCallback, useMemo, useState } from 'react';
 import type { GridState, LoadedSessionState } from '../types';
+import { stableJson } from '../shared/stable-json';
+import { gridReducer } from '../state/grid';
+import type { Session } from '../shared/state';
 import {
   getSessionIdFromUrl,
   loadSession,
@@ -22,6 +25,7 @@ import {
 import { sendSessionName, multiplayer } from '../sync/multiplayer';
 import { useDebug } from '../debug/DebugContext';
 import { logger } from '../utils/logger';
+import { dispatchToastEvent } from '../utils/toastEvents';
 
 export type SessionStatus = 'loading' | 'ready' | 'error' | 'saving' | 'not_found';
 
@@ -76,7 +80,7 @@ type PersistedGridState = Pick<
 >;
 
 function persistedStateSignature(state: PersistedGridState): string {
-  return JSON.stringify({
+  return stableJson({
     tracks: state.tracks,
     tempo: state.tempo,
     swing: state.swing,
@@ -104,14 +108,7 @@ export function useSession(
   const initializedRef = useRef(false);
   const lastStateRef = useRef<string>('');
   const latestStateRef = useRef(state);
-  const persistedStateSignatureRef = useRef(persistedStateSignature({
-    tracks: state.tracks,
-    tempo: state.tempo,
-    swing: state.swing,
-    effects: state.effects,
-    scale: state.scale,
-    loopRegion: state.loopRegion,
-  }));
+  const selectionRef = useRef(0);
   const stateRevisionRef = useRef(0);
   latestStateRef.current = state;
   const currentPersistedStateSignature = useMemo(
@@ -125,6 +122,7 @@ export function useSession(
     }),
     [state.tracks, state.tempo, state.swing, state.effects, state.scale, state.loopRegion],
   );
+  const persistedStateSignatureRef = useRef(currentPersistedStateSignature);
   if (persistedStateSignatureRef.current !== currentPersistedStateSignature) {
     persistedStateSignatureRef.current = currentPersistedStateSignature;
     stateRevisionRef.current += 1;
@@ -137,6 +135,21 @@ export function useSession(
 
   // Debug logging
   const { isDebugMode, logState, logError, setSessionInfo } = useDebug();
+
+  // Compare the shape React actually installs. The reducer pads short tracks,
+  // adds defaults and preserves each listener's mix when track IDs match.
+  const hydrate = useCallback((session: Session) => {
+    const { tracks, tempo, swing, effects, scale, loopRegion } = sessionToGridState(session);
+    if (!tracks || tempo === undefined || swing === undefined) {
+      loadingStateRef.current = 'ready';
+      return;
+    }
+    const loaded = { tracks, tempo, swing, effects, scale, loopRegion: loopRegion ?? null };
+    const applied = gridReducer(latestStateRef.current, { type: 'LOAD_STATE', ...loaded });
+    expectedStateHashRef.current = persistedStateSignature(applied);
+    loadingStateRef.current = 'applying';
+    loadState(loaded);
+  }, [loadState]);
 
   // Initialize session on mount
   useEffect(() => {
@@ -154,37 +167,7 @@ export function useSession(
 
           const session = await loadSession(urlSessionId);
           if (session) {
-            const gridState = sessionToGridState(session);
-            if (gridState.tracks && gridState.tempo !== undefined && gridState.swing !== undefined) {
-              // Old sessions omit extended fields. Hash and dispatch the actual
-              // backwards-compatible state that LOAD_STATE will apply.
-              // sessionToGridState makes both legacy-missing policies explicit;
-              // do not inherit fresh-session effects or scale here.
-              const loadedEffects = gridState.effects;
-              const loadedScale = gridState.scale;
-              const loadedLoopRegion = gridState.loopRegion ?? null;
-              expectedStateHashRef.current = JSON.stringify({
-                tracks: gridState.tracks,
-                tempo: gridState.tempo,
-                swing: gridState.swing,
-                effects: loadedEffects,
-                scale: loadedScale,
-                loopRegion: loadedLoopRegion,
-              });
-              loadingStateRef.current = 'applying';
-
-              loadState({
-                tracks: gridState.tracks,
-                tempo: gridState.tempo,
-                swing: gridState.swing,
-                effects: loadedEffects,
-                scale: loadedScale,
-                loopRegion: loadedLoopRegion,
-              });
-            } else {
-              // No valid state to load, go directly to ready
-              loadingStateRef.current = 'ready';
-            }
+            hydrate(session);
             setSessionName(session.name ?? null);
             setRemixedFrom(session.remixedFrom);
             setRemixedFromName(session.remixedFromName ?? null);
@@ -210,7 +193,6 @@ export function useSession(
         }
 
         // No session in URL - create new empty session
-        resetState(); // Clear local state to empty
         if (isDebugMode) logState({ action: 'creating', tracks: 0 });
 
         const session = await createSession({
@@ -219,8 +201,9 @@ export function useSession(
           swing: 0,
           version: 1,
         });
+        resetState();
+        hydrate(session);
         updateUrlWithSession(session.id);
-        loadingStateRef.current = 'ready';
         setStatus('ready');
 
         // Update debug info
@@ -263,14 +246,9 @@ export function useSession(
   useEffect(() => {
     if (status !== 'ready') return;
 
-    const stateJson = JSON.stringify({
-      tracks: state.tracks,
-      tempo: state.tempo,
-      swing: state.swing,
-      effects: state.effects,
-      scale: state.scale,
-      loopRegion: state.loopRegion ?? null,
-    });
+    const stateJson = state.loopRegion === undefined
+      ? persistedStateSignature({ ...state, loopRegion: null })
+      : currentPersistedStateSignature;
 
     // Phase 13B: Handle 'applying' state - verify loaded state was applied
     if (loadingStateRef.current === 'applying') {
@@ -319,7 +297,8 @@ export function useSession(
     } else {
       // Fall back to REST API when disconnected (single-player mode)
       // This persists the name to KV storage without WebSocket sync
-      await updateSessionNameViaApi(sessionId, sanitizedName);
+      if (!await updateSessionNameViaApi(sessionId, sanitizedName)) throw new Error('Session name could not be saved');
+      if (getCurrentSessionId() !== sessionId) return;
     }
 
     // Update local state optimistically
@@ -337,8 +316,11 @@ export function useSession(
     return unsubscribe;
   }, []);
 
-  const persistBeforeTransition = useCallback(async (sessionId: string | null): Promise<void> => {
-    const flushed = await flushPendingSessionSave();
+  const persistBeforeTransition = useCallback(async (
+    sessionId: string | null, checkSelection?: () => void,
+  ): Promise<void> => {
+    const flushed = await flushPendingSessionSave(sessionId ?? undefined);
+    checkSelection?.();
     if (!flushed) throw new Error('Could not flush the current session before continuing');
     // Missing and published sessions have no editable destination to save.
     if (!sessionId || isPublished) return;
@@ -348,6 +330,7 @@ export function useSession(
     for (let attempt = 0; attempt < MAX_TRANSITION_SAVE_ATTEMPTS; attempt += 1) {
       const revision = stateRevisionRef.current;
       const saved = await saveSessionNow(sessionId, latestStateRef.current);
+      checkSelection?.();
       if (!saved) throw new Error('Could not save the current session before continuing');
       if (revision === stateRevisionRef.current) return;
     }
@@ -389,6 +372,34 @@ export function useSession(
     return `${window.location.origin}${result.url}`;
   }, [persistBeforeTransition]);
 
+  // Keep the source ready while switching. Moving it out of 'ready' would
+  // disconnect the room and discard unconfirmed edits. App's action latch
+  // disables competing switches while the source continues accepting edits.
+  const prepareSwitch = useCallback(async (source: string | null, selection: number) => {
+    function checkSelection() {
+      if (selection !== selectionRef.current || source !== getCurrentSessionId()) {
+        throw new Error('Session selection superseded');
+      }
+    }
+    await persistBeforeTransition(source, checkSelection);
+    const savedRevision = stateRevisionRef.current;
+    return async () => {
+      checkSelection();
+      if (stateRevisionRef.current !== savedRevision) await persistBeforeTransition(source, checkSelection);
+    };
+  }, [persistBeforeTransition]);
+
+  const recoverSwitch = useCallback((source: string | null, selection: number) => {
+    // A late rejection must not replace the winning selection with an error.
+    if (selection !== selectionRef.current || source !== getCurrentSessionId()) return;
+    if (!source) {
+      setStatus('error');
+      return;
+    }
+    setStatus('ready');
+    dispatchToastEvent('Could not switch sessions. You’re still in the original session.');
+  }, []);
+
   // Remix current session (create a copy and navigate to it)
   const handleRemix = useCallback(async (): Promise<string> => {
     const sessionId = getCurrentSessionId();
@@ -396,10 +407,12 @@ export function useSession(
       throw new Error('No active session');
     }
 
-    setStatus('saving');
+    const selection = ++selectionRef.current;
     try {
-      await persistBeforeTransition(sessionId);
-      const remixed = await remixSession(sessionId);
+      const beforeSelect = await prepareSwitch(sessionId, selection);
+      const remixed = await remixSession(sessionId, undefined, beforeSelect);
+      hydrate(remixed);
+      setSessionName(remixed.name ?? null);
       updateUrlWithSession(remixed.id);
       setRemixedFrom(sessionId);
       setRemixedFromName(remixed.remixedFromName ?? null);
@@ -409,19 +422,18 @@ export function useSession(
       setStatus('ready');
       return `${window.location.origin}/s/${remixed.id}`;
     } catch (error) {
-      setStatus('error');
+      recoverSwitch(sessionId, selection);
       throw error;
     }
-  }, [persistBeforeTransition]);
+  }, [hydrate, prepareSwitch, recoverSwitch]);
 
   // Create a new empty session (used from not_found state or New button)
   const createNew = useCallback(async (): Promise<void> => {
     const sourceSessionId = getCurrentSessionId();
-    setStatus('loading');
+    const selection = ++selectionRef.current;
+    if (!sourceSessionId) setStatus('loading');
     try {
-      await persistBeforeTransition(sourceSessionId);
-      // Reset local state to empty
-      resetState();
+      const beforeSelect = await prepareSwitch(sourceSessionId, selection);
 
       // Create empty session on server (no tracks, default tempo/swing)
       const session = await createSession({
@@ -429,23 +441,9 @@ export function useSession(
         tempo: 120,
         swing: 0,
         version: 1,
-      });
-      const gridState = sessionToGridState(session);
-      if (gridState.tracks && gridState.tempo !== undefined && gridState.swing !== undefined) {
-        const loaded: LoadedSessionState = {
-          tracks: gridState.tracks,
-          tempo: gridState.tempo,
-          swing: gridState.swing,
-          effects: gridState.effects,
-          scale: gridState.scale,
-          loopRegion: gridState.loopRegion ?? null,
-        };
-        expectedStateHashRef.current = JSON.stringify(loaded);
-        loadingStateRef.current = 'applying';
-        loadState(loaded);
-      } else {
-        loadingStateRef.current = 'ready';
-      }
+      }, beforeSelect);
+      resetState();
+      hydrate(session);
       updateUrlWithSession(session.id);
       setSessionName(null);  // Reset session name to empty (fix: was missing)
       setRemixedFrom(null);
@@ -456,9 +454,9 @@ export function useSession(
       setStatus('ready');
     } catch (error) {
       logger.session.error('Failed to create session:', error);
-      setStatus('error');
+      recoverSwitch(sourceSessionId, selection);
     }
-  }, [loadState, persistBeforeTransition, resetState]);
+  }, [hydrate, prepareSwitch, recoverSwitch, resetState]);
 
   // Flush captured writes on teardown. The write retains its original session
   // ID, so cleanup can never target a later session.

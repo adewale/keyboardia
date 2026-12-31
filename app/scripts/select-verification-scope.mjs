@@ -20,11 +20,6 @@ export function selectVerificationScope(paths, inventory) {
       continue;
     }
 
-    if (inventory.ignoredFiles.includes(path)
-      || inventory.ignoredPrefixes.some(prefix => path.startsWith(prefix))) {
-      continue;
-    }
-
     let matched = false;
     for (const name of profileNames) {
       const profile = inventory.profiles[name];
@@ -33,6 +28,12 @@ export function selectVerificationScope(paths, inventory) {
         selected[name] = true;
         matched = true;
       }
+    }
+
+    // A profile may own a fixture under a normally documentation-only path.
+    if (!matched && (inventory.ignoredFiles.includes(path)
+      || inventory.ignoredPrefixes.some(prefix => path.startsWith(prefix)))) {
+      continue;
     }
 
     // New code or configuration must become expensive, not invisible.

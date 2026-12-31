@@ -847,7 +847,7 @@ repeat them, because copies here drifted. The lanes are:
    on `AudioContext.resume()`.
 5. **Audio** (`offline-audio`, `pcm`): real-audio specs, one browser worker.
 6. **Visuals** (`visual-linux`, `visual-macos`): tagged screenshots on the
-   Linux real-Worker runner and deterministic screenshots on pinned `macos-14`.
+   Linux real-Worker runner and deterministic screenshots on pinned `macos-15`.
    Platform baselines are not interchangeable.
 
 The full-stack launcher rejects an occupied port, tags health with a per-run

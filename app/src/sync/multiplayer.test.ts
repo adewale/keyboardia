@@ -56,6 +56,8 @@ describe('actionToMessage', () => {
     ['solo', { type: 'TOGGLE_SOLO', trackId: 'track-1' }],
     ['track creation', { type: 'ADD_TRACK', sampleId: 'snare', name: 'Snare' }],
     ['snapshot loading', { type: 'LOAD_STATE', tracks: [], tempo: 120, swing: 0 }],
+    ['received clears', { type: 'REMOTE_BATCH_CLEAR', trackId: 't', steps: [1] }],
+    ['received locks', { type: 'REMOTE_BATCH_LOCKS', trackId: 't', locks: [{ step: 1, lock: { pitch: 3 } }] }],
     ['state reset', { type: 'RESET_STATE' }],
     ['playhead movement', { type: 'SET_CURRENT_STEP', step: 4 }],
   ];

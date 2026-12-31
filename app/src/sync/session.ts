@@ -1,3 +1,5 @@
+import { stableJson } from '../shared/stable-json';
+import { captureGridEdits, hasPendingGrid, isCovered, newEditorId } from './operations';
 /**
  * Session sync layer - handles saving/loading sessions from the API
  *
@@ -216,16 +218,58 @@ async function fetchWithRetry(
   throw lastError || new Error('Fetch failed after retries');
 }
 
+interface SaveView {
+  seq: number;
+  beforePending?: number;
+}
 interface PendingSessionSave {
-  timeout: ReturnType<typeof setTimeout>;
-  sessionState: SessionState;
+  timeout?: ReturnType<typeof setTimeout>;
   stateJson: string;
+  editIds: string[];
+  writeId?: string;
+  view?: SaveView;
+  invalid?: boolean;
+  result?: Promise<boolean>;
 }
 
+const views = new Map<string, SaveView>();
 const pendingSessionSaves = new Map<string, PendingSessionSave>();
-const inFlightSessionSaves = new Map<string, Promise<boolean>>();
-const lastSavedStates = new Map<string, string>();
+const writes = new Map<string, Promise<boolean>>();
+const gridWrites = new Map<string, Set<PendingSessionSave>>();
+const lastSavedStates = new Map<string, { body: string; seq?: number }>();
 let currentSessionId: string | null = null;
+let loadGeneration = 0;
+let reading: string | undefined;
+
+// Captures share a view only across our own serialized writes. A peer event or
+// replacement snapshot creates a new object so an older body cannot borrow it.
+export function observeRoomRevision(id: string, seq: number, snapshot = false): void {
+  if (!Number.isSafeInteger(seq) || seq < 0) return;
+  const view = views.get(id);
+  if (snapshot) views.set(id, { seq });
+  else if (view && seq === view.seq + 1) {
+    views.set(id, hasPendingGrid(id) ? { seq, beforePending: view.beforePending ?? view.seq } : { seq });
+  }
+}
+
+export function settleRoomRevision(id: string): void {
+  const view = views.get(id);
+  if (view?.beforePending !== undefined && !hasPendingGrid(id)) views.set(id, { seq: view.seq });
+}
+
+function capture(id: string, grid: GridState): PendingSessionSave {
+  if (reading === id) {
+    ++loadGeneration;
+    reading = undefined;
+  }
+  const view = views.get(id);
+  return {
+    stateJson: stableJson(gridStateToSessionState(grid)),
+    editIds: view ? captureGridEdits(id) : [],
+    writeId: view ? newEditorId() : undefined,
+    view: view?.beforePending === undefined ? view : { seq: view.beforePending },
+  };
+}
 
 function gridStateToSessionState(state: GridState): SessionState {
   return {
@@ -264,7 +308,12 @@ export function updateUrlWithSession(sessionId: string): void {
  * Create a new session
  * Phase 14: Uses retry with exponential backoff
  */
-export async function createSession(initialState?: Partial<SessionState>): Promise<Session> {
+export async function createSession(
+  initialState?: Partial<SessionState>,
+  beforeSelect?: () => Promise<void>,
+): Promise<Session> {
+  const generation = ++loadGeneration;
+  reading = undefined;
   const response = await fetchWithRetry(API_BASE, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -276,10 +325,10 @@ export async function createSession(initialState?: Partial<SessionState>): Promi
   }
 
   const data = await response.json() as CreateSessionResponse;
-  currentSessionId = data.id;
+  if (generation !== loadGeneration) throw new Error('Session selection superseded');
 
   // Load the full session to get timestamps
-  const session = await loadSession(data.id);
+  const session = await loadSession(data.id, API_BASE, beforeSelect);
   if (!session) throw new Error('Session created but not found');
 
   return session;
@@ -292,136 +341,168 @@ export async function createSession(initialState?: Partial<SessionState>): Promi
 export async function loadSession(
   sessionId: string,
   apiBase: string = API_BASE,
+  beforeSelect?: () => Promise<void>,
 ): Promise<Session | null> {
-  const response = await fetchWithRetry(`${apiBase}/${sessionId}`);
+  const generation = ++loadGeneration;
+  reading = sessionId;
+  try {
+    const writing = writes.get(sessionId);
+    if (writing) await writing;
+    if (generation !== loadGeneration) return null;
+    const response = await fetchWithRetry(`${apiBase}/${sessionId}`);
+    if (generation !== loadGeneration) return null;
 
-  if (response.status === 404) {
-    return null;
+    if (response.status === 404) {
+      return null;
+    }
+
+    if (!response.ok) {
+      throw new Error('Failed to load session');
+    }
+
+    const session = await response.json() as Session;
+    if (generation !== loadGeneration) return null;
+    // A delayed New or Remix can span another local edit. Do not let the
+    // destination own saves until the previous session has settled.
+    if (beforeSelect) {
+      await beforeSelect();
+      if (generation !== loadGeneration) return null;
+    }
+    views.delete(sessionId);
+    if (session.serverSeq !== undefined) observeRoomRevision(sessionId, session.serverSeq, true);
+    session.state.scale = normalizeSessionScale(session.state.scale, 'legacy-session');
+    currentSessionId = session.id;
+    lastSavedStates.set(session.id, { body: stableJson(session.state), seq:session.serverSeq });
+
+    return session;
+  } finally {
+    if (generation === loadGeneration) reading = undefined;
   }
-
-  if (!response.ok) {
-    throw new Error('Failed to load session');
-  }
-
-  const session = await response.json() as Session;
-  session.state.scale = normalizeSessionScale(session.state.scale, 'legacy-session');
-  currentSessionId = session.id;
-  lastSavedStates.set(session.id, JSON.stringify(session.state));
-
-  return session;
 }
 
 /**
  * Persist a state to the destination captured when the save was requested.
  * Never resolve the destination through mutable currentSessionId here.
  */
-async function persistSessionState(
-  sessionId: string,
-  sessionState: SessionState,
-  stateJson: string,
-): Promise<boolean> {
-  if (stateJson === lastSavedStates.get(sessionId)) return true;
-
+async function persistSessionState(id: string, save: PendingSessionSave): Promise<boolean> {
+  if (save.invalid) return false;
+  const { stateJson, editIds, writeId, view } = save;
+  const baseSeq = view?.seq;
+  const known = lastSavedStates.get(id);
+  if (!editIds.length && known?.body === stateJson && known.seq === baseSeq) return true;
   try {
     const response = await fetchWithRetry(
-      `${API_BASE}/${sessionId}`,
+      `${API_BASE}/${id}`,
       {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ state: sessionState }),
+        body: JSON.stringify({
+          state: JSON.parse(stateJson),
+          baseSeq,
+          writeId,
+          editIds: editIds.length ? editIds : undefined,
+          envelopeV2: view ? true : undefined,
+        }),
       },
       SAVE_TIMEOUT_MS,
     );
-
-    if (!response.ok) {
-      logger.session.error('Failed to save session:', response.status);
-      return false;
+    if (!response.ok || save.invalid) return false;
+    if (view && response.headers?.get('content-type')?.includes('application/json')) {
+      const ack = (await response.json()) as { serverSeq?: number; writeId?: string; unchanged?: boolean };
+      // A different writer could independently submit an identical grid.
+      if (ack.serverSeq === view.seq + 1 && (!ack.unchanged || ack.writeId === writeId)) {
+        view.seq = ack.serverSeq;
+      }
     }
-
-    lastSavedStates.set(sessionId, stateJson);
+    lastSavedStates.set(id, { body: stateJson, seq: view?.seq });
     return true;
   } catch (error) {
-    if (error instanceof Error && error.name === 'AbortError') {
-      logger.session.error('Save session timed out after retries');
-    } else {
-      logger.session.error('Failed to save session:', error);
-    }
+    logger.session.error('Failed to save session:', error);
     return false;
   }
 }
 
-/** Serialize writes per session so an older request can never finish after a
- * newer request and overwrite it. Different sessions remain independent. */
-function queueSessionStateSave(
-  sessionId: string,
-  sessionState: SessionState,
-  stateJson: string,
-): Promise<boolean> {
-  const previous = inFlightSessionSaves.get(sessionId) ?? Promise.resolve(true);
-  const queued = previous
-    .catch(() => false)
-    .then(() => persistSessionState(sessionId, sessionState, stateJson));
-  inFlightSessionSaves.set(sessionId, queued);
+function enqueueWrite(id: string, write: () => Promise<boolean>): Promise<boolean> {
+  const previous = writes.get(id);
+  const queued = previous ? previous.then(write, write) : write();
+  writes.set(id, queued);
   void queued.finally(() => {
-    if (inFlightSessionSaves.get(sessionId) === queued) {
-      inFlightSessionSaves.delete(sessionId);
-    }
+    if (writes.get(id) === queued) writes.delete(id);
   });
   return queued;
 }
 
-/**
- * Save session state (debounced independently per captured session ID).
- */
-export function saveSession(state: GridState): void {
-  const sessionId = currentSessionId;
-  if (!sessionId) return;
-
-  const existing = pendingSessionSaves.get(sessionId);
-  if (existing) clearTimeout(existing.timeout);
-
-  const sessionState = gridStateToSessionState(state);
-  const stateJson = JSON.stringify(sessionState);
-  const timeout = setTimeout(() => {
-    const pending = pendingSessionSaves.get(sessionId);
-    if (!pending || pending.timeout !== timeout) return;
-    pendingSessionSaves.delete(sessionId);
-    void queueSessionStateSave(sessionId, pending.sessionState, pending.stateJson);
-  }, SAVE_DEBOUNCE_MS);
-
-  pendingSessionSaves.set(sessionId, { timeout, sessionState, stateJson });
+function queueSessionStateSave(id: string, save: PendingSessionSave): Promise<boolean> {
+  let active = gridWrites.get(id);
+  if (!active) gridWrites.set(id, (active = new Set()));
+  active.add(save);
+  save.result = enqueueWrite(id, async () => {
+    const saved = await persistSessionState(id, save);
+    active.delete(save);
+    if (!active.size) {
+      gridWrites.delete(id);
+      // A subsequent flush must see failed work, even if the timer fired.
+      if (!saved && !save.invalid && !pendingSessionSaves.has(id)) pendingSessionSaves.set(id, save);
+    }
+    return saved;
+  });
+  return save.result;
 }
 
-/**
- * Flush every captured save before navigating, publishing, remixing, or
- * unmounting. Each write retains the session ID it was scheduled for.
- */
-export async function flushPendingSessionSave(): Promise<boolean> {
-  const active = [...inFlightSessionSaves.values()];
-  const pending = [...pendingSessionSaves.entries()];
-  pendingSessionSaves.clear();
+export function saveSession(state: GridState): void {
+  const id = currentSessionId;
+  if (!id) return;
+  discardPendingSessionSave(id);
+  const save = capture(id, state);
+  save.timeout = setTimeout(() => {
+    if (pendingSessionSaves.get(id) !== save) return;
+    pendingSessionSaves.delete(id);
+    void queueSessionStateSave(id, save);
+  }, SAVE_DEBOUNCE_MS);
+  pendingSessionSaves.set(id, save);
+}
 
-  const queued = pending.map(([sessionId, save]) => {
-    clearTimeout(save.timeout);
-    return queueSessionStateSave(sessionId, save.sessionState, save.stateJson);
-  });
-  const results = await Promise.all([...active, ...queued]);
+export function discardPendingSessionSave(id: string): void {
+  const save = pendingSessionSaves.get(id);
+  if (save?.timeout) clearTimeout(save.timeout);
+  pendingSessionSaves.delete(id);
+}
+
+// Rejection can leave the revision unchanged. Invalidate even a captured
+// save queued behind an earlier write before applying the correction.
+export function rejectGridEdit(id: string, editId: string): void {
+  function contains(save?: PendingSessionSave) {
+    return (
+      save && isCovered(editId, save.editIds) && save.editIds.some((first) => isCovered(first, [editId]))
+    );
+  }
+  if (contains(pendingSessionSaves.get(id))) discardPendingSessionSave(id);
+  for (const save of gridWrites.get(id) ?? []) if (contains(save)) save.invalid = true;
+}
+
+export async function flushPendingSessionSave(sessionId?: string): Promise<boolean> {
+  const ids =
+    sessionId !== undefined ? [sessionId] : new Set([...writes.keys(), ...pendingSessionSaves.keys()]);
+  const results = await Promise.all(
+    Array.from(ids, async (id) => {
+      const pending = pendingSessionSaves.get(id);
+      if (!pending) {
+        // A queued rename can succeed after the latest grid write failed.
+        // Capture both outcomes now, without absorbing later keystrokes.
+        const grid = Array.from(gridWrites.get(id) ?? []).at(-1)?.result;
+        const [saved, last] = await Promise.all([grid, writes.get(id)]);
+        return saved !== false && last !== false;
+      }
+      discardPendingSessionSave(id);
+      return queueSessionStateSave(id, pending);
+    }),
+  );
   return results.every(Boolean);
 }
 
-/**
- * Save session immediately (bypass debounce).
- * Phase 14: Uses retry with exponential backoff.
- */
 export async function saveSessionNow(sessionId: string, state: GridState): Promise<boolean> {
-  const pending = pendingSessionSaves.get(sessionId);
-  if (pending) {
-    clearTimeout(pending.timeout);
-    pendingSessionSaves.delete(sessionId);
-  }
-
-  const sessionState = gridStateToSessionState(state);
-  return queueSessionStateSave(sessionId, sessionState, JSON.stringify(sessionState));
+  discardPendingSessionSave(sessionId);
+  return queueSessionStateSave(sessionId, capture(sessionId, state));
 }
 
 /**
@@ -431,7 +512,10 @@ export async function saveSessionNow(sessionId: string, state: GridState): Promi
 export async function remixSession(
   sourceId: string,
   apiBase: string = API_BASE,
+  beforeSelect?: () => Promise<void>,
 ): Promise<Session> {
+  const generation = ++loadGeneration;
+  reading = undefined;
   const response = await fetchWithRetry(`${apiBase}/${sourceId}/remix`, {
     method: 'POST',
   });
@@ -441,10 +525,10 @@ export async function remixSession(
   }
 
   const data = await response.json() as RemixSessionResponse;
-  currentSessionId = data.id;
+  if (generation !== loadGeneration) throw new Error('Session selection superseded');
 
   // Load the full session
-  const session = await loadSession(data.id, apiBase);
+  const session = await loadSession(data.id, apiBase, beforeSelect);
   if (!session) throw new Error('Remixed session not found');
 
   return session;
@@ -491,14 +575,19 @@ export async function publishSession(sessionId: string): Promise<PublishSessionR
  * Update session name via REST API
  * Used as fallback when WebSocket is not connected (single-player mode)
  */
-export async function updateSessionNameViaApi(sessionId: string, name: string | null): Promise<boolean> {
+export function updateSessionNameViaApi(sessionId: string, name: string | null): Promise<boolean> {
+  const view = views.get(sessionId);
+  return enqueueWrite(sessionId, () => persistTitle(sessionId, name, view));
+}
+
+async function persistTitle(sessionId: string, name: string | null, view?: SaveView): Promise<boolean> {
   try {
     const response = await fetchWithRetry(
       `${API_BASE}/${sessionId}`,
       {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name }),
+        body: JSON.stringify({ name, baseSeq:view?.seq, editId:view ? 'N'+newEditorId()+'.1' : undefined }),
       }
     );
 
@@ -507,6 +596,10 @@ export async function updateSessionNameViaApi(sessionId: string, name: string | 
       return false;
     }
 
+    if (view && response.headers?.get('content-type')?.includes('application/json')) {
+      const ack = await response.json() as {serverSeq?:number};
+      if (ack.serverSeq === view.seq + 1) view.seq = ack.serverSeq;
+    }
     return true;
   } catch (error) {
     logger.session.error('Failed to update session name:', error);

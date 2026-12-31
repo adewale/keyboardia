@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { buildPlaywrightArgs, getWranglerStdio, type TestScope } from './e2e-full-stack-args';
 import {
   assertPortAvailable,
+  groupHasOnlyZombies,
   parseWallTimeout,
   signalExitCode,
   waitForOwnedHealth,
@@ -35,13 +36,19 @@ function signalTree(child: ChildProcess, signal: NodeJS.Signals): void {
   }
 }
 
-function treeIsAlive(child: ChildProcess): boolean {
+function treeIsAlive(child: ChildProcess, afterTimeout = false): boolean {
   if (!child.pid) return false;
   if (process.platform === 'win32') {
     return child.exitCode === null && child.signalCode === null;
   }
   try {
     process.kill(-child.pid, 0);
+    // Inspect /proc only once the leader has exited and a full wait
+    // elapsed. Keep ordinary polling cheap and all other platforms intact.
+    if (afterTimeout && process.platform === 'linux'
+        && (child.exitCode !== null || child.signalCode !== null)) {
+      return !groupHasOnlyZombies(child.pid);
+    }
     return true;
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
@@ -56,7 +63,7 @@ async function waitForTreeExit(child: ChildProcess, timeoutMs: number): Promise<
   while (treeIsAlive(child) && Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
-  return !treeIsAlive(child);
+  return !treeIsAlive(child, true);
 }
 
 async function terminateTrees(children: Array<ChildProcess | null>): Promise<boolean> {

@@ -2,7 +2,7 @@
  * useSyncExternalState Hook
  *
  * Synchronizes external state (props) to local component state using
- * JSON.stringify comparison to prevent unnecessary re-renders.
+ * stable JSON comparison to prevent unnecessary re-renders.
  *
  * This pattern is needed when:
  * 1. A component receives state from props (external source)
@@ -13,9 +13,10 @@
  */
 
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { stableJson } from '../shared/stable-json';
 
 /**
- * Hook that syncs external state to local state with JSON.stringify comparison.
+ * Hook that syncs external state to local state with stable JSON comparison.
  *
  * @param externalState - The external state from props
  * @param initialValue - Initial value if externalState is undefined
@@ -37,13 +38,13 @@ export function useSyncExternalState<T>(
   const [localState, setLocalState] = useState<T>(externalState ?? initialValue);
 
   // Sync external state to local state when it changes
-  // Uses JSON.stringify comparison to prevent unnecessary re-renders
+  // Uses stable JSON comparison to prevent unnecessary re-renders
   useEffect(() => {
     if (externalState !== undefined) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- Intentional: syncing external prop to local state
       setLocalState(prev => {
         // Only update if values actually differ (prevents cascading renders)
-        if (JSON.stringify(prev) === JSON.stringify(externalState)) return prev;
+        if (stableJson(prev) === stableJson(externalState)) return prev;
         return externalState;
       });
     }
@@ -79,7 +80,7 @@ export function useSyncExternalStateWithSideEffect<T>(
   const onExternalChangeRef = useRef(onExternalChange);
   const serializedExternalState = externalState === undefined
     ? undefined
-    : JSON.stringify(externalState);
+    : stableJson(externalState);
 
   useEffect(() => {
     onExternalChangeRef.current = onExternalChange;
@@ -93,7 +94,7 @@ export function useSyncExternalStateWithSideEffect<T>(
       // eslint-disable-next-line react-hooks/set-state-in-effect -- Intentional external-prop synchronization.
       setLocalState(prev => {
         // Only update if values actually differ
-        if (JSON.stringify(prev) === serializedExternalState) return prev;
+        if (stableJson(prev) === serializedExternalState) return prev;
         return externalState;
       });
       // Call side effect when external state changes

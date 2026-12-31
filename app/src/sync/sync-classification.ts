@@ -105,6 +105,8 @@ export const LOCAL_ONLY_ACTIONS = new Set([
 export const INTERNAL_ACTIONS = new Set([
   'LOAD_STATE',            // Server snapshot - received, not sent
   'RESET_STATE',           // Local reset
+  'REMOTE_BATCH_LOCKS',
+  'REMOTE_BATCH_CLEAR',
   'REMOTE_STEP_SET',       // Echo prevention marker
   'REMOTE_MUTE_SET',       // Echo prevention marker
   'REMOTE_SOLO_SET',       // Echo prevention marker

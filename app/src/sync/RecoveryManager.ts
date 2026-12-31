@@ -68,9 +68,9 @@ export class RecoveryManager {
    *
    * @param reason - Description of why recovery is needed (for logging)
    * @param sendRequest - Callback to actually send the snapshot request
-   * @returns true if request was sent, false if debounced
+   * @returns true if request was sent, false if debounced or delivery failed
    */
-  request(reason: string, sendRequest: () => void): boolean {
+  request(reason: string, sendRequest: () => boolean | void): boolean {
     const now = Date.now();
 
     // Check debounce window
@@ -93,9 +93,16 @@ export class RecoveryManager {
       }
     }, this.timeoutMs);
 
-    // Execute the actual request
-    sendRequest();
-    return true;
+    // A synchronous failure has no reply to wait for. The callback can
+    // also reconnect and start another request before it returns.
+    const timer = this.timeout;
+    try {
+      if (sendRequest() !== false) return true;
+    } catch (error) {
+      logger.ws.warn('[RECOVERY] Failed to request snapshot', error);
+    }
+    if (this.timeout === timer) this.reset();
+    return false;
   }
 
   /**

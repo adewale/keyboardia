@@ -14,7 +14,7 @@
  * 7. Broadcast change
  */
 
-import type { SessionState, SessionTrack, PlayerInfo, ServerMessage } from './types';
+import type { SessionState, SessionTrack, PlayerInfo, ServerMessage, MessageSequence } from './types';
 
 /**
  * Context interface for server handler factories.
@@ -22,9 +22,9 @@ import type { SessionState, SessionTrack, PlayerInfo, ServerMessage } from './ty
  */
 export interface LiveSessionContext {
   state: SessionState | null;
-  broadcast: (message: ServerMessage, exclude?: WebSocket, clientSeq?: number) => void;
+  broadcast: (message: ServerMessage, exclude?: WebSocket, clientSeq?: number | MessageSequence) => void;
   /** Phase 27: Persist state to DO storage immediately (hybrid persistence) */
-  persistToDoStorage: () => Promise<void>;
+  persistToDoStorage: (msg?: MessageSequence) => Promise<void>;
 }
 
 /**
@@ -64,7 +64,7 @@ export interface TrackMutationConfig<TMsg, TBroadcast extends ServerMessage> {
  * });
  */
 export function createTrackMutationHandler<
-  TMsg extends { trackId: string; seq?: number },
+  TMsg extends { trackId: string; seq?: number; editId?: string },
   TBroadcast extends ServerMessage
 >(config: TrackMutationConfig<TMsg, TBroadcast>) {
   return async function (
@@ -89,10 +89,10 @@ export function createTrackMutationHandler<
     config.mutate(track, validated);
 
     // Phase 27: Persist to DO storage immediately (hybrid persistence)
-    await this.persistToDoStorage();
+    await this.persistToDoStorage(msg);
 
     // Broadcast to all clients (Phase 26: pass clientSeq for delivery confirmation)
-    this.broadcast(config.toBroadcast(validated, player.id), undefined, msg.seq);
+    this.broadcast(config.toBroadcast(validated, player.id), undefined, msg.editId ? msg : msg.seq);
 
     // Phase 27: KV is written on disconnect, not per-mutation (hybrid persistence)
   };
@@ -142,7 +142,7 @@ export interface GlobalMutationConfig<TMsg, TBroadcast extends ServerMessage> {
  * });
  */
 export function createGlobalMutationHandler<
-  TMsg extends { seq?: number },
+  TMsg extends { seq?: number; editId?: string },
   TBroadcast extends ServerMessage
 >(config: GlobalMutationConfig<TMsg, TBroadcast>) {
   return async function (
@@ -163,10 +163,10 @@ export function createGlobalMutationHandler<
     config.mutate(this.state, validated);
 
     // Phase 27: Persist to DO storage immediately (hybrid persistence)
-    await this.persistToDoStorage();
+    await this.persistToDoStorage(msg);
 
     // Broadcast to all clients (Phase 26: pass clientSeq for delivery confirmation)
-    this.broadcast(config.toBroadcast(validated, player.id), undefined, msg.seq);
+    this.broadcast(config.toBroadcast(validated, player.id), undefined, msg.editId ? msg : msg.seq);
 
     // Phase 27: KV is written on disconnect, not per-mutation (hybrid persistence)
   };

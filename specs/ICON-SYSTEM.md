@@ -127,7 +127,7 @@ Required validation for changes to this system:
   retries. Collaboration then runs against a real Wrangler Worker; mock mode is
   never used as WebSocket or Durable Object evidence.
 - Local macOS desktop, landscape, portrait, and interaction screenshots, plus
-  two blocking Holby visual comparisons on pinned `macos-14`
+  three blocking Holby visual comparisons on pinned `macos-15`
 - Full unit, integration, build, lint, validation, and Chromium E2E suites
 
 ## Review evidence

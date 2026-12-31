@@ -160,6 +160,14 @@ jobs:
       - name: Run verification-tooling tests
         run: npm run test:verification-tooling
 
+      # Check the finite models even for a specs-only change. The app tests
+      # above and the Worker job exercise the code that supplies the fixtures.
+      - name: Check TLA+ models, fault controls and conformance traces
+        working-directory: ./specs/formal
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm test
+
   stack-a-identity:
     name: Stack A Identity
     needs: verification-scope
@@ -651,7 +659,7 @@ jobs:
     needs: verification-scope
     if: needs.verification-scope.outputs.full == 'true'
     timeout-minutes: 30
-    runs-on: macos-14
+    runs-on: macos-15-intel
     defaults:
       run:
         working-directory: ./app
@@ -674,8 +682,11 @@ jobs:
 
       - name: Run deterministic Holby visual tests
         shell: bash
+        # Three simultaneous Chromium launches competed for the cold Vite
+        # module graph. Reuse one worker while keeping an isolated context
+        # per viewport and the original screenshot and timing budgets.
         run: |
-          npx playwright test e2e/populated-visual.spec.ts --project=chromium --retries=0
+          npx playwright test e2e/populated-visual.spec.ts --project=chromium --workers=1 --retries=0
           node scripts/assert-playwright-stats.mjs test-results/visual-results.json lane visual-macos
         env:
           USE_MOCK_API: '1'

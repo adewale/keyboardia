@@ -40,6 +40,7 @@
         "app/package-lock.json",
         "app/package.json",
         "app/src/App.tsx",
+        "specs/formal/clients/worker-traces.json",
         "app/tsconfig.worker.json",
         "app/wrangler.jsonc"
       ]
@@ -89,6 +90,7 @@
       "files": [
         "app/package-lock.json",
         "app/package.json",
+        "app/scripts/verify-sampled-tuning.ts",
         "app/src/audio/audio-time.ts",
         "app/src/audio/constants.ts",
         "app/src/audio/parameter-automation.ts",

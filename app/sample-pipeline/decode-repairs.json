@@ -1,0 +1,372 @@
+{
+  "sourceCommit": "aa67598560f8eaf2509a3ad4bc73edee2f8bea8a",
+  "files": [
+    {
+      "id": "piano",
+      "file": "C2-ff.mp3",
+      "sha256": "ec04445524184ba6fef0d3ed650c6b2287e851191577662cdd26cc0e1c639bed",
+      "headroom": true,
+      "raw": {
+        "HOT_PEAK": -1.936546
+      }
+    },
+    {
+      "id": "piano",
+      "file": "F2-ff.mp3",
+      "sha256": "9456c06863f13619bba1beb65ae2e0f429ac14419369e8c032cab74565466ea9",
+      "headroom": true,
+      "raw": {
+        "HOT_PEAK": -1.749916
+      }
+    },
+    {
+      "id": "piano",
+      "file": "C3-ff.mp3",
+      "sha256": "74b863e57a12a5a4105f3e08e68c7acb9d2165496a01b371a332d41fe735e77f",
+      "headroom": true,
+      "raw": {
+        "HOT_PEAK": -1.722435
+      }
+    },
+    {
+      "id": "piano",
+      "file": "F3-ff.mp3",
+      "sha256": "06a59cc392a2546c68a9cf2733a2c294cd5d1d50ec79767084da123f3caf5634",
+      "headroom": true,
+      "raw": {
+        "HOT_PEAK": -1.322868
+      }
+    },
+    {
+      "id": "piano",
+      "file": "C4-pp.mp3",
+      "sha256": "38b245d91ceea0a9bee62bd702b4f99ee3eeecae06ad94a2b9e764ef4650ae39",
+      "raw": {
+        "MONO_LOSS": -3.309237
+      },
+      "sourceGainDb": 1.87
+    },
+    {
+      "id": "piano",
+      "file": "C4-mf.mp3",
+      "sha256": "60494085bfa2f8675933c118ecf40056101e8c0a8e33c6b32d56a2a2e95e10ca",
+      "raw": {
+        "MONO_LOSS": -3.432623
+      },
+      "sourceGainDb": 1.87
+    },
+    {
+      "id": "piano",
+      "file": "C4-ff.mp3",
+      "sha256": "23f5186b6ed472d5eb71ce0823ab9de7f447ca5be3af236323c8b3d901667981",
+      "headroom": true,
+      "raw": {
+        "HOT_PEAK": -1.924089,
+        "MONO_LOSS": -3.500553
+      },
+      "sourceGainDb": 1.87
+    },
+    {
+      "id": "piano",
+      "file": "F4-ff.mp3",
+      "sha256": "b93d70b344fdb81f7300bdf961b2ba6bd1fa28e6da260946f1b84c71124431a0",
+      "headroom": true,
+      "raw": {
+        "HOT_PEAK": -1.913805
+      }
+    },
+    {
+      "id": "piano",
+      "file": "C5-pp.mp3",
+      "sha256": "f5dd57961f5827ea3f0a5699d6ac78b3fa5b0b621b3be788795bf3e1c7e7b3a7",
+      "raw": {
+        "MONO_LOSS": -5.4805,
+        "NEGATIVE_PHASE_CORRELATION": -0.686316
+      }
+    },
+    {
+      "id": "piano",
+      "file": "C5-mf.mp3",
+      "sha256": "4802622a0463393ae92ac653871795296df83c96a466335f37a90ac412605d80",
+      "raw": {
+        "MONO_LOSS": -5.74779,
+        "NEGATIVE_PHASE_CORRELATION": -0.727781
+      }
+    },
+    {
+      "id": "piano",
+      "file": "C5-ff.mp3",
+      "sha256": "558a1169af86c0f9f67a81261748675ac1103c2339570b71530e62d778c5658d",
+      "headroom": true,
+      "raw": {
+        "HOT_PEAK": -1.786064,
+        "MONO_LOSS": -5.43044,
+        "NEGATIVE_PHASE_CORRELATION": -0.637607
+      }
+    },
+    {
+      "id": "marimba",
+      "file": "C5-pp.mp3",
+      "sha256": "5237b2f415ee82afe789e4524e5aa0d286f9b5461272425c0afda480c3014986",
+      "raw": {
+        "MONO_LOSS": -5.931934,
+        "NEGATIVE_PHASE_CORRELATION": -0.574262
+      },
+      "sourceGainDb": 1.179
+    },
+    {
+      "id": "marimba",
+      "file": "C5-mf.mp3",
+      "sha256": "48a07b45adb0b8c79e876a50ddeaf0a72273b80394778d1d3e2a264a2bb652ba",
+      "raw": {
+        "MONO_LOSS": -5.888997,
+        "NEGATIVE_PHASE_CORRELATION": -0.575099
+      },
+      "sourceGainDb": 1.179
+    },
+    {
+      "id": "marimba",
+      "file": "C5-ff.mp3",
+      "sha256": "c058df1a1f2cb275e4dd85ff882d2b04a8bc8fb7f43a4f424b985197d3af41c4",
+      "raw": {
+        "MONO_LOSS": -5.013733,
+        "NEGATIVE_PHASE_CORRELATION": -0.424338
+      },
+      "sourceGainDb": 1.179
+    },
+    {
+      "id": "marimba",
+      "file": "G5-pp.mp3",
+      "sha256": "313ec336bd62abea6124f84b4b889594e3e6dad72f3b49e18efadf54d366de43",
+      "raw": {
+        "TAIL_TRUNCATION": -32.401432
+      },
+      "sourceGainDb": -0.026
+    },
+    {
+      "id": "marimba",
+      "file": "B5-pp.mp3",
+      "sha256": "1cfc63ffedb74df808d27f6deb5eca582a0adbcda4b3644c0c87c28f38afe55a",
+      "raw": {
+        "MONO_LOSS": -7.315592,
+        "NEGATIVE_PHASE_CORRELATION": -0.709099,
+        "TAIL_TRUNCATION": -26.797488
+      },
+      "sourceGainDb": 3.029
+    },
+    {
+      "id": "marimba",
+      "file": "B5-mf.mp3",
+      "sha256": "e546d0480915209f278c9b49394cb4be13647dc53fc77bbc8922ad42e4297066",
+      "raw": {
+        "MONO_LOSS": -7.492538,
+        "NEGATIVE_PHASE_CORRELATION": -0.715297
+      },
+      "sourceGainDb": 3.029
+    },
+    {
+      "id": "marimba",
+      "file": "B5-ff.mp3",
+      "sha256": "07729fccbc59c6e672b6dfbad4734e5a2923c82077fa5b461bdae9a0f0950ab0",
+      "raw": {
+        "MONO_LOSS": -7.373707,
+        "NEGATIVE_PHASE_CORRELATION": -0.712138
+      },
+      "sourceGainDb": 3.029
+    },
+    {
+      "id": "marimba",
+      "file": "F6-mf.mp3",
+      "sha256": "f3b657e1e182032ace59e32cd5d3f1215a6677f4278e7c2930f20fac7b511af0",
+      "raw": {
+        "TAIL_TRUNCATION": -32.116148
+      }
+    },
+    {
+      "id": "alto-sax",
+      "file": "D3-soft.m4a",
+      "sha256": "c72951fd26236d4c29b6347d792464a5d6d6edd3dab509e0523da10573b15f3f",
+      "raw": {
+        "DC_OFFSET": -50.813022,
+        "TAIL_TRUNCATION": -3.459531
+      }
+    },
+    {
+      "id": "alto-sax",
+      "file": "D3-loud.m4a",
+      "sha256": "9eaf51307c7a0220b2e3f84f087f946b6d0e311ea7879bb4390b5d023d040ead",
+      "raw": {
+        "DC_OFFSET": -48.951738,
+        "TAIL_TRUNCATION": -1.666464
+      }
+    },
+    {
+      "id": "alto-sax",
+      "file": "Gb3-soft.m4a",
+      "sha256": "216d65d0e7b2e3e99488e26965232669f4aeec4c7dcbea30c490e3ae9fd84324",
+      "raw": {
+        "DC_OFFSET": -45.620939
+      }
+    },
+    {
+      "id": "alto-sax",
+      "file": "Gb3-loud.m4a",
+      "sha256": "3421009cbbbf2ff2aa96ac091fde8cb4e7113fc93939d3ce3fdc87a76ad98390",
+      "raw": {
+        "DC_OFFSET": -43.314393
+      }
+    },
+    {
+      "id": "alto-sax",
+      "file": "C4-loud.m4a",
+      "sha256": "3b278e64cd9f5a91a0466f64c1a87692a1535488498d2f3c7379de5c94de7e99",
+      "raw": {
+        "DC_OFFSET": -47.610462,
+        "TAIL_TRUNCATION": -0.205128
+      }
+    },
+    {
+      "id": "alto-sax",
+      "file": "Gb4-soft.m4a",
+      "sha256": "9c16b560823a40b18e99137c95e4c59632c3392dd521fa06e6d387130c27c028",
+      "raw": {
+        "DC_OFFSET": -52.425422,
+        "TAIL_TRUNCATION": -3.388248
+      }
+    },
+    {
+      "id": "alto-sax",
+      "file": "C5-soft.m4a",
+      "sha256": "788e8bfe2d8473dbf813c3b1d60703575c3f610edaab0387bde9a1901c75036d",
+      "raw": {
+        "DC_OFFSET": -47.521925,
+        "TAIL_TRUNCATION": -1.307836
+      }
+    },
+    {
+      "id": "alto-sax",
+      "file": "C5-loud.m4a",
+      "sha256": "b2bacb6087ea36a8934f85bc42f78a6e408f0fe329ddde47b1dee81cae5a5528",
+      "raw": {
+        "TAIL_TRUNCATION": -0.901463
+      }
+    },
+    {
+      "id": "alto-sax",
+      "file": "Ab5-loud.m4a",
+      "sha256": "b79f620d378cbbf2b3c434ab07aa5e6c839eb48b8b7e4582d743bbe6515009fc",
+      "raw": {
+        "DC_OFFSET": -43.878103
+      }
+    },
+    {
+      "id": "clean-guitar",
+      "file": "E2.mp3",
+      "sha256": "183c3f5501c838b589ad84edd9b863c2bb6b0193038b701a653c7dfdbe20624e",
+      "headroom": true,
+      "raw": {
+        "HOT_PEAK": -1.848282
+      }
+    },
+    {
+      "id": "clean-guitar",
+      "file": "E3.mp3",
+      "sha256": "41edf4dac5a0c8116a34b15bf46028dbf53ee75f073027d64938a833db451966",
+      "headroom": true,
+      "raw": {
+        "HOT_PEAK": -1.963606
+      }
+    },
+    {
+      "id": "clean-guitar",
+      "file": "E4.mp3",
+      "sha256": "c3de64908f53c00f8ca86393c9b2efe028101fbf8cb79d90ea07145624d36806",
+      "headroom": true,
+      "raw": {
+        "HOT_PEAK": -1.810943
+      }
+    },
+    {
+      "id": "clean-guitar",
+      "file": "E5.mp3",
+      "sha256": "9f7cf9e46836ed06c9be607b84eb261cb118adf63758cdf1a8eab4bb4d7a9362",
+      "headroom": true,
+      "raw": {
+        "HOT_PEAK": -1.829809
+      }
+    },
+    {
+      "id": "brushes-snare",
+      "file": "brush-hit.mp3",
+      "sha256": "0b0bc418071c387d13072d2cd6f20dd37bbb2efb30e07c73f347ca63dd8056f0",
+      "headroom": true,
+      "raw": {
+        "HOT_PEAK": -2.07546
+      }
+    },
+    {
+      "id": "brushes-snare",
+      "file": "brush-hard.mp3",
+      "sha256": "6285e57da735d633ef332bce9f7f7e95c67bfa3b0aaaf251f5fee7b01e0ea4cb",
+      "headroom": true,
+      "raw": {
+        "HOT_PEAK": -1.841846
+      }
+    },
+    {
+      "id": "brushes-snare",
+      "file": "brush-tap.mp3",
+      "sha256": "24b9543a78754fa1e1f7bd84bbfc141cfb106be290cfa85197164b258aac0f7c",
+      "headroom": true,
+      "raw": {
+        "HOT_PEAK": -1.829639
+      }
+    },
+    {
+      "id": "vinyl-crackle",
+      "file": "crackle.mp3",
+      "sha256": "8f610746c6fe8245974c43066de6f962ee3ef06393b995dd63b679284aeb7662",
+      "headroom": true,
+      "raw": {
+        "HOT_PEAK": -1.479717,
+        "TAIL_TRUNCATION": -3.494504
+      }
+    },
+    {
+      "id": "slap-bass",
+      "file": "slap-e2.mp3",
+      "sha256": "f1bcbfca5717a2f8925bf985860e14dd214993792ce549bf53e9138ed584ee08",
+      "headroom": true,
+      "raw": {
+        "HOT_PEAK": -2.38078
+      }
+    },
+    {
+      "id": "slap-bass",
+      "file": "slap-c3.mp3",
+      "sha256": "26d5a09378b6e7506c3886c5d9df38cc02db5b7c83209c7f946ee348ef0fc7a1",
+      "headroom": true,
+      "raw": {
+        "HOT_PEAK": -1.456797
+      }
+    },
+    {
+      "id": "slap-bass",
+      "file": "slap-a3.mp3",
+      "sha256": "423bc2fb4149cb104cd695ddd84421fee017643b55726017663d326b3384a96d",
+      "headroom": true,
+      "raw": {
+        "HOT_PEAK": -1.454774
+      }
+    },
+    {
+      "id": "slap-bass",
+      "file": "slap-c4.mp3",
+      "sha256": "d8f66f9b966c11dd24ea4c793562a8a5e757c2d6cadb29506f4bf8be0d7a5122",
+      "headroom": true,
+      "raw": {
+        "HOT_PEAK": -1.783674
+      }
+    }
+  ]
+}

@@ -49,6 +49,7 @@ export function getMessagePriority(messageType: ClientMessage['type']): MessageP
 }
 
 export interface MessageQueueOptions {
+  onDiscard?: (message: ClientMessage) => void;
   maxSize?: number;
   maxAge?: number; // milliseconds
 }
@@ -72,7 +73,10 @@ export class MessageQueue {
   private readonly maxSize: number;
   private readonly maxAge: number;
 
+  private readonly options: MessageQueueOptions;
+
   constructor(options: MessageQueueOptions = {}) {
+    this.options = options;
     this.maxSize = options.maxSize ?? 100;
     this.maxAge = options.maxAge ?? 30000; // 30 seconds default
   }
@@ -93,6 +97,7 @@ export class MessageQueue {
     if (this.queue.length >= this.maxSize) {
       const evicted = this.evictLowestPriority();
       if (!evicted) {
+        this.options.onDiscard?.(message);
         // Couldn't evict anything (all high priority), drop this message
         logger.ws.log(`Queue full, dropping ${priority} priority message: ${message.type}`);
         return;
@@ -133,6 +138,7 @@ export class MessageQueue {
     const evictIndex = lowIndex !== -1 ? lowIndex : normalIndex;
     if (evictIndex !== -1) {
       const evicted = this.queue.splice(evictIndex, 1)[0];
+      this.options.onDiscard?.(evicted.message);
       logger.ws.log(`Evicted ${evicted.priority} priority message: ${evicted.message.type}`);
       return true;
     }
@@ -140,51 +146,43 @@ export class MessageQueue {
     return false;
   }
 
-  /**
-   * Replay queued messages after reconnect.
-   * Sends high priority messages first, drops stale messages.
-   * Clears the queue after replay.
-   *
-   * @param send - Function to send a message (usually ws.send bound to websocket)
-   */
-  replay(send: (data: string) => void): void {
+  // Discard before projecting local edits over a grant. Otherwise the
+  // browser can display a stale value that will never reach the Worker.
+  discardExpired(): void {
     const now = Date.now();
-    let replayed = 0;
-    let dropped = 0;
-
-    // Sort by priority (high first), then by timestamp (oldest first)
-    const priorityOrder = { high: 0, normal: 1, low: 2 };
-    const sortedQueue = [...this.queue].sort((a, b) => {
-      const priorityDiff = priorityOrder[a.priority] - priorityOrder[b.priority];
-      if (priorityDiff !== 0) return priorityDiff;
-      return a.timestamp - b.timestamp;
+    this.queue = this.queue.filter(({ message, timestamp }) => {
+      if (now - timestamp <= this.maxAge) return true;
+      this.options.onDiscard?.(message);
+      return false;
     });
+  }
 
-    for (const queued of sortedQueue) {
-      // Drop messages that are too old
-      if (now - queued.timestamp > this.maxAge) {
-        dropped++;
-        continue;
-      }
-
-      // Replay the message (with size validation as defense-in-depth)
-      const serialized = JSON.stringify(queued.message);
-      if (serialized.length > MAX_MESSAGE_SIZE) {
-        logger.ws.warn(`Dropping oversized queued message: ${queued.message.type}`);
-        dropped++;
-        continue;
-      }
-
-      send(serialized);
-      replayed++;
+  // A sequenced batch must retain command order. Priority protects structure
+  // from eviction, but a later delete must never overtake an earlier move.
+  replay(send: (data: string, message: ClientMessage) => void, ack?: number): void {
+    const now = Date.now();
+    const batch = this.queue;
+    const priorityOrder = { high: 0, normal: 1, low: 2 };
+    if (batch.some(item => item.message.seq === undefined)) {
+      batch.sort((a, b) => priorityOrder[a.priority] - priorityOrder[b.priority] || a.timestamp - b.timestamp);
     }
-
-    if (replayed > 0 || dropped > 0) {
-      logger.ws.log(`Replayed ${replayed} queued messages (by priority), dropped ${dropped} stale messages`);
+    const next: QueuedMessage[] = [];
+    this.queue = next;
+    let consumed = 0;
+    try {
+      for (const { message, timestamp } of batch) {
+        if (this.queue !== next) break;
+        const data = JSON.stringify(ack !== undefined && message.seq !== undefined ? {...message,ack} : message);
+        if (now - timestamp > this.maxAge || data.length > MAX_MESSAGE_SIZE) this.options.onDiscard?.(message);
+        else send(data, message);
+        consumed++;
+      }
+    } finally {
+      if (this.queue === next && consumed < batch.length) {
+        this.queue = batch.slice(consumed).concat(next);
+        for (const item of this.queue.splice(this.maxSize)) this.options.onDiscard?.(item.message);
+      }
     }
-
-    // Clear the queue
-    this.queue = [];
   }
 
   /**

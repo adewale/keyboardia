@@ -9,7 +9,7 @@ const fastCheckSeed = resolveFastCheckSeed(process.env.FC_SEED);
 // Read CSS files at config time (before Workers sandbox starts)
 // so they can be accessed via text bindings in tests
 const stepSequencerCss = readFileSync(
-  resolve(__dirname, '../../src/components/StepSequencer.css'),
+  resolve(import.meta.dirname, '../../src/components/StepSequencer.css'),
   'utf-8',
 );
 
@@ -20,11 +20,6 @@ const stepSequencerCss = readFileSync(
 export default defineConfig({
   plugins: [
     cloudflareTest({
-      singleWorker: true,
-      // Disable isolated storage because our worker uses waitUntil() for
-      // fire-and-forget logging operations that outlive individual requests.
-      // This means tests share storage and won't automatically clean up.
-      isolatedStorage: false,
       wrangler: {
         configPath: '../../wrangler.jsonc',
       },
@@ -59,7 +54,7 @@ export default defineConfig({
       // Pin it to the native-class ESM build instead. (vitest 3 did not select
       // the browser condition here; this keeps the suite green on vitest 4.)
       'automation-events': resolve(
-        __dirname,
+        import.meta.dirname,
         '../../node_modules/automation-events/build/es2019/module.js',
       ),
     },

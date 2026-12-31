@@ -37,6 +37,9 @@ import { createAuthoritativeHandler, createRemoteHandler } from './handler-facto
 import { createConnectionStormDetector, type ConnectionStormDetector } from '../utils/connection-storm';
 import { SyncHealth, type SyncHealthMetrics } from './sync-health';
 import { MutationTracker, type MutationStats } from './mutation-tracker';
+import { applyMutation } from '../shared/state-mutations';
+import { newEditorId, registerEdit, retireEdit, isCovered } from './operations';
+import { observeRoomRevision, settleRoomRevision, rejectGridEdit, discardPendingSessionSave } from './session';
 import { MessageQueue } from './MessageQueue';
 import { RecoveryManager } from './RecoveryManager';
 import { registerHmrDispose } from '../utils/hmr';
@@ -125,6 +128,7 @@ export interface MultiplayerState {
 // Import shared message constants (canonical definitions in src/shared/messages.ts)
 import { isStateMutatingMessage, assertNever } from '../shared/messages';
 import {
+  ORDERED_HASH_CAPABILITY,
   STATE_HASH_V2_CAPABILITY,
   SYNC_CAPABILITIES,
   TRACK_ENVELOPE_V2_CAPABILITY,
@@ -463,13 +467,33 @@ export class MultiplayerConnection {
 
   // Phase 12: Offline queue for buffering messages during disconnect
   // TASK-011: Extracted to MessageQueue class
-  private messageQueue = new MessageQueue({ maxSize: 100, maxAge: 30000 });
+  private messageQueue = new MessageQueue({
+    maxSize: 100,
+    maxAge: 30000,
+    onDiscard: (message) => this.retire(message),
+  });
+  private editor = newEditorId();
+  private outstanding = new Map<string, ClientMessage>();
+  private sent = new Set<string>();
+  private localPlayback = false;
+  private readOnly = false;
+
+  private retire(message: ClientMessage): void {
+    const id = message.editId;
+    if (!id) return;
+    this.sent.delete(id);
+    this.outstanding.delete(id);
+    if (this.sessionId) {
+      retireEdit(this.sessionId, id);
+      settleRoomRevision(this.sessionId);
+    }
+  }
 
   // Phase 13B: Message sequence tracking
-  private clientSeq: number = 0;        // Next sequence number for outgoing messages
+  private clientSeq: number = 0; // Next sequence number for outgoing messages
 
   // REFACTOR-05: Unified sync health tracking (replaces lastServerSeq, outOfOrderCount, and hash check tracking)
-  private syncHealth = new SyncHealth();
+  private syncHealth = new SyncHealth({ gapThreshold: 1 });
 
   // Phase 12 Polish: Stale session detection
   private stateHashInterval: ReturnType<typeof setInterval> | null = null;
@@ -494,9 +518,9 @@ export class MultiplayerConnection {
 
   // Phase 26: Confirmed state tracking for snapshot regression detection
   // Tracks what we KNOW exists on the server (from broadcasts), not just pending mutations
-  private confirmedTracks: Set<string> = new Set();  // Track IDs confirmed to exist
-  private confirmedSteps: Map<string, Set<number>> = new Map();  // trackId -> active step indices
-  private lastConfirmedAt: number = 0;  // Timestamp of last confirmed change
+  private confirmedTracks: Set<string> = new Set(); // Track IDs confirmed to exist
+  private confirmedSteps: Map<string, Set<number>> = new Map(); // trackId -> active step indices
+  private lastConfirmedAt: number = 0; // Timestamp of last confirmed change
 
   // Phase 26 (REFACTOR-04): Recovery state management
   // TASK-012: Extracted to RecoveryManager class
@@ -540,13 +564,13 @@ export class MultiplayerConnection {
     onRemoteChange?: RemoteChangeCallback,
     onPlayerEvent?: PlayerEventCallback,
     getStateForHash?: () => unknown,
-    onPublishedChange?: (isPublished: boolean) => void
+    onPublishedChange?: (isPublished: boolean) => void,
   ): void {
     // Connection storm prevention: refuse if already connected or connecting
     // This guards against buggy useEffect dependencies causing rapid reconnects
     // See: Connection Storm Prevention tests in multiplayer.test.ts
-    if (this.ws?.readyState === WebSocket.OPEN ||
-        this.ws?.readyState === WebSocket.CONNECTING) {
+    if (this.sessionId && this.sessionId !== sessionId) this.disconnect();
+    if (this.ws?.readyState === WebSocket.OPEN || this.ws?.readyState === WebSocket.CONNECTING) {
       logger.ws.log('connect() called but already connected/connecting, ignoring');
       return;
     }
@@ -572,6 +596,8 @@ export class MultiplayerConnection {
     this.cleanup();
     this.updateState({
       status: 'disconnected',
+      sessionName: undefined,
+      cursors: new Map(),
       playerId: null,
       players: [],
       playingPlayerIds: new Set(),
@@ -584,6 +610,14 @@ export class MultiplayerConnection {
    * Phase 13B: Add sequence numbers for ordering
    */
   send(message: ClientMessage): void {
+    this.deliver(message);
+  }
+
+  private deliver(message: ClientMessage): boolean {
+    if (!this.sessionId) return false;
+    if (message.type === 'play' || message.type === 'stop') this.localPlayback = message.type === 'play';
+    const editing = isStateMutatingMessage(message.type);
+    if (editing && this.readOnly) return false;
     // Debug: Track toggle_step messages for assertion logging
     if (message.type === 'toggle_step') {
       this.lastToggle = {
@@ -596,9 +630,10 @@ export class MultiplayerConnection {
 
     // Phase 13B: Add sequence number to message
     // Skip seq for certain message types that don't need ordering
-    const needsSeq = message.type !== 'clock_sync_request' &&
-                     message.type !== 'cursor_move' &&
-                     message.type !== 'state_hash';
+    const needsSeq =
+      message.type !== 'clock_sync_request' &&
+      message.type !== 'cursor_move' &&
+      message.type !== 'state_hash';
 
     const messageWithSeq: ClientMessage = needsSeq
       ? { ...message, seq: ++this.clientSeq, ack: this.syncHealth.getLastServerSeq() }
@@ -606,26 +641,38 @@ export class MultiplayerConnection {
 
     // Client-side message size validation (matches server limit)
     // Validate before send OR queue to fail fast in all cases
+    if (editing) {
+      messageWithSeq.editId =
+        (message.type === 'set_session_name' ? 'N' : 'G') + this.editor + '.' + messageWithSeq.seq;
+    }
     const serialized = JSON.stringify(messageWithSeq);
     if (serialized.length > MAX_MESSAGE_SIZE) {
-      logger.ws.error(`Message too large: ${serialized.length} bytes (max ${MAX_MESSAGE_SIZE})`);
-      this.updateState({ error: `Message too large (${Math.round(serialized.length / 1024)}KB > 64KB limit)` });
-      return;
+      this.updateState({ error: 'Message too large' });
+      return false;
     }
-
-    if (this.ws?.readyState === WebSocket.OPEN) {
-      this.ws.send(serialized);
-
-      // Phase 26: Hook Point 1 - Track mutations for delivery confirmation
-      if (needsSeq && isStateMutatingMessage(message.type)) {
+    const ready = this.ws?.readyState === WebSocket.OPEN;
+    if (!ready && this.state.status !== 'connecting') return false;
+    if (messageWithSeq.editId) {
+      this.outstanding.set(messageWithSeq.editId, messageWithSeq);
+      registerEdit(this.sessionId, messageWithSeq.editId);
+    }
+    // Opening a TCP connection does not yet grant editing rights.
+    if (ready && (this.isConnected() || message.type === 'clock_sync_request')) {
+      try {
+        this.ws!.send(serialized);
+      } catch {
+        if (editing) this.messageQueue.enqueue(messageWithSeq);
+        this.scheduleReconnect();
+        return false;
+      }
+      if (messageWithSeq.editId) {
+        this.sent.add(messageWithSeq.editId);
         this.trackMutation(messageWithSeq, message);
       }
-    } else if (this.state.status === 'connecting') {
-      // Queue message for replay when connection is established
-      this.messageQueue.enqueue(messageWithSeq);
+      return true;
     }
-    // Note: If disconnected (not connecting), we don't queue
-    // because the state will be synced fresh on reconnect
+    if (editing) this.messageQueue.enqueue(messageWithSeq);
+    return false;
   }
 
   /**
@@ -657,7 +704,7 @@ export class MultiplayerConnection {
       // so the current step value IS what we intend the server to have.
       if (this.getStateForHash && trackId && step !== undefined) {
         const currentState = this.getStateForHash() as { tracks: Array<{ id: string; steps: boolean[] }> };
-        const track = currentState.tracks.find(t => t.id === trackId);
+        const track = currentState.tracks.find((t) => t.id === trackId);
         if (track && track.steps && step < track.steps.length) {
           intendedValue = track.steps[step];
         }
@@ -738,9 +785,8 @@ export class MultiplayerConnection {
       if (mutation.state !== 'pending') continue;
       const seq = mutation.seq;
 
-      const mutationKey = mutation.step !== undefined
-        ? `${mutation.trackId}:${mutation.step}`
-        : mutation.trackId;
+      const mutationKey =
+        mutation.step !== undefined ? `${mutation.trackId}:${mutation.step}` : mutation.trackId;
 
       // Check if this key was touched by another player (supersession)
       if (this.supersededKeys.has(mutationKey)) {
@@ -897,7 +943,7 @@ export class MultiplayerConnection {
     type: 'track_added' | 'track_deleted' | 'step_toggled',
     trackId: string,
     step?: number,
-    stepValue?: boolean
+    stepValue?: boolean,
   ): void {
     this.lastConfirmedAt = Date.now();
 
@@ -949,7 +995,7 @@ export class MultiplayerConnection {
       return;
     }
 
-    const snapshotTrackIds = new Set(snapshot.tracks.map(t => t.id));
+    const snapshotTrackIds = new Set(snapshot.tracks.map((t) => t.id));
     let regressionCount = 0;
 
     // Check for missing tracks
@@ -970,7 +1016,7 @@ export class MultiplayerConnection {
 
     // Check for missing steps
     for (const [trackId, confirmedStepSet] of this.confirmedSteps) {
-      const snapshotTrack = snapshot.tracks.find(t => t.id === trackId);
+      const snapshotTrack = snapshot.tracks.find((t) => t.id === trackId);
 
       if (!snapshotTrack) {
         // Track is missing - already logged above if it was confirmed
@@ -1073,13 +1119,13 @@ export class MultiplayerConnection {
       const connections = this.connectionStormDetector.getConnectionCount();
       logger.ws.error(
         `🚨 CONNECTION STORM DETECTED! ${connections} connections in detection window.\n` +
-        `This likely indicates an unstable callback in a useEffect dependency array.\n` +
-        `Check for useCallback with state dependencies used in useEffect.\n` +
-        `See docs/bug-patterns.md "Unstable Callback in useEffect Dependency" for details.`
+          `This likely indicates an unstable callback in a useEffect dependency array.\n` +
+          `Check for useCallback with state dependencies used in useEffect.\n` +
+          `See docs/bug-patterns.md "Unstable Callback in useEffect Dependency" for details.`,
       );
       console.error(
         `[Keyboardia] CONNECTION STORM DETECTED: ${connections} WebSocket connections. ` +
-        `This is a bug - please report it. See console for details.`
+          `This is a bug - please report it. See console for details.`,
       );
     }
 
@@ -1095,11 +1141,20 @@ export class MultiplayerConnection {
     logger.ws.log('Connecting to', wsUrl);
 
     try {
-      this.ws = this.createSocket(wsUrl);
-      this.ws.onopen = this.handleOpen.bind(this);
-      this.ws.onclose = this.handleClose.bind(this);
-      this.ws.onerror = this.handleError.bind(this);
-      this.ws.onmessage = this.handleMessage.bind(this);
+      const socket = this.createSocket(wsUrl);
+      this.ws = socket;
+      socket.onopen = () => {
+        if (this.ws === socket) this.handleOpen();
+      };
+      socket.onclose = (event) => {
+        if (this.ws === socket) this.handleClose(event);
+      };
+      socket.onerror = (event) => {
+        if (this.ws === socket) this.handleError(event);
+      };
+      socket.onmessage = (event) => {
+        if (this.ws === socket) this.handleMessage(event);
+      };
     } catch (e) {
       logger.ws.error('Failed to create WebSocket:', e);
       this.scheduleReconnect();
@@ -1107,13 +1162,12 @@ export class MultiplayerConnection {
   }
 
   private handleOpen(): void {
-    logger.ws.log('Connected');
-    this.reconnectAttempts = 0;
+    this.lastMessageReceivedAt = Date.now();
 
     // Start clock sync
     this.clockSync.start(
       () => this.send({ type: 'clock_sync_request', clientTime: Date.now() }),
-      (offset, rtt) => logger.ws.log(`Clock sync: offset=${offset}ms, rtt=${rtt}ms`)
+      (offset, rtt) => logger.ws.log(`Clock sync: offset=${offset}ms, rtt=${rtt}ms`),
     );
 
     // Phase 12 Polish: Start periodic state hash checking for stale session detection
@@ -1145,7 +1199,9 @@ export class MultiplayerConnection {
       if (this.lastMessageReceivedAt > 0) {
         const timeSinceLastMessage = Date.now() - this.lastMessageReceivedAt;
         if (timeSinceLastMessage > STALE_SESSION_THRESHOLD_MS) {
-          logger.ws.warn(`[STALE SESSION] No messages received for ${Math.round(timeSinceLastMessage / 1000)}s, triggering reconnect`);
+          logger.ws.warn(
+            `[STALE SESSION] No messages received for ${Math.round(timeSinceLastMessage / 1000)}s, triggering reconnect`,
+          );
           this.scheduleReconnect();
           return; // Skip hash check since we're reconnecting
         }
@@ -1154,7 +1210,9 @@ export class MultiplayerConnection {
       this.sendStateHash();
     }, STATE_HASH_CHECK_INTERVAL_MS);
 
-    logger.ws.log(`State hash checking enabled (every ${STATE_HASH_CHECK_INTERVAL_MS / 1000}s, stale threshold ${STALE_SESSION_THRESHOLD_MS / 1000}s)`);
+    logger.ws.log(
+      `State hash checking enabled (every ${STATE_HASH_CHECK_INTERVAL_MS / 1000}s, stale threshold ${STALE_SESSION_THRESHOLD_MS / 1000}s)`,
+    );
   }
 
   /**
@@ -1181,7 +1239,9 @@ export class MultiplayerConnection {
       this.pruneOldMutations();
     }, MUTATION_PRUNE_INTERVAL_MS);
 
-    logger.ws.log(`Mutation pruning enabled (every ${MUTATION_PRUNE_INTERVAL_MS / 1000}s, timeout ${MUTATION_TIMEOUT_MS / 1000}s)`);
+    logger.ws.log(
+      `Mutation pruning enabled (every ${MUTATION_PRUNE_INTERVAL_MS / 1000}s, timeout ${MUTATION_TIMEOUT_MS / 1000}s)`,
+    );
   }
 
   /**
@@ -1220,7 +1280,7 @@ export class MultiplayerConnection {
       hashVersionState,
       this.supportsCapability(TRACK_ENVELOPE_V2_CAPABILITY),
     );
-    return hashState(comparableCanonicalState);
+    return hashState(comparableCanonicalState, this.supportsCapability(ORDERED_HASH_CAPABILITY));
   }
 
   private handleClose(event: CloseEvent): void {
@@ -1229,7 +1289,8 @@ export class MultiplayerConnection {
     this.stopStateHashCheck();
     this.stopMutationPruning();
 
-    if (event.code !== 1000) {
+    this.ws = null;
+    if (event.code !== 1000 || /replaced by new connection|connection stale/i.test(event.reason)) {
       // Abnormal close - try to reconnect
       this.scheduleReconnect();
     } else {
@@ -1255,38 +1316,46 @@ export class MultiplayerConnection {
     this.lastMessageReceivedAt = Date.now();
 
     // REFACTOR-05: Use SyncHealth for sequence tracking
-    if (msg.seq !== undefined) {
+    if (msg.type !== 'snapshot' && msg.seq !== undefined) {
+      // Exact repeats have no effect. A lower revision could be a delayed
+      // broadcast or a restored checkpoint. Resolve it through a grant,
+      // without applying a stale mutation or acknowledging its clientSeq.
+      if (msg.seq === this.syncHealth.getLastServerSeq()) return;
       const seqResult = this.syncHealth.recordServerSeq(msg.seq);
+      if (seqResult.outOfOrder) {
+        if (this.syncHealth.needsRecovery().needed) {
+          this.scheduleReconnect();
+        } else if (!this.recoveryManager.isInProgress) {
+          this.recoveryManager.request('regressed revision', () => this.deliver({ type: 'request_snapshot' }));
+        }
+        return;
+      }
+      if (this.sessionId) observeRoomRevision(this.sessionId, msg.seq);
 
       // Log gaps and out-of-order for debugging
       if (seqResult.missed > 0) {
         logger.ws.warn(`Missed ${seqResult.missed} message(s) at seq ${msg.seq}`);
       }
-      if (seqResult.outOfOrder) {
-        logger.ws.warn(`Out-of-order message: seq ${msg.seq}`);
-      }
 
-      // Check if recovery is needed based on sync health
-      const recoveryDecision = this.syncHealth.needsRecovery();
-      if (recoveryDecision.needed && !this.recoveryManager.isInProgress) {
-        // Check what kind of recovery is needed
-        if (recoveryDecision.reason?.includes('out-of-order')) {
-          // Too many out-of-order messages - trigger reconnect
-          logger.ws.warn(`Triggering reconnect: ${recoveryDecision.reason}`);
-          this.scheduleReconnect();
-        } else if (recoveryDecision.reason?.includes('gap')) {
-          // Large gap - request snapshot
-          this.recoveryManager.request(recoveryDecision.reason, () => {
-            this.send({ type: 'request_snapshot' });
-          });
-        }
+      const recovery = this.syncHealth.needsRecovery();
+      if (recovery.needed && !this.recoveryManager.isInProgress) {
+        this.recoveryManager.request(recovery.reason ?? 'sequence gap', () => this.deliver({ type: 'request_snapshot' }));
       }
     }
 
     // Phase 26: Hook Point 2 - Confirm delivery via clientSeq echo
     // Option C: Pass serverSeq for selective mutation clearing
-    if (msg.clientSeq !== undefined) {
-      this.confirmMutation(msg.clientSeq, msg.seq);
+    // Two editors can have the same clientSeq. Only retire our own edit.
+    const owned = msg.editId
+      ? this.outstanding.get(msg.editId)
+      : 'playerId' in msg && msg.playerId === this.state.playerId && msg.clientSeq !== undefined
+        ? [...this.outstanding.values()].find((edit) => edit.seq === msg.clientSeq)
+        : undefined;
+    if (owned) {
+      if (msg.type === 'error' || msg.type === 'mutation_rejected') {
+        if (this.sessionId && owned.editId) rejectGridEdit(this.sessionId, owned.editId);
+      } else if (owned.seq !== undefined) this.confirmMutation(owned.seq, msg.seq);
+      this.retire(owned);
     }
 
     logger.ws.log('Received:', msg.type, msg.seq !== undefined ? `seq=${msg.seq}` : '');
@@ -1510,7 +1579,10 @@ export class MultiplayerConnection {
       default:
         // Future servers can add broadcasts while an older tab is still open.
         // Ignore unknown messages instead of crashing the socket handler.
-        logger.ws.warn('Ignoring unsupported server message type:', (msg as { type?: string }).type ?? 'unknown');
+        logger.ws.warn(
+          'Ignoring unsupported server message type:',
+          (msg as { type?: string }).type ?? 'unknown',
+        );
     }
   }
 
@@ -1518,16 +1590,27 @@ export class MultiplayerConnection {
   // Message Handlers
   // ============================================================================
 
-  private handleSnapshot(msg: { state: SessionState; players: PlayerInfo[]; playerId: string; capabilities?: string[]; immutable?: boolean; snapshotTimestamp?: number; serverSeq?: number; playingPlayerIds?: string[] }): void {
-    // Debug assertion: check if snapshot is expected
+  private handleSnapshot(msg: Extract<ServerMessage, { type: 'snapshot' }>): void {
+    const room = this.sessionId;
+    if (!room) return;
     const wasConnected = this.state.status === 'connected';
+    // Never move backwards on a live socket. A new socket is fenced from
+    // the previous one's callbacks and can establish a fresh server epoch.
+    if (wasConnected && msg.serverSeq !== undefined && msg.serverSeq < this.syncHealth.getLastServerSeq()) {
+      if (this.recoveryManager.isInProgress || this.syncHealth.getOutOfOrderCount() > 0) {
+        this.scheduleReconnect();
+      } else {
+        this.recoveryManager.request('verify lower snapshot', () => this.deliver({ type: 'request_snapshot' }));
+      }
+      return;
+    }
     debugAssert.snapshotExpected(wasConnected, this.lastToggle);
 
     // REFACTOR-04: Recovery in progress flag stays set until recoveryManager.complete() is called
 
     // Phase 21.5: Check for stale snapshots (network reordering protection)
     // Only check if we have a timestamp and have applied a previous snapshot
-    if (msg.snapshotTimestamp && this.lastAppliedSnapshotTimestamp > 0) {
+    if (msg.serverSeq === undefined && msg.snapshotTimestamp && this.lastAppliedSnapshotTimestamp > 0) {
       if (msg.snapshotTimestamp < this.lastAppliedSnapshotTimestamp) {
         logger.multiplayer.warn('Ignoring stale snapshot', {
           received: msg.snapshotTimestamp,
@@ -1537,7 +1620,6 @@ export class MultiplayerConnection {
         return;
       }
     }
-
 
     this.serverCapabilities = new Set(msg.capabilities ?? []);
 
@@ -1551,32 +1633,61 @@ export class MultiplayerConnection {
     this.checkSnapshotRegression(msg.state, msg.snapshotTimestamp ?? Date.now());
 
     // Phase 22: Initialize playingPlayerIds from snapshot
+    this.reconnectAttempts = 0;
+    this.readOnly = !!msg.immutable;
+    if (msg.serverSeq !== undefined) {
+      observeRoomRevision(room, msg.serverSeq, true);
+      this.syncHealth.acceptSnapshot(msg.serverSeq);
+    }
+    if (this.readOnly) {
+      discardPendingSessionSave(room);
+      this.messageQueue.clear();
+    }
+    this.messageQueue.discardExpired();
+    const unconfirmed = [...this.sent];
+    for (const [id, edit] of this.outstanding) {
+      if (this.readOnly || (msg.resolvedEditIds ? isCovered(id, msg.resolvedEditIds) : this.sent.has(id))) {
+        this.retire(edit);
+      }
+    }
     const playingPlayerIds = new Set(msg.playingPlayerIds ?? []);
-
+    let projected = msg.state;
+    let sessionName = msg.sessionName === undefined ? this.state.sessionName : msg.sessionName;
+    if (msg.resolvedEditIds) {
+      for (const edit of this.outstanding.values()) {
+        if (edit.type === 'set_session_name') sessionName = edit.name || null;
+        else projected = applyMutation(projected, edit);
+      }
+    }
+    const roster = new Set(msg.players.map((player) => player.id));
+    const cursors = new Map([...this.state.cursors].filter(([id]) => roster.has(id)));
     this.updateState({
       status: 'connected',
+      sessionName,
+      cursors,
+      reconnectAttempts: 0,
       playerId: msg.playerId,
       players: msg.players,
       playingPlayerIds,
     });
+    if (room !== this.sessionId) return;
 
-    // Load state into grid
     if (this.dispatch) {
       const reason = wasConnected ? 'snapshot_recovery' : 'initial_connect';
       debugAssert.loadStateExpected(reason, 'handleSnapshot');
 
       this.dispatch({
         type: 'LOAD_STATE',
-        tracks: sessionTracksToTracks(msg.state.tracks),
-        tempo: msg.state.tempo,
-        swing: msg.state.swing,
+        tracks: sessionTracksToTracks(projected.tracks),
+        tempo: projected.tempo,
+        swing: projected.swing,
         // Phase 22: Include effects from snapshot for session persistence
-        effects: msg.state.effects,
+        effects: projected.effects,
         // Phase 29E: Include scale from snapshot for Key Assistant
-        scale: msg.state.scale,
+        scale: projected.scale,
         // Phase 31G: The server persists the loop region and is authoritative
         // for it; without this a joining client never sees an existing loop.
-        loopRegion: msg.state.loopRegion ?? null,
+        loopRegion: projected.loopRegion ?? null,
         isRemote: true,
       });
     }
@@ -1611,12 +1722,34 @@ export class MultiplayerConnection {
       }
     }
     this.lastConfirmedAt = Date.now();
-    logger.ws.log(`[CONFIRMED] Rebuilt from snapshot: ${this.confirmedTracks.size} tracks, ${Array.from(this.confirmedSteps.values()).reduce((sum, s) => sum + s.size, 0)} steps`);
+    logger.ws.log(
+      `[CONFIRMED] Rebuilt from snapshot: ${this.confirmedTracks.size} tracks, ${Array.from(this.confirmedSteps.values()).reduce((sum, s) => sum + s.size, 0)} steps`,
+    );
 
     // Phase 12: Replay any queued messages after receiving snapshot
     // This handles changes made while reconnecting
     if (this.ws?.readyState === WebSocket.OPEN) {
-      this.messageQueue.replay((data) => this.ws?.send(data));
+      const socket = this.ws;
+      try {
+        if (!wasConnected) {
+          for (const id of unconfirmed) {
+            const edit = this.outstanding.get(id);
+            if (edit) socket.send(JSON.stringify({ ...edit, ack: this.syncHealth.getLastServerSeq() }));
+          }
+          if (this.localPlayback && !playingPlayerIds.has(msg.playerId)) this.send({ type: 'play' });
+        }
+        this.messageQueue.replay((data, edit) => {
+          if (edit.editId && !this.outstanding.has(edit.editId)) return;
+          socket.send(data);
+          if (edit.editId) {
+            this.sent.add(edit.editId);
+            this.trackMutation(edit, edit);
+          }
+        }, this.syncHealth.getLastServerSeq());
+      } catch {
+        this.scheduleReconnect();
+        return;
+      }
     }
 
     // Phase 26 (REFACTOR-03): Clear pending mutations on snapshot
@@ -1650,7 +1783,18 @@ export class MultiplayerConnection {
     const isOwnMessage = msg.playerId === this.state.playerId;
     debugAssert.stepToggledReceived(msg.trackId, msg.step, msg.value, msg.playerId, isOwnMessage);
 
-    if (isOwnMessage) return; // Skip own messages
+    if (isOwnMessage) {
+      // The peer may have changed this step between our gesture and its echo.
+      if ('editId' in msg && msg.editId)
+        this.dispatch?.({
+          type: 'REMOTE_STEP_SET',
+          trackId: msg.trackId,
+          step: msg.step,
+          value: msg.value,
+          isRemote: true,
+        });
+      return;
+    }
 
     // Phase 26: Track supersession - another player touched this step
     this.recordSupersession(msg.trackId, msg.step);
@@ -1668,7 +1812,7 @@ export class MultiplayerConnection {
 
     // Trigger colored flash for change attribution
     if (this.remoteChangeCallback) {
-      const player = this.state.players.find(p => p.id === msg.playerId);
+      const player = this.state.players.find((p) => p.id === msg.playerId);
       if (player?.color) {
         this.remoteChangeCallback(msg.trackId, msg.step, player.color);
       }
@@ -1676,13 +1820,15 @@ export class MultiplayerConnection {
   }
 
   // Migrated to use createRemoteHandler factory
-  private handleTempoChanged = createRemoteHandler<{ tempo: number; playerId: string }>(
-    (msg) => ({ type: 'SET_TEMPO', tempo: msg.tempo })
-  );
+  private handleTempoChanged = createAuthoritativeHandler<{ tempo: number; playerId: string }>((msg) => ({
+    type: 'SET_TEMPO',
+    tempo: msg.tempo,
+  }));
 
-  private handleSwingChanged = createRemoteHandler<{ swing: number; playerId: string }>(
-    (msg) => ({ type: 'SET_SWING', swing: msg.swing })
-  );
+  private handleSwingChanged = createAuthoritativeHandler<{ swing: number; playerId: string }>((msg) => ({
+    type: 'SET_SWING',
+    swing: msg.swing,
+  }));
 
   private handleTrackMuted(msg: { trackId: string; muted: boolean; playerId: string }): void {
     // Mute is LOCAL ONLY - "my ears, my control"
@@ -1700,7 +1846,7 @@ export class MultiplayerConnection {
     logger.multiplayer.log('Remote solo (not applied locally):', msg.trackId, msg.soloed, 'by', msg.playerId);
   }
 
-  private handleParameterLockSet = createRemoteHandler<{
+  private handleParameterLockSet = createAuthoritativeHandler<{
     trackId: string;
     step: number;
     lock: ParameterLock | null;
@@ -1712,22 +1858,22 @@ export class MultiplayerConnection {
     lock: msg.lock,
   }));
 
-  private handleTrackAdded = createRemoteHandler<{ track: SessionTrack; playerId: string }>(
-    (msg) => ({
-      type: 'ADD_TRACK',
-      sampleId: msg.track.sampleId,
-      name: msg.track.name,
-      track: sessionTrackToTrack(msg.track),
-    })
-  );
+  private handleTrackAdded = createRemoteHandler<{ track: SessionTrack; playerId: string }>((msg) => ({
+    type: 'ADD_TRACK',
+    sampleId: msg.track.sampleId,
+    name: msg.track.name,
+    track: sessionTrackToTrack(msg.track),
+  }));
 
-  private handleTrackDeleted = createRemoteHandler<{ trackId: string; playerId: string }>(
-    (msg) => ({ type: 'DELETE_TRACK', trackId: msg.trackId })
-  );
+  private handleTrackDeleted = createRemoteHandler<{ trackId: string; playerId: string }>((msg) => ({
+    type: 'DELETE_TRACK',
+    trackId: msg.trackId,
+  }));
 
-  private handleTrackCleared = createRemoteHandler<{ trackId: string; playerId: string }>(
-    (msg) => ({ type: 'CLEAR_TRACK', trackId: msg.trackId })
-  );
+  private handleTrackCleared = createRemoteHandler<{ trackId: string; playerId: string }>((msg) => ({
+    type: 'CLEAR_TRACK',
+    trackId: msg.trackId,
+  }));
 
   // Phase 26: Handle sequence_copied broadcast
   private handleSequenceCopied = createRemoteHandler<{
@@ -1776,49 +1922,16 @@ export class MultiplayerConnection {
   };
 
   // Phase 31F: Handle steps_cleared broadcast (from DELETE_SELECTED_STEPS)
-  private handleStepsCleared = (msg: {
-    trackId: string;
-    steps: number[];
-    playerId: string;
-  }): void => {
-    if (!this.dispatch) return;
-
-    // Skip if this is our own message (already applied locally)
-    if (msg.playerId === this.state.playerId) return;
-
-    // Apply each step toggle to turn off the steps
-    for (const step of msg.steps) {
-      this.dispatch({
-        type: 'REMOTE_STEP_SET',
-        trackId: msg.trackId,
-        step,
-        value: false,
-        isRemote: true,
-      });
-    }
+  private handleStepsCleared = (msg: { trackId: string; steps: number[]; playerId: string }): void => {
+    this.dispatch?.({ type: 'REMOTE_BATCH_CLEAR', trackId: msg.trackId, steps: msg.steps, isRemote: true });
   };
 
-  // Phase 31F: Handle parameter_locks_batch_set broadcast (from APPLY_TO_SELECTION)
   private handleParameterLocksBatchSet = (msg: {
     trackId: string;
     locks: { step: number; lock: ParameterLock }[];
     playerId: string;
   }): void => {
-    if (!this.dispatch) return;
-
-    // Skip if this is our own message (already applied locally)
-    if (msg.playerId === this.state.playerId) return;
-
-    // Apply each p-lock
-    for (const { step, lock } of msg.locks) {
-      this.dispatch({
-        type: 'SET_PARAMETER_LOCK',
-        trackId: msg.trackId,
-        step,
-        lock,
-        isRemote: true,
-      });
-    }
+    this.dispatch?.({ type: 'REMOTE_BATCH_LOCKS', trackId: msg.trackId, locks: msg.locks, isRemote: true });
   };
 
   // Instrument values are server-ordered last-writer-wins state. Apply every
@@ -1850,7 +1963,7 @@ export class MultiplayerConnection {
     name: msg.name,
   }));
 
-  private handleTrackVolumeSet = createRemoteHandler<{
+  private handleTrackVolumeSet = createAuthoritativeHandler<{
     trackId: string;
     volume: number;
     playerId: string;
@@ -1860,7 +1973,7 @@ export class MultiplayerConnection {
     volume: msg.volume,
   }));
 
-  private handleTrackPanSet = createRemoteHandler<{
+  private handleTrackPanSet = createAuthoritativeHandler<{
     trackId: string;
     pan: number;
     playerId: string;
@@ -1870,7 +1983,7 @@ export class MultiplayerConnection {
     pan: msg.pan,
   }));
 
-  private handleTrackTransposeSet = createRemoteHandler<{
+  private handleTrackTransposeSet = createAuthoritativeHandler<{
     trackId: string;
     transpose: number;
     playerId: string;
@@ -1880,7 +1993,7 @@ export class MultiplayerConnection {
     transpose: msg.transpose,
   }));
 
-  private handleTrackStepCountSet = createRemoteHandler<{
+  private handleTrackStepCountSet = createAuthoritativeHandler<{
     trackId: string;
     stepCount: number;
     playerId: string;
@@ -1891,7 +2004,7 @@ export class MultiplayerConnection {
   }));
 
   /** Phase 31D: Handle per-track swing change from another player */
-  private handleTrackSwingSet = createRemoteHandler<{
+  private handleTrackSwingSet = createAuthoritativeHandler<{
     trackId: string;
     swing: number;
     playerId: string;
@@ -1902,7 +2015,7 @@ export class MultiplayerConnection {
   }));
 
   /** Phase 25: Handle effects state change from another player */
-  private handleEffectsChanged = createRemoteHandler<{
+  private handleEffectsChanged = createAuthoritativeHandler<{
     effects: EffectsState;
     playerId: string;
   }>((msg) => ({
@@ -1911,7 +2024,7 @@ export class MultiplayerConnection {
   }));
 
   /** Phase 29E: Handle scale state change from another player */
-  private handleScaleChanged = createRemoteHandler<{
+  private handleScaleChanged = createAuthoritativeHandler<{
     scale: ScaleState;
     playerId: string;
   }>((msg) => ({
@@ -1920,7 +2033,7 @@ export class MultiplayerConnection {
   }));
 
   /** Phase 24: Handle FM params change from another player */
-  private handleFMParamsChanged = createRemoteHandler<{
+  private handleFMParamsChanged = createAuthoritativeHandler<{
     trackId: string;
     fmParams: FMParams;
     playerId: string;
@@ -2052,9 +2165,11 @@ export class MultiplayerConnection {
     }
     if (typeof window !== 'undefined') {
       dispatchToastEvent(msg.message, 'error');
-      window.dispatchEvent(new CustomEvent('keyboardia-envelope-mutation-rejected', {
-        detail: { operationId: msg.operationId },
-      }));
+      window.dispatchEvent(
+        new CustomEvent('keyboardia-envelope-mutation-rejected', {
+          detail: { operationId: msg.operationId },
+        }),
+      );
     }
     this.updateState({ error: msg.message });
   }
@@ -2087,7 +2202,7 @@ export class MultiplayerConnection {
 
   private handlePlayerJoined(msg: { player: PlayerInfo }): void {
     // Skip if player already exists (prevents duplicates on reconnection)
-    if (this.state.players.some(p => p.id === msg.player.id)) {
+    if (this.state.players.some((p) => p.id === msg.player.id)) {
       logger.ws.log('Player already in list, skipping duplicate join:', msg.player.name);
       return;
     }
@@ -2104,8 +2219,8 @@ export class MultiplayerConnection {
 
   private handlePlayerLeft(msg: { playerId: string }): void {
     // Find the player before removing them (for notification)
-    const leavingPlayer = this.state.players.find(p => p.id === msg.playerId);
-    const players = this.state.players.filter(p => p.id !== msg.playerId);
+    const leavingPlayer = this.state.players.find((p) => p.id === msg.playerId);
+    const players = this.state.players.filter((p) => p.id !== msg.playerId);
 
     // Phase 11: Remove their cursor
     const cursors = new Map(this.state.cursors);
@@ -2154,12 +2269,9 @@ export class MultiplayerConnection {
   /**
    * Handle session name change broadcast from server.
    * Updates local state so UI components can react to the new name.
-   * Skips own messages to prevent unnecessary re-render (echo prevention).
+   * A peer update can arrive between the optimistic write and its acknowledgement.
    */
   private handleSessionNameChanged(msg: { name: string; playerId: string }): void {
-    // Skip own messages (echo prevention)
-    if (msg.playerId === this.state.playerId) return;
-
     logger.ws.log(`Session name changed to "${msg.name}" by player ${msg.playerId}`);
     this.updateState({ sessionName: msg.name || null });
   }
@@ -2167,13 +2279,14 @@ export class MultiplayerConnection {
   /**
    * Phase 31G: Handle loop region change broadcast from server.
    * Updates local grid state so scheduler respects the loop boundaries.
-   * Skips own messages to prevent unnecessary re-dispatch.
    */
-  private handleLoopRegionChanged = (msg: { region: { start: number; end: number } | null; playerId: string }): void => {
-    // Skip own messages (echo prevention)
-    if (msg.playerId === this.state.playerId) return;
-
-    logger.ws.log(`Loop region changed to ${msg.region ? `${msg.region.start}-${msg.region.end}` : 'null'} by player ${msg.playerId}`);
+  private handleLoopRegionChanged = (msg: {
+    region: { start: number; end: number } | null;
+    playerId: string;
+  }): void => {
+    logger.ws.log(
+      `Loop region changed to ${msg.region ? `${msg.region.start}-${msg.region.end}` : 'null'} by player ${msg.playerId}`,
+    );
     // Dispatch to local grid state
     if (this.dispatch) {
       this.dispatch({ type: 'SET_LOOP_REGION', region: msg.region, isRemote: true });
@@ -2199,10 +2312,17 @@ export class MultiplayerConnection {
       }
     }
 
-    logger.ws.log(`Tracks reordered: track ${msg.trackId} -> position ${msg.toIndex} by player ${msg.playerId}`);
+    logger.ws.log(
+      `Tracks reordered: track ${msg.trackId} -> position ${msg.toIndex} by player ${msg.playerId}`,
+    );
     // Dispatch to local grid state using trackId-based action
     if (this.dispatch) {
-      this.dispatch({ type: 'REORDER_TRACK_BY_ID', trackId: msg.trackId, toIndex: msg.toIndex, isRemote: true });
+      this.dispatch({
+        type: 'REORDER_TRACK_BY_ID',
+        trackId: msg.trackId,
+        toIndex: msg.toIndex,
+        isRemote: true,
+      });
     }
   };
 
@@ -2218,29 +2338,28 @@ export class MultiplayerConnection {
    * 2. Log the operation
    * 3. Dispatch SET_TRACK_STEPS with the new pattern data
    */
-  private createPatternHandler = <T extends PatternMessage>(
-    operationName: string,
-    getLogDetail?: (msg: T) => string
-  ) => (msg: T): void => {
-    if (msg.playerId === this.state.playerId) return;
-    const detail = getLogDetail ? ` ${getLogDetail(msg)}` : '';
-    logger.ws.log(`${operationName}: track=${msg.trackId}${detail} by ${msg.playerId}`);
-    if (this.dispatch) {
-      this.dispatch({
-        type: 'SET_TRACK_STEPS',
-        trackId: msg.trackId,
-        steps: msg.steps,
-        parameterLocks: msg.parameterLocks,
-        stepCount: msg.stepCount,
-        isRemote: true,
-      });
-    }
-  };
+  private createPatternHandler =
+    <T extends PatternMessage>(operationName: string, getLogDetail?: (msg: T) => string) =>
+    (msg: T): void => {
+      if (msg.playerId === this.state.playerId) return;
+      const detail = getLogDetail ? ` ${getLogDetail(msg)}` : '';
+      logger.ws.log(`${operationName}: track=${msg.trackId}${detail} by ${msg.playerId}`);
+      if (this.dispatch) {
+        this.dispatch({
+          type: 'SET_TRACK_STEPS',
+          trackId: msg.trackId,
+          steps: msg.steps,
+          parameterLocks: msg.parameterLocks,
+          stepCount: msg.stepCount,
+          isRemote: true,
+        });
+      }
+    };
 
   // Pattern handlers using factory
   private handlePatternRotated = this.createPatternHandler<PatternRotatedMessage>(
     'Pattern rotated',
-    (msg) => `direction=${msg.direction}`
+    (msg) => `direction=${msg.direction}`,
   );
 
   private handlePatternInverted = this.createPatternHandler<PatternMessage>('Pattern inverted');
@@ -2249,12 +2368,12 @@ export class MultiplayerConnection {
 
   private handlePatternMirrored = this.createPatternHandler<PatternMirroredMessage>(
     'Pattern mirrored',
-    (msg) => `direction=${msg.direction}`
+    (msg) => `direction=${msg.direction}`,
   );
 
   private handleEuclideanFilled = this.createPatternHandler<PatternEuclideanMessage>(
     'Euclidean filled',
-    (msg) => `hits=${msg.hits}`
+    (msg) => `hits=${msg.hits}`,
   );
 
   private handleTrackNameSet = (msg: { trackId: string; name: string; playerId: string }): void => {
@@ -2281,7 +2400,9 @@ export class MultiplayerConnection {
     this.syncHealth.recordHashCheck(false);
 
     const metrics = this.syncHealth.getMetrics();
-    logger.ws.warn(`State mismatch #${metrics.consecutiveMismatches}: local hash differs from server hash ${serverHash}`);
+    logger.ws.warn(
+      `State mismatch #${metrics.consecutiveMismatches}: local hash differs from server hash ${serverHash}`,
+    );
 
     // BUG FIX: Log detailed state info for debugging mismatches
     // This helps identify which field(s) are causing the divergence
@@ -2297,7 +2418,7 @@ export class MultiplayerConnection {
         effects: state.effects,
         scale: state.scale,
         loopRegion: state.loopRegion,
-        trackSummary: state.tracks.map(t => ({
+        trackSummary: state.tracks.map((t) => ({
           id: t.id.slice(0, 8),
           stepCount: t.stepCount ?? DEFAULT_STEP_COUNT,
           volume: t.volume,
@@ -2313,7 +2434,7 @@ export class MultiplayerConnection {
     const recovery = this.syncHealth.needsRecovery();
     if (recovery.needed && recovery.reason?.includes('mismatch')) {
       this.recoveryManager.request(recovery.reason, () => {
-        this.send({ type: 'request_snapshot' });
+        return this.deliver({ type: 'request_snapshot' });
       });
     } else {
       logger.ws.log(`Waiting for next hash check (${metrics.consecutiveMismatches}/2 before snapshot)`);
@@ -2325,9 +2446,19 @@ export class MultiplayerConnection {
   // ============================================================================
 
   private scheduleReconnect(): void {
+    this.clockSync.stop();
+    this.stopStateHashCheck();
+    this.stopMutationPruning();
+    this.recoveryManager.reset();
+    const old = this.ws;
+    this.ws = null;
+    if (old && old.readyState < WebSocket.CLOSING) old.close(1000, 'Reconnecting');
+    this.updateState({ players: [], cursors: new Map(), playingPlayerIds: new Set(), playerId: null });
     // Phase 12: Fall back to single-player mode after max attempts
     if (this.reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
-      logger.ws.log(`Max reconnect attempts (${MAX_RECONNECT_ATTEMPTS}) reached, falling back to single-player mode`);
+      logger.ws.log(
+        `Max reconnect attempts (${MAX_RECONNECT_ATTEMPTS}) reached, falling back to single-player mode`,
+      );
       this.updateState({
         status: 'single_player',
         error: 'Unable to connect to multiplayer server. Working in single-player mode.',
@@ -2340,7 +2471,9 @@ export class MultiplayerConnection {
     const delay = calculateBackoffDelay(this.reconnectAttempts);
     this.reconnectAttempts++;
 
-    logger.ws.log(`Reconnecting in ${delay}ms (attempt ${this.reconnectAttempts}/${MAX_RECONNECT_ATTEMPTS}, jitter applied)`);
+    logger.ws.log(
+      `Reconnecting in ${delay}ms (attempt ${this.reconnectAttempts}/${MAX_RECONNECT_ATTEMPTS}, jitter applied)`,
+    );
     this.updateState({
       status: 'connecting',
       error: null,
@@ -2353,6 +2486,7 @@ export class MultiplayerConnection {
       clearTimeout(this.reconnectTimeout);
     }
     this.reconnectTimeout = setTimeout(() => {
+      this.reconnectTimeout = null;
       this.createWebSocket();
     }, delay);
   }
@@ -2388,6 +2522,13 @@ export class MultiplayerConnection {
   }
 
   private cleanup(): void {
+    for (const edit of this.outstanding.values()) this.retire(edit);
+    this.editor = newEditorId();
+    this.messageQueue.clear();
+    this.readOnly = false;
+    this.localPlayback = false;
+    this.sessionId = null;
+    this.dispatch = null;
     if (this.reconnectTimeout) {
       clearTimeout(this.reconnectTimeout);
       this.reconnectTimeout = null;
@@ -2398,7 +2539,7 @@ export class MultiplayerConnection {
       this.ws.onclose = null;
       this.ws.onerror = null;
       this.ws.onmessage = null;
-      if (this.ws.readyState === WebSocket.OPEN) {
+      if (this.ws.readyState < WebSocket.CLOSING) {
         this.ws.close(1000, 'Client disconnect');
       }
       this.ws = null;
@@ -2738,6 +2879,8 @@ export function actionToMessage(action: GridAction): ClientMessage | null {
     // =========================================================================
     case 'REORDER_TRACKS':
     case 'REORDER_TRACK_BY_ID':
+    case 'REMOTE_BATCH_CLEAR':
+    case 'REMOTE_BATCH_LOCKS':
       return null;
     case 'DELETE_SELECTED_STEPS':
     case 'APPLY_TO_SELECTION':

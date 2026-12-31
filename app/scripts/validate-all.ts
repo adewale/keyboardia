@@ -84,6 +84,16 @@ export const VALIDATORS = [
     description: 'Decodes samples and blocks every unwaived pitch, onset, level, loop, phase, and clipping finding',
   },
   {
+    name: 'Sample Tuning Verification',
+    profile: 'samples',
+    commands: [{
+      entrypoint: 'scripts/verify-sampled-tuning.ts',
+      args: ['--verify'],
+      inputs: ['public/instruments/'],
+    }],
+    description: 'Renders every calibrated mapping and cross-checks its root over three spectral windows',
+  },
+  {
     name: 'Enrichment/Curation Receipt',
     profile: 'samples',
     commands: [{

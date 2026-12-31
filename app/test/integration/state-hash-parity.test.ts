@@ -172,6 +172,7 @@ describe('state hash parity through the session API', () => {
     });
     const oldBrowserHash = hashState(
       projectCanonicalStateForClientHashCapability(oldBrowserCanonical, false),
+      false,
     );
     const match = waitForMessage(socket!, 'state_hash_match');
     socket!.send(JSON.stringify({ type: 'state_hash', hash: oldBrowserHash }));

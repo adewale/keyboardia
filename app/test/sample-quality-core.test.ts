@@ -208,3 +208,26 @@ describe('sample quality core', () => {
     expect(classifySampleIssues(lossy).map(issue => issue.code)).toContain('HOT_PEAK');
   });
 });
+
+it.each([36, 52, 69, 86, 89, 94])('resolves fractional periods without hiding detuning for MIDI %i', midi => {
+  for (const detune of [-18, 0, 26]) {
+    const data = sine(midi + detune / 100);
+    const pitch = estimatePitch(data, 44100, midi, 0, data.length - 1);
+    expect(pitch.confidence).toBeGreaterThan(0.8);
+    expect(Math.abs((pitch.rawCents ?? 999) - detune)).toBeLessThan(1);
+  }
+});
+
+it.each([-18, 3, 26])('tracks a steel pan mode offset by %i cents independently of a stronger overtone', offset => {
+  const midi = 69 + offset / 100;
+  const data = sine(midi);
+  for (let i = 0; i < data.length; i++) {
+    data[i] = 0.3 * data[i] + 0.5 * Math.sin(2 * Math.PI * 2.16 * 440 * i / 44100);
+  }
+  const measure = (tuneCents: number) => analyzeDecodedSample(
+    baseContext({instrumentId:'steel-drums', note:69, tuneCents}), fakeDecoded([data]),
+  );
+  const measured = measure(0);
+  expect(Math.abs((measured.pitch.rawCents ?? 999) - offset)).toBeLessThan(1);
+  expect(Math.abs(measure(-offset).pitch.rawCents ?? 999)).toBeLessThan(1);
+});

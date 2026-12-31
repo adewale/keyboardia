@@ -118,6 +118,8 @@ export function shouldKeepInstrumentCentered(sampleId: string): boolean {
  */
 export const SUSTAINING_INSTRUMENT_IDS = new Set([
   'sampled:alto-sax',
+  'sampled:clarinet',
+  'sampled:flute',
   'sampled:clean-guitar',
   'sampled:finger-bass',
   'sampled:french-horn',

@@ -56,12 +56,28 @@ The merge base for this first PR predates the harness. To make its before/after
 comparison possible, the server copies only the catalogue and Vite entry into
 that temporary base checkout; it never copies components or product CSS.
 
-Once the harness exists in the merge base, the server uses that base-owned
-catalogue and refuses simultaneous edits to protected identity files. Harness
-updates therefore land as explicit prerequisite PRs by setting
-`STACK_A_ALLOW_HARNESS_CHANGES=1`; ordinary product refactors cannot weaken
-their own evidence.
+Once the harness exists in the merge base, the server uses the base-owned
+catalogue and checks protected identity files for changes. Land harness
+updates as explicit prerequisite PRs using `STACK_A_ALLOW_HARNESS_CHANGES=1`.
+The comparison server lists the single-PR migrations by exact merge base.
 
 Portrait and landscape entries exercise responsive CSS in canonical Chromium.
-A separate mobile-WebKit project uses emulated touch (`hasTouch`); neither lane
+A separate mobile-WebKit project uses emulated touch (`hasTouch`). Neither lane
 claims physical-device safe-area, browser-chrome, audio, or gesture coverage.
+
+## Comparing the 99 and 102 instrument catalogues
+
+For the migration from `aa67598560f8eaf2509a3ad4bc73edee2f8bea8a`, the
+protected files that can change are the comparison server, its catalogue
+fixture and the manifest. The temporary reference build adds Harp, Flute
+and Clarinet to its own catalogue.
+This gives both versions of the picker the same input. The fixture checks the
+entire catalogue against those three insertions and the entire manifest
+against the two button count changes. The base keeps its components and CSS.
+The comparison server reports `catalogFixture: true` and refuses to generate
+historical Stack B receipts with this input.
+
+The comparison still checks every identity state. To review the actual
+change in button positions, compare the Linux Chromium `sample-picker`
+snapshots in `e2e/visual.spec.ts-snapshots` across the two commits. The
+fixture expires at any other merge base.

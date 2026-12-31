@@ -2,6 +2,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { beforePlaybackCalibration, originalRecordingHash } from './playback-calibration';
 
 const INSTRUMENT_IDS = [
   'acoustic-kick',
@@ -191,8 +192,8 @@ function verifyPromoted(id: string): void {
   if (fs.existsSync(curationPath)) {
     const curation = readJson<CurationReceipt>(curationPath).instruments.find(entry => entry.id === id);
     assert(curation, `${id}: technical curation receipt is missing`);
-    const productionManifestSha256 = sha256(path.join(productionRoot, 'manifest.json'));
-    if (productionManifestSha256 !== curation.manifestSha256) {
+    const calibratedManifestSha256 = beforePlaybackCalibration(id, sha256(path.join(productionRoot, 'manifest.json')));
+    if (calibratedManifestSha256 !== curation.manifestSha256) {
       const remediation = readJson<RemediationCalibrationReceipt>(
         path.resolve('sample-pipeline', 'remediation-receipts', 'manifest-calibrations.json'),
       );
@@ -201,7 +202,7 @@ function verifyPromoted(id: string): void {
       assert(remediation.perceptualPreferenceClaimed === false, `${id}: manifest remediation must not claim perceptual preference`);
       assert(calibration, `${id}: changed curated manifest has no remediation receipt`);
       assert(calibration.previousManifestSha256 === curation.manifestSha256, `${id}: manifest remediation does not start at the curated hash`);
-      assert(calibration.manifestSha256 === productionManifestSha256, `${id}: manifest remediation does not bind the production hash`);
+      assert(calibration.manifestSha256 === calibratedManifestSha256, `${id}: manifest remediation does not bind the production hash`);
       assert(calibration.audioBytesChanged === false, `${id}: manifest-only remediation cannot claim changed audio bytes`);
     }
     const manifest = readJson<{ samples: unknown[] }>(path.join(productionRoot, 'manifest.json'));
@@ -323,6 +324,13 @@ function main(): void {
   }
   if (verifyOnly) {
     for (const id of INSTRUMENT_IDS) verifyPromoted(id);
+    const playback = readJson<{
+      instruments: Array<{ id: string; headroom: Array<{ file: string }> }>;
+    }>(path.resolve('sample-pipeline/remediation-receipts/playback-calibrations.json'));
+    for (const { id, headroom } of playback.instruments) {
+      beforePlaybackCalibration(id, sha256(path.resolve('public', 'instruments', id, 'manifest.json')));
+      for (const { file } of headroom) originalRecordingHash(id, file);
+    }
     console.log(`✓ ${INSTRUMENT_IDS.length} promoted enrichment libraries match their exact receipts`);
     return;
   }

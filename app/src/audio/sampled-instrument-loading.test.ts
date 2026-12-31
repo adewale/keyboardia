@@ -645,3 +645,72 @@ describe('observable progressive readiness (pipeline stage 8)', () => {
     expect(instrument.getLoadState()).toBe('degraded');
   });
 });
+
+describe('asynchronous bank ownership', () => {
+  it.each(['success', 'error', 'reject'])('ignores %s from a disposed registration when the key is reused', async outcome => {
+    const registry = new SampledInstrumentRegistry();
+    registry.register('bank');
+    const previous = registry.get('bank')!;
+    vi.spyOn(previous, 'ensureLoaded').mockImplementation(async () => {
+      if (outcome === 'reject') throw new Error('old request');
+      return outcome === 'success';
+    });
+    const first = registry.load('bank');
+    registry.dispose();
+    registry.register('bank');
+    const changed = vi.fn();
+    registry.onStateChange(changed);
+    await expect(first).resolves.toBe(false);
+    expect(changed).not.toHaveBeenCalled();
+    expect(registry.getState('bank')).toBe('idle');
+    expect(registry.getError('bank')).toBeNull();
+  });
+
+  it('discards degradation of a bank removed after primary readiness', async () => {
+    const registry = new SampledInstrumentRegistry();
+    registry.register('bank');
+    const bank = registry.get('bank')!;
+    let degrade!: (value: 'degraded') => void;
+    vi.spyOn(bank, 'ensureLoaded').mockResolvedValue(true);
+    vi.spyOn(bank, 'waitForBackgroundLoad').mockReturnValue(new Promise(resolve => { degrade = resolve; }));
+    await expect(registry.load('bank')).resolves.toBe(true);
+    registry.dispose();
+    degrade('degraded');
+    await Promise.resolve();
+    expect(registry.getState('bank')).toBe('idle');
+    expect(registry.getError('bank')).toBeNull();
+  });
+
+  it('returns the same failure to callers sharing a failed manifest request', async () => {
+    const { instrument } = await createInstrument({ id: 'broken', type: 'sampled', name: 'Broken', releaseTime: 0, samples: [] });
+    const fetcher = vi.fn().mockRejectedValue(new Error('disconnected'));
+    vi.stubGlobal('fetch', fetcher);
+    await expect(Promise.all([instrument.ensureLoaded(), instrument.ensureLoaded()])).resolves.toEqual([false, false]);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a fresh load deduplicated when an earlier generation finishes', async () => {
+    const manifest: InstrumentManifest = { id: 'renew', type: 'sampled', name: 'Renew', releaseTime: 0, samples: [{note: 60, file: 'C4.mp3'}] };
+    const { context, instrument } = await createInstrument(manifest);
+    let releaseOld!: () => void;
+    let releaseFresh!: () => void;
+    const old = new Promise<void>(resolve => { releaseOld = resolve; });
+    const fresh = new Promise<void>(resolve => { releaseFresh = resolve; });
+    let requests = 0;
+    const fetcher = fetchWithFailures(manifest, new Set());
+    vi.stubGlobal('fetch', async (input: string) => {
+      if (input.endsWith('manifest.json')) await (++requests === 1 ? old : fresh);
+      return fetcher(input);
+    });
+    const first = instrument.ensureLoaded();
+    instrument.dispose();
+    instrument.initialize(context.asAudioContext(), new FakeGainNode() as unknown as AudioNode);
+    const second = instrument.ensureLoaded();
+    releaseOld();
+    await expect(first).resolves.toBe(false);
+    const third = instrument.ensureLoaded();
+    releaseFresh();
+    await expect(Promise.all([second, third])).resolves.toEqual([true, true]);
+    expect(requests).toBe(2);
+  });
+});

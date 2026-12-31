@@ -145,6 +145,16 @@ motion-accessibility.spec.ts › shared motion accessibility › removes product
 motion-accessibility.spec.ts › shared motion accessibility › uses short interaction feedback on production controls in standard motion mode @blocking
 multiplayer.spec.ts › Multiplayer connection resilience › client reconnects after brief disconnection
 multiplayer.spec.ts › Multiplayer input validation › invalid tempo values are rejected by the HTTP boundary
+multiplayer.spec.ts › Multiplayer real-time sync › Delivery order › a failed New keeps the original room editable
+multiplayer.spec.ts › Multiplayer real-time sync › Delivery order › a failed Remix keeps the original room editable
+multiplayer.spec.ts › Multiplayer real-time sync › Delivery order › a missing acknowledgement does not hide a peer tempo change
+multiplayer.spec.ts › Multiplayer real-time sync › Delivery order › a returning editor sees the peer edit and can add a note
+multiplayer.spec.ts › Multiplayer real-time sync › Delivery order › an autosave that beats its socket toggle commits once
+multiplayer.spec.ts › Multiplayer real-time sync › Delivery order › both notes survive when autosaves race ahead of socket edits
+multiplayer.spec.ts › Multiplayer real-time sync › Delivery order › different steps survive concurrent toggles
+multiplayer.spec.ts › Multiplayer real-time sync › Delivery order › equal autosave data cannot claim another editor’s toggle
+multiplayer.spec.ts › Multiplayer real-time sync › Delivery order › only one conditional tempo replacement wins
+multiplayer.spec.ts › Multiplayer real-time sync › Delivery order › two editors cancel a toggle on the same step
 multiplayer.spec.ts › Multiplayer real-time sync › add track syncs to other client
 multiplayer.spec.ts › Multiplayer real-time sync › mute/solo remain local (do not sync)
 multiplayer.spec.ts › Multiplayer real-time sync › pan reaches the engine after a local edit, remote sync, and reload

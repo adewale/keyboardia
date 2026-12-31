@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -11,7 +12,7 @@ import { parseSampleRecipe } from '../scripts/sample-pipeline-core';
 
 interface LedgerEntry {
   id: string;
-  status: 'retained-audited' | 'candidate-rejected-current-retained' | 'candidate-blocked-current-retained' | 'promoted-legacy-reviewed' | 'promoted-owner-directed-automatic-enrichment' | 'quarantined';
+  status: 'retained-audited' | 'candidate-rejected-current-retained' | 'candidate-blocked-current-retained' | 'promoted-legacy-reviewed' | 'promoted-owner-directed-automatic-enrichment' | 'quarantined' | 'added-orchestral';
   evidence?: string[];
   candidate?: { recipe: string; baseline: string; decision?: string };
   rationale: string;
@@ -51,7 +52,24 @@ describe('existing-instrument upgrade disposition ledger', () => {
     expect(ledger.version).toBe(1);
     expect(new Set(actual).size).toBe(actual.length);
     expect(actual).toEqual(expected);
-    expect(actual).toHaveLength(27);
+    expect(actual).toHaveLength(30);
+  });
+
+  it('binds the three new instruments to their orchestral source and exact delivery manifest', () => {
+    const recipe = 'sample-pipeline/orchestral-sources.json';
+    const { instruments } = JSON.parse(fs.readFileSync(recipe, 'utf8')) as {
+      instruments: Record<string, { manifestSha256: string }>;
+    };
+    const added = ledger.instruments.filter(entry => entry.status === 'added-orchestral');
+    const ids = added.map(entry => entry.id).sort();
+    expect(ids).toEqual(['clarinet', 'flute', 'harp']);
+    expect(ids).toEqual(Object.keys(instruments).sort());
+    for (const { id, evidence } of added) {
+      const manifest = `public/instruments/${id}/manifest.json`;
+      expect(evidence).toEqual([recipe, manifest, 'public/instruments/LICENSE.md']);
+      expect(createHash('sha256').update(fs.readFileSync(manifest)).digest('hex'))
+        .toBe(instruments[id].manifestSha256);
+    }
   });
 
   it('preserves the historical human evaluation and validates every current disposition', () => {

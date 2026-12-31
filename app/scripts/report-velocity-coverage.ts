@@ -51,6 +51,9 @@ const VELOCITY_PRIORITY: Record<string, { priority: Priority; reason: string }> 
   'clean-guitar': { priority: 'high', reason: 'Pick attack varies significantly' },
   'acoustic-guitar': { priority: 'high', reason: 'Fingerpicked vs. strummed character' },
   'alto-sax': { priority: 'high', reason: 'Breath pressure affects tone' },
+  flute: { priority: 'high', reason: 'Breath pressure affects tone' },
+  clarinet: { priority: 'high', reason: 'Breath pressure affects tone' },
+  harp: { priority: 'medium', reason: 'String pluck articulation' },
   'french-horn': { priority: 'high', reason: 'Embouchure tension changes timbre' },
 
   // Medium - some benefit

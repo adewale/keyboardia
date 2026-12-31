@@ -1,9 +1,10 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import ts from 'typescript';
+import { isolateFixtureRepositories } from './fixture-git-environment';
 import inventory from '../e2e/verification-impact.json';
 import {
   readChangedPaths,
@@ -17,6 +18,7 @@ import {
   type VerificationImpactInventory,
 } from '../scripts/verification-impact-graph';
 
+isolateFixtureRepositories();
 const temporaryRepositories: string[] = [];
 const sampleValidatorGraph = collectValidatorImportGraph('samples');
 const workerValidatorGraph = collectValidatorImportGraph('worker');
@@ -42,6 +44,12 @@ describe('cost-aware verification impact selection', () => {
       samples: false,
       mobile: false,
     });
+  });
+
+  it('runs Worker conformance when only its formal fixture changes', () => {
+    const { selected } = selectVerificationScope(['specs/formal/clients/worker-traces.json'], inventory);
+    expect(selected.worker).toBe(true);
+    expect(selected.audio).toBe(false);
   });
 
   it('selects overlapping contracts for an audio engine change', () => {
@@ -153,6 +161,28 @@ describe('cost-aware verification impact selection', () => {
       compilerOptions,
     )).toBe('app/src/shared/instrument-classification.ts');
     expect(resolveValidatorRuntimeSpecifier(importer, 'typescript', compilerOptions)).toBeNull();
+  });
+
+  it('isolates a nested git init from a linked worktree hook environment', () => {
+    const outer = mkdtempSync(join(tmpdir(), 'verification-parent-'));
+    temporaryRepositories.push(outer);
+    const child = join(outer, 'child');
+    mkdirSync(child);
+    const env = {
+      ...process.env,
+      GIT_DIR: join(outer, '.git'),
+      GIT_WORK_TREE: outer,
+      GIT_INDEX_FILE: join(outer, 'hook-index'),
+      GIT_CONFIG_COUNT: '1',
+      GIT_CONFIG_KEY_0: 'user.name',
+      GIT_CONFIG_VALUE_0: 'Parent hook',
+    };
+    isolateFixtureRepositories(env);
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: child, env, encoding: 'utf8' }).trim();
+    git('init', '--quiet');
+    expect(git('rev-parse', '--absolute-git-dir')).toBe(realpathSync(join(child, '.git')));
+    expect(git('rev-parse', '--git-path', 'index')).toBe('.git/index');
+    expect(env).not.toHaveProperty('GIT_CONFIG_COUNT');
   });
 
   it('includes deletions and both sides of renames from the real git diff', () => {

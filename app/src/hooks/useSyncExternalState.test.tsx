@@ -5,6 +5,18 @@ import { describe, expect, it, vi } from 'vitest';
 import { useSyncExternalStateWithSideEffect } from './useSyncExternalState';
 
 describe('useSyncExternalStateWithSideEffect', () => {
+  it('does not reapply equivalent audio state after a socket round trip', () => {
+    const apply = vi.fn();
+    const initialProps = { delay: 0.5, wet: 0.25 };
+    const { result, rerender } = renderHook(
+      state => useSyncExternalStateWithSideEffect(state, initialProps, apply),
+      { initialProps },
+    );
+    rerender({ wet: 0.25, delay: 0.5 });
+    expect(apply).toHaveBeenCalledTimes(1);
+    expect(result.current[0]).toBe(initialProps);
+  });
+
   it('does not repeat the side effect when only an inline callback identity changes', () => {
     const sideEffect = vi.fn();
     const externalState = { wet: 0.25 };

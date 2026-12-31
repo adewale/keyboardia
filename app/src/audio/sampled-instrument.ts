@@ -13,6 +13,7 @@
  * - NO synth fallback: sampled instruments never fall back to synth (would confuse users)
  */
 
+import { conditionSample, type SampleConditioning } from './sample-conditioning';
 import { logger } from '../utils/logger';
 import { sampleCache } from './lru-sample-cache';
 import { SCHEDULER_BASE_MIDI_NOTE } from './constants';
@@ -275,6 +276,7 @@ export interface SampleMapping {
   loopEnd?: number;        // Loop end in seconds (default: buffer end)
   sustainLoop?: import('./sample-selection').SustainLoopFrames;
   releaseGroup?: string;
+  conditioning?: SampleConditioning;
   gainDb?: number;         // Non-destructive sample-specific loudness trim
   tuneCents?: number;      // Signed playback correction in cents
   startOffset?: number;    // Non-destructive start trim for individual files
@@ -364,7 +366,7 @@ export class SampledInstrument {
   // Map from MIDI note -> array of samples (velocity layers)
   private samples: Map<number, LoadedSample[]> = new Map();
   private spriteBuffer: AudioBuffer | null = null;  // For sprite mode
-  private loadingPromise: Promise<void> | null = null;
+  private loadingPromise: Promise<boolean> | null = null;
   private backgroundLoadingPromise: Promise<void> | null = null;
   private inFlightBuffers = new Map<string, Promise<AudioBuffer>>();
   private isLoaded = false;
@@ -432,22 +434,28 @@ export class SampledInstrument {
    * Safe to call multiple times (deduplicates concurrent loads).
    */
   async ensureLoaded(): Promise<boolean> {
+    if (this.loadingPromise) return this.loadingPromise;
     if (this.isLoaded && this.loadState !== 'degraded') return true;
-    if (this.isLoaded && this.loadState === 'degraded') return this.retryFailedSamples();
-    if (this.loadingPromise) {
-      await this.loadingPromise;
-      return this.isLoaded;
-    }
 
+    // Share the settled result (including errors) with all waiters. A
+    // disposed generation may settle after a replacement has already begun.
+    const request = this.isLoaded ? this.retryFailedSamples() : this.loadInitialSamples();
+    this.loadingPromise = request;
+    try {
+      return await request;
+    } finally {
+      if (this.loadingPromise === request) this.loadingPromise = null;
+    }
+  }
+
+  private async loadInitialSamples(): Promise<boolean> {
     this.loadState = 'loading';
     this.loadFailures = [];
-    if (!this.isLoaded) this.samples.clear();
+    this.samples.clear();
     const generation = ++this.lifecycleGeneration;
-    this.loadingPromise = this.loadInstrument(generation);
-
     try {
-      await this.loadingPromise;
-      return this.isLoaded;
+      await this.loadInstrument(generation);
+      return generation === this.lifecycleGeneration && this.isLoaded;
     } catch (error) {
       if (generation !== this.lifecycleGeneration) return false;
       const message = error instanceof Error ? error.message : String(error);
@@ -459,8 +467,6 @@ export class SampledInstrument {
       this.loadState = 'degraded';
       logger.audio.error('Failed to load sampled instrument:', error);
       return false;
-    } finally {
-      this.loadingPromise = null;
     }
   }
 
@@ -678,7 +684,8 @@ export class SampledInstrument {
 
   private cacheKeyFor(mapping: SampleMapping): string {
     if (!mapping.file) throw new Error(`Individual sample mapping at note ${mapping.note} is missing file`);
-    return `${this.instrumentId}:${mapping.file}`;
+    const profile = mapping.conditioning ? ':' + JSON.stringify(mapping.conditioning) : '';
+    return `${this.instrumentId}:${mapping.file}${profile}`;
   }
 
   private loadedSampleFromMapping(mapping: SampleMapping, buffer: AudioBuffer, cacheKey: string): LoadedSample {
@@ -755,6 +762,7 @@ export class SampledInstrument {
               if (!context) throw new Error('SampledInstrument was disposed during loading');
               const audioBuffer = await context.decodeAudioData(arrayBuffer);
               if (generation !== this.lifecycleGeneration) throw new Error('Sample load superseded by a newer lifecycle');
+              conditionSample(audioBuffer, mapping.conditioning);
               sampleCache.set(cacheKey, audioBuffer);
               logger.audio.log(`[CACHED] ${cacheKey}`);
               return audioBuffer;
@@ -1552,15 +1560,19 @@ export class SampledInstrumentRegistry {
     const instrument = this.instruments.get(instrumentId);
     if (!instrument) return false;
 
-    // Transition to loading state
+    // An ID can be registered again after disposal. Only the original
+    // instance may publish completion to observers of this registration.
+    const ownsEntry = () => this.instruments.get(instrumentId) === instrument;
     this.setState(instrumentId, 'loading');
+    if (!ownsEntry()) return false;
 
     try {
       const success = await instrument.ensureLoaded();
+      if (!ownsEntry()) return false;
       if (success) {
         this.setState(instrumentId, 'ready');
         void instrument.waitForBackgroundLoad().then(loadState => {
-          if (loadState === 'degraded') {
+          if (ownsEntry() && loadState === 'degraded') {
             const details = instrument.getLoadFailures().map(failure => `${failure.file}: ${failure.message}`).join('; ');
             this.setState(instrumentId, 'error', new Error(`Instrument degraded after background loading: ${details}`));
           }
@@ -1570,6 +1582,7 @@ export class SampledInstrumentRegistry {
       }
       return success;
     } catch (error) {
+      if (!ownsEntry()) return false;
       const err = error instanceof Error ? error : new Error(String(error));
       this.setState(instrumentId, 'error', err);
       return false;
@@ -1580,9 +1593,7 @@ export class SampledInstrumentRegistry {
    * Retry loading an instrument after error.
    */
   async retry(instrumentId: string): Promise<boolean> {
-    // Clear error state and retry
-    this.errors.delete(instrumentId);
-    this.states.set(instrumentId, 'idle');
+    // load clears the prior error when entering loading, if registered.
     return this.load(instrumentId);
   }
 
@@ -1705,6 +1716,9 @@ export const SAMPLED_INSTRUMENTS = [
   'string-section',
   'french-horn',
   'alto-sax',
+  'flute',
+  'clarinet',
+  'harp',
   // Phase 29D: Complete Collection
   'clean-guitar',
   'acoustic-guitar',

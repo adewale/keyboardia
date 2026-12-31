@@ -22,6 +22,7 @@
  * Passing it now fails fast with a usage error.
  */
 
+import { validConditioning, type SampleConditioning } from '../src/audio/sample-conditioning';
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -64,6 +65,7 @@ interface Manifest {
   id: string;
   name: string;
   type: string;
+  sprite?: string;
   baseNote: number;
   releaseTime: number;
   playableRange?: { min: number; max: number };
@@ -77,6 +79,7 @@ interface Manifest {
     loopEnd?: number;
     gainDb?: number;
     tuneCents?: number;
+    conditioning?: SampleConditioning;
     startOffset?: number;
     endOffset?: number;
     roundRobinGroup?: string;
@@ -539,6 +542,10 @@ function validateManifest(
   for (const sample of manifest.samples ?? []) {
     if (sample.gainDb !== undefined && (!Number.isFinite(sample.gainDb) || Math.abs(sample.gainDb) > MAX_GAIN_DB)) {
       errors.push({ type: 'critical', code: 'INVALID_SAMPLE_GAIN_DB', message: `${sample.file}: gainDb must be finite within ±${MAX_GAIN_DB}` });
+    }
+    if (sample.conditioning !== undefined && (!validConditioning(sample.conditioning)
+      || manifest.sprite || sample.loop || sample.endOffset !== undefined)) {
+      errors.push({ type: 'critical', code: 'INVALID_CONDITIONING', message: `${sample.file}: invalid conditioning or incompatible loop, slice or sprite` });
     }
     if (sample.tuneCents !== undefined && (!Number.isFinite(sample.tuneCents) || Math.abs(sample.tuneCents) > 100)) {
       errors.push({ type: 'critical', code: 'INVALID_TUNE_CENTS', message: `${sample.file}: tuneCents must be finite within ±100` });

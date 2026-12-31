@@ -19,6 +19,7 @@ import type {
   SessionTrack,
   PlayerInfo,
   ClientMessage,
+  MessageSequence,
   ServerMessage,
   ParameterLock,
   CursorPosition,
@@ -32,6 +33,8 @@ import type {
 import { READONLY_MESSAGE_TYPES, isStateMutatingBroadcast, VALID_STEP_COUNTS_SET } from './types';
 import {
   STATE_HASH_V2_CAPABILITY,
+  ORDERED_HASH_CAPABILITY,
+  parseEditId,
   SYNC_CAPABILITIES,
   TRACK_ENVELOPE_CAPABILITY,
   TRACK_ENVELOPE_V2_CAPABILITY,
@@ -40,6 +43,7 @@ import { DEFAULT_STEP_COUNT } from '../shared/constants';
 import { getSession, updateSession, updateSessionName } from './sessions';
 import {
   hashState,
+  sameSavedGrid,
   canonicalizeForHash,
   projectCanonicalStateForServerHashCapability,
 } from '../shared/canonical-hash';
@@ -113,7 +117,8 @@ import {
   type EnvelopeDuration,
   type EnvelopeStageName,
 } from '../shared/envelope-contract-v2';
-import { validateCompleteSessionState } from './validation';
+import { validateCompleteSessionState, validateSessionName } from './validation';
+import { EditReceipts, isGridReceiptList, type RejectedEdits } from './edit-receipts';
 import {
   MCP_ACTOR_ID,
   McpSessionEditError,
@@ -193,6 +198,19 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
   // Phase 13B: Server sequence number for message ordering
   // Now persisted to DO storage to survive hibernation/eviction
   private serverSeq: number = 0;
+  private sessionName?: string | null;
+  private readonly edits = new EditReceipts();
+  private lastWrite?: { id: string; serverSeq: number };
+  private queue: Promise<void> = Promise.resolve();
+
+  // HTTP and WebSocket callbacks share one room. A KV or network await can
+  // otherwise let a later event observe a half-applied mutation.
+  private ordered<T>(work: () => Promise<T>): Promise<T> {
+    const result = this.queue.then(work);
+    this.queue = result.then(() => undefined, () => undefined);
+    return result;
+  }
+
   private envelopeV2OperationResults: Map<string, ServerMessage> = new Map();
   /** Repairs performed before a WebSocket observability record exists. */
   private pendingStateRepairCount: number = 0;
@@ -210,9 +228,11 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
 
     // Restore WebSocket connections from hibernation
     for (const ws of this.ctx.getWebSockets()) {
-      const attachment = ws.deserializeAttachment() as PlayerInfo | null;
-      if (attachment) {
-        this.players.set(ws, attachment);
+      const attachment = ws.deserializeAttachment() as (PlayerInfo & { playing?: boolean }) | null;
+      if (attachment && ws.readyState === WebSocket.OPEN) {
+        const { playing, ...player } = attachment;
+        if (playing) this.playingPlayers.add(player.id);
+        this.players.set(ws, player);
       }
     }
 
@@ -229,6 +249,11 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
         this.serverSeq = storedSeq;
       }
 
+      const metadata = await this.ctx.storage.get(['resolvedEditIds', 'rejectedEdits', 'lastWrite', 'sessionName']);
+      this.edits.restore((metadata.get('resolvedEditIds') as string[] | undefined) ?? [],
+        metadata.get('rejectedEdits') as RejectedEdits | undefined);
+      this.lastWrite = metadata.get('lastWrite') as typeof this.lastWrite;
+      this.sessionName = metadata.get('sessionName') as string | null | undefined;
       const storedEnvelopeV2Operations = await this.ctx.storage.get<Array<[string, ServerMessage]>>(
         'envelopeV2OperationResults'
       );
@@ -274,6 +299,10 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
    * Handle incoming HTTP requests (including WebSocket upgrades)
    */
   async fetch(request: Request): Promise<Response> {
+    return this.ordered(() => this.route(request));
+  }
+
+  private async route(request: Request): Promise<Response> {
     const url = new URL(request.url);
 
     // WebSocket upgrade request
@@ -291,17 +320,8 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
       return this.handleMcpEdit(request, url);
     }
 
-    // PUT /api/sessions/:id - Update session state through DO (Phase 31E)
-    // This maintains architectural correctness by routing REST API updates
-    // through the Durable Object instead of writing directly to KV.
-    if (request.method === 'PUT') {
-      return this.handleStateUpdate(request, url);
-    }
-
-    // PATCH /api/sessions/:id - Update session name through DO (Phase 31E)
-    // Same architectural fix as PUT - route through DO instead of direct KV write
-    if (request.method === 'PATCH') {
-      return this.handleNameUpdate(request, url);
+    if (request.method === 'PUT' || request.method === 'PATCH') {
+      return this.handleUpdate(request, url);
     }
 
     // GET /api/sessions/:id - Retrieve session state through DO (Phase 34)
@@ -367,6 +387,8 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
     // Merge: KV metadata + DO state (source of truth)
     const response = {
       ...kvSession,
+      serverSeq: this.serverSeq,
+      name: this.sessionName === undefined ? kvSession.name : this.sessionName,
       state: this.state,  // Override with DO state (includes pending changes)
       immutable: this.immutable,
     };
@@ -418,7 +440,7 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
 
       if (result.changed) {
         this.validateAndRepairState('handleMcpEdit');
-        await this.persistToDoStorage();
+        await this.persistToDoStorage(undefined, result.events.length);
         for (const event of result.events) {
           this.broadcastMcpEvent(event);
         }
@@ -484,246 +506,95 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
     }
   }
 
-  /**
-   * Phase 31E: Handle REST API session updates through the Durable Object
-   *
-   * PATCH accepts both name and state updates:
-   * - { name: "New Name" } - Update just the session name
-   * - { state: {...} } - Update just the session state
-   * - { name: "New Name", state: {...} } - Update both
-   *
-   * At least one of name or state must be provided.
-   *
-   * This fixes the architectural violation where PATCH /api/sessions/:id
-   * was writing directly to KV, bypassing the DO and causing stale state.
-   */
-  private async handleNameUpdate(request: Request, url: URL): Promise<Response> {
-    // Extract session ID from URL path
-    const pathParts = url.pathname.split('/');
-    const sessionIdIndex = pathParts.indexOf('sessions') + 1;
-    const sessionId = pathParts[sessionIdIndex] || null;
-
-    if (!sessionId) {
-      return new Response(JSON.stringify({ error: 'Session ID required' }), {
-        status: 400,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    }
-
-    // Load state if not already loaded
-    await this.ensureStateLoaded(sessionId);
-
-    // Phase 21: Reject updates to published (immutable) sessions
-    if (this.immutable) {
-      return new Response(JSON.stringify({
-        error: 'Session is published',
-        message: 'This session has been published and cannot be modified. Remix it to create an editable copy.',
-        immutable: true,
-      }), {
-        status: 403,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    }
-
-    try {
-      const body = await request.json() as { name?: string | null; state?: SessionState };
-
-      // Require at least one of name or state
-      const hasName = 'name' in body;
-      const hasState = 'state' in body && body.state !== undefined;
-
-      if (!hasName && !hasState) {
-        return new Response(JSON.stringify({ error: 'Missing name or state field' }), {
-          status: 400,
-          headers: { 'Content-Type': 'application/json' },
-        });
-      }
-
-      let sanitizedName: string | null = null;
-
-      // Handle state update if provided
-      if (hasState && body.state) {
-        const validation = validateCompleteSessionState(body.state);
-        if (!validation.valid) {
-          return new Response(JSON.stringify({
-            error: 'Validation failed',
-            details: validation.errors,
-          }), {
-            status: 400,
-            headers: { 'Content-Type': 'application/json' },
-          });
-        }
-
-        // Update internal state, keeping collaborative fields the replacement
-        // does not carry (see mergeStateReplacement).
-        this.state = this.mergeStateReplacement(body.state);
-
-        // Validate and repair any invariant violations
-        this.validateAndRepairState('restApiPatch');
-
-        // Save to DO storage (survives hibernation)
-        await this.ctx.storage.put('state', this.state);
-
-        // Save to KV (external persistence)
-        await this.saveToKV();
-        this.pendingKVSave = false;
-
-        // Broadcast snapshot to all connected clients
-        if (this.players.size > 0) {
-          this.broadcast({
-            type: 'snapshot',
-            state: this.state,
-            players: Array.from(this.players.values()),
-            playerId: 'rest-api',
-            capabilities: [...SYNC_CAPABILITIES],
-            immutable: this.immutable,
-          });
-        }
-      }
-
-      // Handle name update if provided
-      if (hasName) {
-        sanitizedName = body.name ? body.name.trim().slice(0, 100) || null : null;
-
-        // Update in KV (the DO doesn't store name internally, just in KV)
-        await updateSessionName(this.env, sessionId, sanitizedName);
-
-        // Broadcast to all connected clients so they see the name change
-        if (this.players.size > 0) {
-          this.broadcast({
-            type: 'session_name_changed',
-            name: sanitizedName ?? '',
-            playerId: 'rest-api', // Identify as REST API update
-          });
-        }
-      }
-
-      return new Response(JSON.stringify({
-        id: sessionId,
-        name: sanitizedName,
-        updatedAt: Date.now(),
-      }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    } catch (e) {
-      console.error(`[REST] Error updating session:`, e);
-      return new Response(JSON.stringify({
-        error: 'Invalid request body',
-        details: e instanceof Error ? e.message : String(e),
-      }), {
-        status: 400,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    }
+  private isLastWrite(id?: string, baseSeq?: number): boolean {
+    return !!id && baseSeq === this.serverSeq - 1 && this.lastWrite?.id === id &&
+      this.lastWrite.serverSeq === this.serverSeq;
   }
 
-  /**
-   * Phase 31E: Handle REST API state updates through the Durable Object
-   *
-   * This fixes the architectural violation where PUT /api/sessions/:id
-   * was writing directly to KV, bypassing the DO and causing stale state.
-   *
-   * The correct flow is:
-   *   REST API -> Durable Object -> KV + Broadcast to clients
-   */
-  private async handleStateUpdate(request: Request, url: URL): Promise<Response> {
-    // Extract session ID from URL path
-    const pathParts = url.pathname.split('/');
-    const sessionIdIndex = pathParts.indexOf('sessions') + 1;
-    const sessionId = pathParts[sessionIdIndex] || null;
+  private writeReceipt(id?: string): { lastWrite?: { id: string; serverSeq: number } } {
+    if (!id) return {};
+    this.lastWrite = { id, serverSeq: this.serverSeq + 1 };
+    return { lastWrite: this.lastWrite };
+  }
 
-    if (!sessionId) {
-      return new Response(JSON.stringify({ error: 'Session ID required' }), {
-        status: 400,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    }
-
-    // Load state if not already loaded
+  // Validate the entire request, including both branches of a mixed PATCH,
+  // before applying any part of it. A legacy writer may omit the revision.
+  private async handleUpdate(request: Request, url: URL): Promise<Response> {
+    const sessionId = url.pathname.split('/sessions/')[1]?.split('/')[0];
+    const invalid = (error: string) => Response.json({ error }, { status: 400 });
+    if (!sessionId) return invalid('Session ID required');
     await this.ensureStateLoaded(sessionId);
-
-    // Phase 21: Reject updates to published (immutable) sessions
     if (this.immutable) {
-      return new Response(JSON.stringify({
-        error: 'Session is published',
+      return Response.json({
+        error: 'Session is published', immutable: true,
         message: 'This session has been published and cannot be modified. Remix it to create an editable copy.',
-        immutable: true,
-      }), {
-        status: 403,
-        headers: { 'Content-Type': 'application/json' },
-      });
+      }, { status: 403 });
     }
 
+    type Update = {
+      name?: string | null; state?: SessionState; baseSeq?: number; writeId?: string;
+      editId?: string; editIds?: string[]; envelopeV2?: boolean;
+    };
+    let body: Update;
     try {
-      const body = await request.json() as { state: SessionState };
+      body = await request.json() as Update;
+    } catch {
+      return invalid('Invalid request body');
+    }
+    if (!body || typeof body !== 'object') return invalid('Invalid request body');
+    const hasName = request.method === 'PATCH' && 'name' in body;
+    const { baseSeq, editId, editIds = [], writeId, state } = body;
+    if (!hasName && !state) return invalid('Missing name or state field');
+    if ('state' in body && !validateCompleteSessionState(state).valid) return invalid('Invalid session state');
+    if (hasName && !validateSessionName(body.name).valid) return invalid('Invalid name');
+    if (baseSeq !== undefined && (!Number.isSafeInteger(baseSeq) || baseSeq < 0)) return invalid('Invalid baseSeq');
+    if (body.envelopeV2 !== undefined && typeof body.envelopeV2 !== 'boolean') return invalid('Invalid envelope capability');
+    if (editId !== undefined && (!hasName || state || baseSeq === undefined ||
+        !parseEditId(editId)?.stream.startsWith('N'))) return invalid('Invalid title edit ID');
+    if (writeId !== undefined && (typeof writeId !== 'string' || !/^[0-9a-f]{24}$/.test(writeId) ||
+        request.method !== 'PUT' || baseSeq === undefined)) return invalid('Invalid write ID');
+    if (!isGridReceiptList(editIds) || (editIds.length && (baseSeq === undefined || request.method !== 'PUT'))) {
+      return invalid('Invalid grid edit IDs');
+    }
 
-      if (!body.state) {
-        return new Response(JSON.stringify({ error: 'Missing state in request body' }), {
-          status: 400,
-          headers: { 'Content-Type': 'application/json' },
-        });
+    const name = body.name?.trim() || null;
+    const candidate = state && this.mergeStateReplacement(state, body.envelopeV2);
+    const unchanged = !!(candidate && this.state && sameSavedGrid(this.state, candidate));
+    const conflict = () => Response.json({
+      error: 'Session has changed', serverSeq: this.serverSeq,
+    }, { status: 409 });
+    if (baseSeq !== undefined && baseSeq !== this.serverSeq) {
+      const retry = this.isLastWrite(writeId, baseSeq);
+      if (hasName && this.isLastWrite(editId, baseSeq) && name === this.sessionName) {
+        return Response.json({ id: sessionId, name, unchanged: true, serverSeq: this.serverSeq });
       }
-
-      const validation = validateCompleteSessionState(body.state);
-      if (!validation.valid) {
-        return new Response(JSON.stringify({
-          error: 'Validation failed',
-          details: validation.errors,
-        }), {
-          status: 400,
-          headers: { 'Content-Type': 'application/json' },
-        });
+      // Equal state at another revision may be the work of an independent
+      // author. Do not grant it any new command receipts.
+      if (hasName || !unchanged || baseSeq > this.serverSeq) return conflict();
+      return Response.json({ id: sessionId, unchanged, serverSeq: this.serverSeq, ...(retry && { writeId }) });
+    }
+    if (this.edits.conflicts(editIds, this.serverSeq)) return conflict();
+    if (candidate) {
+      const delta = this.edits.record(editIds);
+      if (unchanged && baseSeq !== undefined) {
+        if (delta.resolvedEditIds) await this.ctx.storage.put(delta);
+      } else {
+        this.state = candidate;
+        this.validateAndRepairState('restApiUpdate');
+        const serverSeq = this.serverSeq + 1;
+        await this.ctx.storage.put({ state: this.state, serverSeq, ...delta, ...this.writeReceipt(writeId) });
+        this.serverSeq = serverSeq;
+        for (const [ws, player] of this.players) this.sendSnapshotToClient(ws, player);
       }
-
-      // Update internal state, keeping collaborative fields the replacement
-      // does not carry (see mergeStateReplacement).
-      this.state = this.mergeStateReplacement(body.state);
-
-      // Validate and repair any invariant violations
-      this.validateAndRepairState('restApiUpdate');
-
-      // Save to DO storage (survives hibernation)
-      await this.ctx.storage.put('state', this.state);
-
-      // Save to KV (external persistence)
       await this.saveToKV();
       this.pendingKVSave = false;
-
-      // Broadcast snapshot to all connected clients so they see the update
-      if (this.players.size > 0) {
-        const snapshot: ServerMessage = {
-          type: 'snapshot',
-          state: this.state,
-          players: Array.from(this.players.values()),
-          playerId: 'rest-api', // Identify as REST API update
-          capabilities: [...SYNC_CAPABILITIES],
-          immutable: this.immutable,
-          snapshotTimestamp: Date.now(),
-          serverSeq: this.serverSeq,
-          playingPlayerIds: Array.from(this.playingPlayers),
-        };
-        this.broadcast(snapshot);
-      }
-
-      return new Response(JSON.stringify({
-        id: sessionId,
-        updatedAt: Date.now(),
-        trackCount: this.state.tracks.length,
-      }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    } catch (e) {
-      console.error(`[REST] Error updating state:`, e);
-      return new Response(JSON.stringify({
-        error: 'Invalid request body',
-        details: e instanceof Error ? e.message : String(e),
-      }), {
-        status: 400,
-        headers: { 'Content-Type': 'application/json' },
-      });
     }
+    if (hasName) await this.commitName(name, 'rest-api', { editId }, true);
+    return Response.json({
+      id: sessionId, updatedAt: Date.now(), serverSeq: this.serverSeq,
+      ...(hasName && { name }), ...(candidate && { trackCount: candidate.tracks.length }),
+      ...(unchanged && !hasName ? { unchanged: true } : { writeId }),
+    });
   }
 
   /**
@@ -762,13 +633,15 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
           scale: normalizeSessionScale(storedState.scale, 'legacy-session'),
         };
         // Still need to load immutable flag from KV (session metadata)
-        const session = await getSession(this.env, sessionId);
+        const session = await getSession(this.env, sessionId, false);
+        if (this.sessionName === undefined) this.sessionName = session?.name ?? null;
         this.immutable = session?.immutable ?? false;
         // Validate and repair state loaded from DO storage
         this.validateAndRepairState('loadFromDOStorage');
       } else {
         // FALLBACK: Load from KV (long-term external persistence)
-        const session = await getSession(this.env, sessionId);
+        const session = await getSession(this.env, sessionId, false);
+        if (this.sessionName === undefined) this.sessionName = session?.name ?? null;
         if (session) {
           this.state = {
             ...session.state,
@@ -794,8 +667,10 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
    * Handle WebSocket upgrade request
    */
   private async handleWebSocketUpgrade(request: Request, url: URL): Promise<Response> {
-    // Check player limit
-    if (this.players.size >= MAX_PLAYERS) {
+    this.pruneStaleConnections();
+    const requestedPlayerId = url.searchParams.get('playerId') || crypto.randomUUID();
+    const replacing = Array.from(this.players.values()).some(player => player.id === requestedPlayerId);
+    if (!replacing && this.players.size >= MAX_PLAYERS) {
       return new Response('Session full (max 10 players)', { status: 503 });
     }
 
@@ -814,8 +689,6 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
     // Create WebSocket pair
     const [client, server] = Object.values(new WebSocketPair());
 
-    // Ghost Avatar Fix: Parse playerId from query parameter or generate new one
-    const requestedPlayerId = url.searchParams.get('playerId') || crypto.randomUUID();
     const clientCapabilities = (url.searchParams.get('capabilities') ?? '')
       .split(',')
       .filter(Boolean);
@@ -825,9 +698,7 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
     for (const [ws, player] of this.players.entries()) {
       if (player.id === requestedPlayerId && ws !== server) {
         console.log(`[ZOMBIE] Closing zombie connection: player=${player.id}`);
-        ws.close(1000, 'Replaced by new connection');
-        this.players.delete(ws);
-        this.playerObservability.delete(ws);
+        this.retire(ws, 'Replaced by new connection');
       }
     }
 
@@ -905,36 +776,9 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
     this.players.set(server, playerInfo);
     this.playerObservability.set(server, observability);
 
-    // Return the WebSocket response first, then send initial data
-    // Note: We need to queue the initial messages to be sent after the handshake completes
-    // Using queueMicrotask to ensure we return the response first
-    queueMicrotask(() => {
-      try {
-        // Send initial snapshot to the new player
-        // Phase 21.5: Include timestamp for staleness checking
-        // Phase 22: Include playingPlayerIds for presence indicators
-        const snapshot: ServerMessage = {
-          type: 'snapshot',
-          state: this.state!,
-          players: Array.from(this.players.values()),
-          playerId,
-          capabilities: [...SYNC_CAPABILITIES],
-          immutable: this.immutable,  // Phase 21: Include immutable flag for frontend
-          snapshotTimestamp: Date.now(),  // Phase 21.5: For client staleness check
-          serverSeq: this.serverSeq,  // Phase 26: For selective mutation clearing
-          playingPlayerIds: Array.from(this.playingPlayers),  // Phase 22: Who's playing
-        };
-        server.send(JSON.stringify(snapshot));
-
-        // Broadcast player joined to others
-        this.broadcast({
-          type: 'player_joined',
-          player: playerInfo,
-        }, server);
-      } catch (e) {
-        console.error(`[WS] session=${this.sessionId} player=${playerId} Error sending initial messages:`, e);
-      }
-    });
+    if (this.sendSnapshotToClient(server, playerInfo)) {
+      this.broadcast({ type: 'player_joined', player: playerInfo }, server);
+    }
 
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -943,6 +787,10 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
    * Handle WebSocket message (hibernation-compatible)
    */
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    return this.ordered(() => this.consume(ws, message));
+  }
+
+  private async consume(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
     // Ghost Avatar Fix: Prune stale connections on activity
     this.pruneStaleConnections();
 
@@ -965,7 +813,7 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
     const messageSize = typeof message === 'string' ? message.length : message.byteLength;
     if (messageSize > MAX_MESSAGE_SIZE) {
       console.error(`[WS] session=${this.sessionId} player=${player.id} Message too large: ${messageSize} bytes (max ${MAX_MESSAGE_SIZE})`);
-      ws.send(JSON.stringify({ type: 'error', message: 'Message too large' }));
+      this.sendTo(ws, { type: 'error', message: 'Message too large' });
       return;
     }
 
@@ -977,9 +825,10 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
     let msg: ClientMessage;
     try {
       msg = JSON.parse(typeof message === 'string' ? message : new TextDecoder().decode(message));
+      if (!msg || typeof msg.type !== 'string') throw new Error('Invalid message');
     } catch {
       console.error(`[WS] session=${this.sessionId} player=${player.id} Invalid JSON message`);
-      ws.send(JSON.stringify({ type: 'error', message: 'Invalid JSON' }));
+      this.sendTo(ws, { type: 'error', message: 'Invalid JSON' });
       return;
     }
 
@@ -999,16 +848,28 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
     // If client's last acknowledged seq is far behind serverSeq, push a snapshot
     if (typeof msg.ack === 'number' && msg.ack >= 0) {
       const ackGap = this.serverSeq - msg.ack;
-      if (ackGap > ACK_GAP_THRESHOLD) {
+      if (ackGap < 0 || ackGap > ACK_GAP_THRESHOLD) {
         // Observability 2.0: Track proactive sync (server-initiated recovery)
         const obs = this.playerObservability.get(ws);
         if (obs) {
           obs.syncRequestCount++;
         }
-        this.sendSnapshotToClient(ws, player);
+        if (!this.sendSnapshotToClient(ws, player)) return;
       }
     }
-    ws.serializeAttachment(player);
+    this.attach(ws, player);
+    if (msg.editId !== undefined) {
+      const stream = parseEditId(msg.editId)?.stream;
+      if (!stream || READONLY_MESSAGE_TYPES.has(msg.type as never) ||
+          stream.startsWith('N') !== (msg.type === 'set_session_name')) {
+        this.sendTo(ws, { type: 'error', message: 'Invalid edit ID', clientSeq: msg.seq });
+        return;
+      }
+      if (this.edits.covers(msg.editId)) {
+        this.sendSnapshotToClient(ws, player);
+        return;
+      }
+    }
 
     // Phase 21 CENTRALIZED CHECK: Reject all mutations on published (immutable) sessions
     // This single check protects ALL mutation handlers - no per-handler checks needed
@@ -1025,95 +886,101 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
         const authoritativeTrack = typeof candidate.trackId === 'string'
           ? this.state?.tracks.find(track => track.id === candidate.trackId)
           : undefined;
-        ws.send(JSON.stringify({
+        this.sendTo(ws, {
           type: 'mutation_rejected',
           operationId: candidate.operationId,
           code: 'SESSION_PUBLISHED',
           message: 'This session is published and cannot be edited. Remix it to create an editable copy.',
           ...(typeof candidate.trackId === 'string' ? { trackId: candidate.trackId } : {}),
           ...(authoritativeTrack ? { authoritativeTrack } : {}),
-          clientSeq: msg.seq,
-        } satisfies ServerMessage));
+          clientSeq: msg.seq, editId: msg.editId,
+        });
       } else {
-        ws.send(JSON.stringify({
+        this.sendTo(ws, {
           type: 'error',
           code: 'SESSION_PUBLISHED',
           message: 'This session is published and cannot be edited. Remix it to create an editable copy.',
-        }));
+          clientSeq: msg.seq, editId: msg.editId,
+        });
       }
       return;
     }
 
     // Handle message based on type
+    await this.dispatch(ws, player, msg);
+    // Legacy handlers can return early without applying a mutation. Modern
+    // identified edits always need a terminal outcome for replay and saves.
+    if (msg.editId && !this.edits.covers(msg.editId)) await this.rejectEdit(ws, player, msg);
+  }
+
+  private async dispatch(ws: WebSocket, player: PlayerInfo, msg: ClientMessage): Promise<void> {
     switch (msg.type) {
       case 'toggle_step':
-        this.handleToggleStep(ws, player, msg);
+        await this.handleToggleStep(ws, player, msg);
         break;
       case 'set_tempo':
-        this.handleSetTempo(ws, player, msg);
+        await this.handleSetTempo(ws, player, msg);
         break;
       case 'set_swing':
-        this.handleSetSwing(ws, player, msg);
+        await this.handleSetSwing(ws, player, msg);
         break;
       case 'mute_track':
-        this.handleMuteTrack(ws, player, msg);
-        break;
       case 'solo_track':
-        this.handleSoloTrack(ws, player, msg);
+        // The listener owns their mix. Never write it into the room.
         break;
       case 'set_parameter_lock':
-        this.handleSetParameterLock(ws, player, msg);
+        await this.handleSetParameterLock(ws, player, msg);
         break;
       case 'add_track':
-        this.handleAddTrack(ws, player, msg);
+        await this.handleAddTrack(ws, player, msg);
         break;
       case 'delete_track':
-        this.handleDeleteTrack(ws, player, msg);
+        await this.handleDeleteTrack(ws, player, msg);
         break;
       case 'clear_track':
-        this.handleClearTrack(ws, player, msg);
+        await this.handleClearTrack(ws, player, msg);
         break;
       case 'copy_sequence':
-        this.handleCopySequence(ws, player, msg);
+        await this.handleCopySequence(ws, player, msg);
         break;
       case 'set_track_instrument':
-        this.handleSetTrackInstrument(ws, player, msg);
+        await this.handleSetTrackInstrument(ws, player, msg);
         break;
       case 'set_track_sample':
-        this.handleSetTrackSample(ws, player, msg);
+        await this.handleSetTrackSample(ws, player, msg);
         break;
       case 'set_track_volume':
-        this.handleSetTrackVolume(ws, player, msg);
+        await this.handleSetTrackVolume(ws, player, msg);
         break;
       case 'set_track_pan':
-        this.handleSetTrackPan(ws, player, msg);
+        await this.handleSetTrackPan(ws, player, msg);
         break;
       case 'set_track_transpose':
-        this.handleSetTrackTranspose(ws, player, msg);
+        await this.handleSetTrackTranspose(ws, player, msg);
         break;
       case 'set_track_step_count':
-        this.handleSetTrackStepCount(ws, player, msg);
+        await this.handleSetTrackStepCount(ws, player, msg);
         break;
       case 'set_track_swing':
-        this.handleSetTrackSwing(ws, player, msg);
+        await this.handleSetTrackSwing(ws, player, msg);
         break;
       case 'set_effects':
-        this.handleSetEffects(ws, player, msg);
+        await this.handleSetEffects(ws, player, msg);
         break;
       case 'set_scale':
-        this.handleSetScale(ws, player, msg);
+        await this.handleSetScale(ws, player, msg);
         break;
       case 'set_fm_params':
-        this.handleSetFMParams(ws, player, msg);
+        await this.handleSetFMParams(ws, player, msg);
         break;
       case 'set_track_envelope':
-        this.handleSetTrackEnvelope(ws, player, msg);
+        await this.handleSetTrackEnvelope(ws, player, msg);
         break;
       case 'set_track_envelope_time_unit':
-        this.handleSetTrackEnvelopeTimeUnit(ws, player, msg);
+        await this.handleSetTrackEnvelopeTimeUnit(ws, player, msg);
         break;
       case 'set_track_gate':
-        this.handleSetTrackGate(ws, player, msg);
+        await this.handleSetTrackGate(ws, player, msg);
         break;
       case 'set_track_envelope_v2':
         await this.handleSetTrackEnvelopeV2(ws, player, msg);
@@ -1131,7 +998,7 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
         await this.handleSetEnvelopeLockV2(ws, player, msg);
         break;
       case 'move_sequence':
-        this.handleMoveSequence(ws, player, msg);
+        await this.handleMoveSequence(ws, player, msg);
         break;
       case 'play':
         this.handlePlay(ws, player);
@@ -1152,47 +1019,47 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
         this.handleCursorMove(ws, player, msg);
         break;
       case 'set_session_name':
-        this.handleSetSessionName(ws, player, msg);
+        await this.handleSetSessionName(ws, player, msg);
         break;
       // Phase 31F: Batch operations for multi-select
       case 'batch_clear_steps':
-        this.handleBatchClearSteps(ws, player, msg);
+        await this.handleBatchClearSteps(ws, player, msg);
         break;
       case 'batch_set_parameter_locks':
-        this.handleBatchSetParameterLocks(ws, player, msg);
+        await this.handleBatchSetParameterLocks(ws, player, msg);
         break;
       // Phase 31G: Loop selection
       case 'set_loop_region':
-        this.handleSetLoopRegion(ws, player, msg);
+        await this.handleSetLoopRegion(ws, player, msg);
         break;
       // Phase 31G: Track reorder (drag and drop)
       case 'reorder_tracks':
-        this.handleReorderTracks(ws, player, msg);
+        await this.handleReorderTracks(ws, player, msg);
         break;
       // Phase 32: Pattern operations (sync fix)
       case 'rotate_pattern':
-        this.handleRotatePattern(ws, player, msg);
+        await this.handleRotatePattern(ws, player, msg);
         break;
       case 'invert_pattern':
-        this.handleInvertPattern(ws, player, msg);
+        await this.handleInvertPattern(ws, player, msg);
         break;
       case 'reverse_pattern':
-        this.handleReversePattern(ws, player, msg);
+        await this.handleReversePattern(ws, player, msg);
         break;
       case 'mirror_pattern':
-        this.handleMirrorPattern(ws, player, msg);
+        await this.handleMirrorPattern(ws, player, msg);
         break;
       case 'euclidean_fill':
-        this.handleEuclideanFill(ws, player, msg);
+        await this.handleEuclideanFill(ws, player, msg);
         break;
       case 'set_track_name':
-        this.handleSetTrackName(ws, player, msg);
+        await this.handleSetTrackName(ws, player, msg);
         break;
       default:
         // Rolling deploys may send a message this worker version does not know.
         // Reject it without throwing out the Durable Object connection.
         console.warn(`[WS] Ignoring unsupported client message type: ${(msg as { type?: string }).type ?? 'unknown'}`);
-        ws.send(JSON.stringify({ type: 'error', message: 'Unsupported client message for this server version' } satisfies ServerMessage));
+        if (!(msg as MessageSequence).editId) this.sendTo(ws, { type: 'error', message: 'Unsupported client message for this server version' });
     }
   }
 
@@ -1200,6 +1067,10 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
    * Handle WebSocket close (hibernation-compatible)
    */
   async webSocketClose(ws: WebSocket, code: number, _reason: string, _wasClean: boolean): Promise<void> {
+    return this.ordered(() => this.onClose(ws, code));
+  }
+
+  private async onClose(ws: WebSocket, code: number): Promise<void> {
     const player = this.players.get(ws);
 
     // Observability 2.0: emit the ws_session wide event before teardown. This is
@@ -1293,7 +1164,7 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
    * exactly the divergence this prevents. Caller-specific work (close emits a
    * ws_session event; error logs) runs in the handler before calling this.
    */
-  private async teardownConnection(ws: WebSocket): Promise<void> {
+  private removePresence(ws: WebSocket): void {
     const player = this.players.get(ws);
 
     this.players.delete(ws);
@@ -1316,9 +1187,10 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
         playerId: player.id,
       });
     }
+  }
 
-    // Phase 26: Flush pending KV save when the last connection goes away. This
-    // prevents stale snapshots after DO hibernation/eviction.
+  private async teardownConnection(ws: WebSocket): Promise<void> {
+    this.removePresence(ws);
     if (this.players.size === 0) {
       await this.flushPendingKVSave();
     }
@@ -1332,7 +1204,7 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
     console.error(`[WS] error session=${this.sessionId} player=${player?.id}`, error);
 
     // Shared teardown — identical to webSocketClose() so the two cannot diverge.
-    await this.teardownConnection(ws);
+    await this.ordered(() => this.teardownConnection(ws));
   }
 
   // ==================== Message Handlers ====================
@@ -1371,9 +1243,10 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
     // Toggle the step
     const newValue = !track.steps[msg.step];
     track.steps[msg.step] = newValue;
+    if (!newValue) track.parameterLocks[msg.step] = null;
 
     // Phase 27: Persist to DO storage immediately (hybrid persistence)
-    await this.persistToDoStorage();
+    await this.persistToDoStorage(msg);
 
     // Broadcast to all (including sender for confirmation)
     // Phase 26: Pass clientSeq for mutation delivery confirmation
@@ -1383,7 +1256,7 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
       step: msg.step,
       value: newValue,
       playerId: player.id,
-    }, undefined, msg.seq);
+    }, undefined, msg);
 
     // Phase 27: KV is written on disconnect, not per-mutation (hybrid persistence)
   }
@@ -1425,35 +1298,6 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
     }),
   });
 
-  // Migrated to use createTrackMutationHandler factory
-  private handleMuteTrack = createTrackMutationHandler<
-    { trackId: string; muted: boolean },
-    ServerMessage
-  >({
-    getTrackId: (msg) => msg.trackId,
-    mutate: (track, msg) => { track.muted = msg.muted; },
-    toBroadcast: (msg, playerId) => ({
-      type: 'track_muted',
-      trackId: msg.trackId,
-      muted: msg.muted,
-      playerId,
-    }),
-  });
-
-  private handleSoloTrack = createTrackMutationHandler<
-    { trackId: string; soloed: boolean },
-    ServerMessage
-  >({
-    getTrackId: (msg) => msg.trackId,
-    mutate: (track, msg) => { track.soloed = msg.soloed; },
-    toBroadcast: (msg, playerId) => ({
-      type: 'track_soloed',
-      trackId: msg.trackId,
-      soloed: msg.soloed,
-      playerId,
-    }),
-  });
-
   // Phase 26 BUG-10: Added parameter lock validation
   private handleSetParameterLock = createTrackMutationHandler<
     { trackId: string; step: number; lock: ParameterLock | null },
@@ -1485,41 +1329,22 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
     msg: { type: 'add_track'; track: SessionTrack; seq?: number }
   ): Promise<void> {
     if (!this.state) return;
-    if (this.state.tracks.length >= 16) return; // Max tracks
-
-    // Check for duplicate track ID to prevent corruption
-    // BUG-09 FIX: Even for duplicates, broadcast to confirm client's pending mutation
-    if (this.state.tracks.some(t => t.id === msg.track.id)) {
-      // Track duplicate ops for observability
+    if (!msg.track || typeof msg.track.id !== 'string') return;
+    const existing = this.state.tracks.find(t => t.id === msg.track.id);
+    if (existing) {
       const obs = this.playerObservability.get(ws);
-      if (obs) {
-        obs.duplicateOpsHandled++;
-      }
-      // Broadcast anyway so client can confirm mutation
-      this.broadcast({
-        type: 'track_added',
-        track: msg.track,
-        playerId: player.id,
-      }, undefined, msg.seq);
-      return;
+      if (obs) obs.duplicateOpsHandled++;
+      await this.persistToDoStorage(msg, 1, false);
+    } else {
+      if (this.state.tracks.length >= 16) return;
+      const track = { ...msg.track, muted: false, soloed: false };
+      if (!validateCompleteSessionState({ ...this.state, tracks: [track] }).valid) return;
+      this.state.tracks.push(track);
+      this.validateAndRepairState('handleAddTrack');
+      await this.persistToDoStorage(msg);
     }
-
-    this.state.tracks.push(msg.track);
-
-    // Validate state after mutation
-    this.validateAndRepairState('handleAddTrack');
-
-    // Phase 27: Persist to DO storage immediately (hybrid persistence)
-    await this.persistToDoStorage();
-
-    // Phase 26: Pass clientSeq for mutation delivery confirmation
-    this.broadcast({
-      type: 'track_added',
-      track: msg.track,
-      playerId: player.id,
-    }, undefined, msg.seq);
-
-    // Phase 27: KV is written on disconnect, not per-mutation (hybrid persistence)
+    const track = existing ?? this.state.tracks.find(t => t.id === msg.track.id)!;
+    this.broadcast({ type: 'track_added', track, playerId: player.id }, undefined, msg);
   }
 
   private async handleDeleteTrack(
@@ -1541,11 +1366,12 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
         obs.duplicateOpsHandled++;
       }
       // Broadcast anyway so client can confirm mutation
+      await this.persistToDoStorage(msg, 1, false);
       this.broadcast({
         type: 'track_deleted',
         trackId: msg.trackId,
         playerId: player.id,
-      }, undefined, msg.seq);
+      }, undefined, msg);
       return;
     }
 
@@ -1555,14 +1381,14 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
     this.validateAndRepairState('handleDeleteTrack');
 
     // Phase 27: Persist to DO storage immediately (hybrid persistence)
-    await this.persistToDoStorage();
+    await this.persistToDoStorage(msg);
 
     // Phase 26: Pass clientSeq for mutation delivery confirmation
     this.broadcast({
       type: 'track_deleted',
       trackId: msg.trackId,
       playerId: player.id,
-    }, undefined, msg.seq);
+    }, undefined, msg);
 
     // Phase 27: KV is written on disconnect, not per-mutation (hybrid persistence)
   }
@@ -1585,14 +1411,14 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
     this.validateAndRepairState('handleClearTrack');
 
     // Phase 27: Persist to DO storage immediately (hybrid persistence)
-    await this.persistToDoStorage();
+    await this.persistToDoStorage(msg);
 
     // Phase 26: Pass clientSeq for mutation delivery confirmation
     this.broadcast({
       type: 'track_cleared',
       trackId: msg.trackId,
       playerId: player.id,
-    }, undefined, msg.seq);
+    }, undefined, msg);
 
     // Phase 27: KV is written on disconnect, not per-mutation (hybrid persistence)
   }
@@ -1620,7 +1446,7 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
     this.validateAndRepairState('handleCopySequence');
 
     // Phase 27: Persist to DO storage immediately (hybrid persistence)
-    await this.persistToDoStorage();
+    await this.persistToDoStorage(msg);
 
     // Phase 26: Broadcast the copied sequence to all clients
     this.broadcast({
@@ -1631,7 +1457,7 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
       parameterLocks: toTrack.parameterLocks,
       stepCount: toTrack.stepCount ?? DEFAULT_STEP_COUNT,
       playerId: player.id,
-    }, undefined, msg.seq);
+    }, undefined, msg);
 
     // Phase 27: KV is written on disconnect, not per-mutation (hybrid persistence)
   }
@@ -1649,7 +1475,10 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
 
     const fromTrack = this.state.tracks.find(t => t.id === msg.fromTrackId);
     const toTrack = this.state.tracks.find(t => t.id === msg.toTrackId);
-    if (!fromTrack || !toTrack) return;
+    if (!fromTrack || !toTrack || fromTrack === toTrack) {
+      await this.rejectEdit(ws, player, msg);
+      return;
+    }
 
     // Copy steps, parameterLocks, and stepCount from source to target
     toTrack.steps = [...fromTrack.steps];
@@ -1664,7 +1493,7 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
     this.validateAndRepairState('handleMoveSequence');
 
     // Phase 27: Persist to DO storage immediately (hybrid persistence)
-    await this.persistToDoStorage();
+    await this.persistToDoStorage(msg);
 
     this.broadcast({
       type: 'sequence_moved',
@@ -1674,7 +1503,7 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
       parameterLocks: toTrack.parameterLocks,
       stepCount: toTrack.stepCount ?? DEFAULT_STEP_COUNT,
       playerId: player.id,
-    }, undefined, msg.seq);
+    }, undefined, msg);
 
     // Phase 27: KV is written on disconnect, not per-mutation (hybrid persistence)
   }
@@ -1688,22 +1517,20 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
     player: PlayerInfo,
     msg: { type: 'set_session_name'; name: string; seq?: number }
   ): Promise<void> {
+    if (typeof msg.name !== 'string' || !validateSessionName(msg.name).valid) return;
+    await this.commitName(msg.name.trim() || null, player.id, msg);
+  }
+
+  private async commitName(name: string | null, playerId: string, msg: MessageSequence, http = false) {
     if (!this.sessionId) return;
-
-    // Sanitize name: trim, limit length
-    const sanitizedName = msg.name.trim().slice(0, 100) || null;
-
-    // Update in KV (async - don't block WebSocket response)
-    updateSessionName(this.env, this.sessionId, sanitizedName).catch(e => {
-      console.error(`[WS] Failed to update session name in KV: session=${this.sessionId}`, e);
+    await this.ctx.storage.put({
+      sessionName: name, serverSeq: this.serverSeq + 1,
+      ...this.edits.record(msg.editId ? [msg.editId] : []),
+      ...(http && this.writeReceipt(msg.editId)),
     });
-
-    // Broadcast to all clients
-    this.broadcast({
-      type: 'session_name_changed',
-      name: sanitizedName ?? '',
-      playerId: player.id,
-    }, undefined, msg.seq);
+    this.sessionName = name;
+    this.broadcast({ type: 'session_name_changed', name: name ?? '', playerId }, undefined, msg);
+    await updateSessionName(this.env, this.sessionId, name);
   }
 
   /**
@@ -1720,6 +1547,7 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
     const track = this.state.tracks.find(t => t.id === msg.trackId);
     if (!track) return;
 
+    if (!Array.isArray(msg.steps)) return;
     // Validate and apply each step change
     const clearedSteps: number[] = [];
     for (const step of msg.steps) {
@@ -1737,13 +1565,9 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
       }
     }
 
-    if (clearedSteps.length === 0) return; // Nothing changed
-
     // Validate state after mutation
-    this.validateAndRepairState('handleBatchClearSteps');
-
-    // Phase 27: Persist to DO storage immediately (hybrid persistence)
-    await this.persistToDoStorage();
+    if (clearedSteps.length) this.validateAndRepairState('handleBatchClearSteps');
+    await this.persistToDoStorage(msg, 1, clearedSteps.length > 0);
 
     // Phase 26: Pass clientSeq for mutation delivery confirmation
     this.broadcast({
@@ -1751,7 +1575,7 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
       trackId: msg.trackId,
       steps: clearedSteps,
       playerId: player.id,
-    }, undefined, msg.seq);
+    }, undefined, msg);
   }
 
   /**
@@ -1768,6 +1592,7 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
     const track = this.state.tracks.find(t => t.id === msg.trackId);
     if (!track) return;
 
+    if (!Array.isArray(msg.locks) || msg.locks.some(item => !item || typeof item !== 'object')) return;
     // Validate and apply each p-lock change
     const appliedLocks: { step: number; lock: ParameterLock }[] = [];
     for (const { step, lock } of msg.locks) {
@@ -1787,13 +1612,16 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
       }
     }
 
-    if (appliedLocks.length === 0) return; // Nothing changed
+    if (appliedLocks.length === 0) {
+      await this.rejectEdit(ws, player, msg);
+      return;
+    }
 
     // Validate state after mutation
     this.validateAndRepairState('handleBatchSetParameterLocks');
 
     // Phase 27: Persist to DO storage immediately (hybrid persistence)
-    await this.persistToDoStorage();
+    await this.persistToDoStorage(msg);
 
     // Phase 26: Pass clientSeq for mutation delivery confirmation
     this.broadcast({
@@ -1801,7 +1629,8 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
       trackId: msg.trackId,
       locks: appliedLocks,
       playerId: player.id,
-    }, undefined, msg.seq);
+    }, undefined, msg);
+    if (appliedLocks.length !== msg.locks.length) this.sendSnapshotToClient(ws, player);
   }
 
   /**
@@ -1834,14 +1663,14 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
     this.validateAndRepairState('handleSetLoopRegion');
 
     // Phase 27: Persist to DO storage immediately (hybrid persistence)
-    await this.persistToDoStorage();
+    await this.persistToDoStorage(msg);
 
     // Broadcast to all players
     this.broadcast({
       type: 'loop_region_changed',
       region: this.state.loopRegion ?? null,
       playerId: player.id,
-    }, undefined, msg.seq);
+    }, undefined, msg);
   }
 
   /**
@@ -1883,7 +1712,7 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
     this.validateAndRepairState('handleReorderTracks');
 
     // Phase 27: Persist to DO storage immediately (hybrid persistence)
-    await this.persistToDoStorage();
+    await this.persistToDoStorage(msg);
 
     // Broadcast to all players with trackId (not fromIndex)
     this.broadcast({
@@ -1891,7 +1720,7 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
       trackId,
       toIndex,
       playerId: player.id,
-    }, undefined, msg.seq);
+    }, undefined, msg);
   }
 
   // ============================================================================
@@ -1915,7 +1744,7 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
     track.parameterLocks = rotate(track.parameterLocks, stepCount);
 
     this.validateAndRepairState('handleRotatePattern');
-    await this.persistToDoStorage();
+    await this.persistToDoStorage(msg);
 
     this.broadcast({
       type: 'pattern_rotated',
@@ -1925,7 +1754,7 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
       parameterLocks: track.parameterLocks,
       stepCount,
       playerId: player.id,
-    }, undefined, msg.seq);
+    }, undefined, msg);
   }
 
   private async handleInvertPattern(
@@ -1952,7 +1781,7 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
     track.parameterLocks = newLocks;
 
     this.validateAndRepairState('handleInvertPattern');
-    await this.persistToDoStorage();
+    await this.persistToDoStorage(msg);
 
     this.broadcast({
       type: 'pattern_inverted',
@@ -1961,7 +1790,7 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
       parameterLocks: track.parameterLocks,
       stepCount,
       playerId: player.id,
-    }, undefined, msg.seq);
+    }, undefined, msg);
   }
 
   private async handleReversePattern(
@@ -1979,7 +1808,7 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
     track.parameterLocks = reversePattern(track.parameterLocks, stepCount);
 
     this.validateAndRepairState('handleReversePattern');
-    await this.persistToDoStorage();
+    await this.persistToDoStorage(msg);
 
     this.broadcast({
       type: 'pattern_reversed',
@@ -1988,7 +1817,7 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
       parameterLocks: track.parameterLocks,
       stepCount,
       playerId: player.id,
-    }, undefined, msg.seq);
+    }, undefined, msg);
   }
 
   private async handleMirrorPattern(
@@ -2006,7 +1835,7 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
     track.parameterLocks = mirrorPattern(track.parameterLocks, stepCount, msg.direction);
 
     this.validateAndRepairState('handleMirrorPattern');
-    await this.persistToDoStorage();
+    await this.persistToDoStorage(msg);
 
     this.broadcast({
       type: 'pattern_mirrored',
@@ -2016,7 +1845,7 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
       parameterLocks: track.parameterLocks,
       stepCount,
       playerId: player.id,
-    }, undefined, msg.seq);
+    }, undefined, msg);
   }
 
   private async handleEuclideanFill(
@@ -2041,7 +1870,7 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
     track.parameterLocks = locks;
 
     this.validateAndRepairState('handleEuclideanFill');
-    await this.persistToDoStorage();
+    await this.persistToDoStorage(msg);
 
     this.broadcast({
       type: 'euclidean_filled',
@@ -2051,7 +1880,7 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
       parameterLocks: track.parameterLocks,
       stepCount,
       playerId: player.id,
-    }, undefined, msg.seq);
+    }, undefined, msg);
   }
 
   private async handleSetTrackName(
@@ -2071,14 +1900,14 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
     track.name = sanitizedName;
 
     this.validateAndRepairState('handleSetTrackName');
-    await this.persistToDoStorage();
+    await this.persistToDoStorage(msg);
 
     this.broadcast({
       type: 'track_name_set',
       trackId: msg.trackId,
       name: sanitizedName,
       playerId: player.id,
-    }, undefined, msg.seq);
+    }, undefined, msg);
   }
 
   /**
@@ -2120,8 +1949,8 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
     if (result.changed) {
       this.state = result.state;
       this.validateAndRepairState('handleSetTrackInstrument');
-      await this.persistToDoStorage();
     }
+    await this.persistToDoStorage(msg, 1, result.changed);
 
     // Always answer with the rollout-compatible envelope, even when a direct
     // client used the new request type. One such request is broadcast to every
@@ -2132,7 +1961,7 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
       sampleId: msg.sampleId,
       name: result.track.name,
       playerId: player.id,
-    }, undefined, msg.seq);
+    }, undefined, msg);
   }
 
   /** Rolling-deploy alias; the caller-supplied name is never trusted. */
@@ -2248,7 +2077,7 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
     // This preserves user data when reducing stepCount (non-destructive editing)
 
     // Phase 27: Persist to DO storage immediately (hybrid persistence)
-    await this.persistToDoStorage();
+    await this.persistToDoStorage(msg);
 
     // Phase 26: Pass clientSeq for mutation delivery confirmation
     this.broadcast({
@@ -2256,7 +2085,7 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
       trackId: msg.trackId,
       stepCount: msg.stepCount,
       playerId: player.id,
-    }, undefined, msg.seq);
+    }, undefined, msg);
 
     // Phase 27: KV is written on disconnect, not per-mutation (hybrid persistence)
   }
@@ -2336,14 +2165,14 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
     this.state.effects = validatedEffects;
 
     // Phase 27: Persist to DO storage immediately (hybrid persistence)
-    await this.persistToDoStorage();
+    await this.persistToDoStorage(msg);
 
     // Phase 26: Pass clientSeq for mutation delivery confirmation
     this.broadcast({
       type: 'effects_changed',
       effects: validatedEffects,
       playerId: player.id,
-    }, undefined, msg.seq);
+    }, undefined, msg);
 
     // Phase 27: KV is written on disconnect, not per-mutation (hybrid persistence)
   }
@@ -2384,14 +2213,14 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
     this.state.scale = validatedScale;
 
     // Phase 27: Persist to DO storage immediately (hybrid persistence)
-    await this.persistToDoStorage();
+    await this.persistToDoStorage(msg);
 
     // Phase 26: Pass clientSeq for mutation delivery confirmation
     this.broadcast({
       type: 'scale_changed',
       scale: validatedScale,
       playerId: player.id,
-    }, undefined, msg.seq);
+    }, undefined, msg);
 
     // Phase 27: KV is written on disconnect, not per-mutation (hybrid persistence)
   }
@@ -2427,7 +2256,7 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
     track.fmParams = validatedFMParams;
 
     // Phase 27: Persist to DO storage immediately (hybrid persistence)
-    await this.persistToDoStorage();
+    await this.persistToDoStorage(msg);
 
     // Phase 26: Pass clientSeq for mutation delivery confirmation
     this.broadcast({
@@ -2435,7 +2264,7 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
       trackId: msg.trackId,
       fmParams: validatedFMParams,
       playerId: player.id,
-    }, undefined, msg.seq);
+    }, undefined, msg);
 
     // Phase 27: KV is written on disconnect, not per-mutation (hybrid persistence)
   }
@@ -2500,11 +2329,11 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
     return JSON.stringify([player.id, operationId]);
   }
 
-  private replayEnvelopeV2Operation(
+  private async replayEnvelopeV2Operation(
     ws: WebSocket,
     player: PlayerInfo,
     msg: EnvelopeV2ClientMessage,
-  ): boolean {
+  ): Promise<boolean> {
     if (typeof msg.operationId !== 'string') return false;
     const result = this.envelopeV2OperationResults.get(
       this.envelopeV2OperationKey(player, msg.operationId)
@@ -2512,7 +2341,18 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
     if (!result) return false;
     const obs = this.playerObservability.get(ws);
     if (obs) obs.duplicateOpsHandled++;
-    ws.send(JSON.stringify({ ...result, clientSeq: msg.seq }));
+    if (msg.editId) {
+      const delta = result.type === 'mutation_rejected'
+        ? this.edits.reject(msg.editId, this.serverSeq) : this.edits.record([msg.editId]);
+      await this.ctx.storage.put(delta);
+      if (result.type !== 'mutation_rejected') {
+        this.sendSnapshotToClient(ws, player);
+        return true;
+      }
+    }
+    if (this.sendTo(ws, { ...result, clientSeq: msg.seq, editId: msg.editId }) && msg.editId) {
+      this.sendSnapshotToClient(ws, player);
+    }
     return true;
   }
 
@@ -2562,7 +2402,10 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
     if (typeof msg.operationId === 'string' && ENVELOPE_V2_OPERATION_ID.test(operationId)) {
       await this.rememberEnvelopeV2Operation(player, operationId, response);
     }
-    ws.send(JSON.stringify({ ...response, clientSeq: msg.seq }));
+    if (msg.editId) await this.ctx.storage.put(this.edits.reject(msg.editId, this.serverSeq));
+    if (this.sendTo(ws, { ...response, clientSeq: msg.seq, editId: msg.editId }) && msg.editId) {
+      this.sendSnapshotToClient(ws, player);
+    }
   }
 
   private async prepareEnvelopeV2Mutation(
@@ -2602,9 +2445,9 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
     response: ServerMessage,
   ): Promise<void> {
     this.validateAndRepairState(msg.type);
-    await this.persistToDoStorage();
+    await this.persistToDoStorage(msg);
     await this.rememberEnvelopeV2Operation(player, msg.operationId, response);
-    this.broadcast(response, undefined, msg.seq);
+    this.broadcast(response, undefined, msg);
   }
 
   private async handleSetTrackEnvelopeV2(
@@ -2612,7 +2455,7 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
     player: PlayerInfo,
     msg: Extract<ClientMessage, { type: 'set_track_envelope_v2' }>,
   ): Promise<void> {
-    if (this.replayEnvelopeV2Operation(ws, player, msg)) return;
+    if (await this.replayEnvelopeV2Operation(ws, player, msg)) return;
     const track = await this.prepareEnvelopeV2Mutation(ws, player, msg);
     if (!track) return;
 
@@ -2649,7 +2492,7 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
     player: PlayerInfo,
     msg: Extract<ClientMessage, { type: 'convert_track_envelope_units_v2' }>,
   ): Promise<void> {
-    if (this.replayEnvelopeV2Operation(ws, player, msg)) return;
+    if (await this.replayEnvelopeV2Operation(ws, player, msg)) return;
     const track = await this.prepareEnvelopeV2Mutation(ws, player, msg);
     if (!track || !this.state) return;
     if (msg.targetUnit !== 'seconds' && msg.targetUnit !== 'steps') {
@@ -2687,7 +2530,7 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
     player: PlayerInfo,
     msg: Extract<ClientMessage, { type: 'set_track_sample_playback_mode_v2' }>,
   ): Promise<void> {
-    if (this.replayEnvelopeV2Operation(ws, player, msg)) return;
+    if (await this.replayEnvelopeV2Operation(ws, player, msg)) return;
     const track = await this.prepareEnvelopeV2Mutation(ws, player, msg);
     if (!track) return;
     if (msg.mode === null) delete track.samplePlaybackMode;
@@ -2719,7 +2562,7 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
     player: PlayerInfo,
     msg: Extract<ClientMessage, { type: 'set_track_gate_v2' }>,
   ): Promise<void> {
-    if (this.replayEnvelopeV2Operation(ws, player, msg)) return;
+    if (await this.replayEnvelopeV2Operation(ws, player, msg)) return;
     const track = await this.prepareEnvelopeV2Mutation(ws, player, msg);
     if (!track) return;
     if (!isValidNumber(msg.gate)) {
@@ -2758,7 +2601,7 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
     player: PlayerInfo,
     msg: Extract<ClientMessage, { type: 'set_envelope_lock_v2' }>,
   ): Promise<void> {
-    if (this.replayEnvelopeV2Operation(ws, player, msg)) return;
+    if (await this.replayEnvelopeV2Operation(ws, player, msg)) return;
     const track = await this.prepareEnvelopeV2Mutation(ws, player, msg);
     if (!track) return;
     if (!isValidIntegerInRange(msg.step, 0, track.parameterLocks.length - 1)) {
@@ -2799,6 +2642,7 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
   private handlePlay(ws: WebSocket, player: PlayerInfo): void {
     // Phase 22: Track per-player playback state
     this.playingPlayers.add(player.id);
+    this.attach(ws, player);
 
     // Observability 2.0: Track play count and start time
     const obs = this.playerObservability.get(ws);
@@ -2818,6 +2662,7 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
   private handleStop(ws: WebSocket, player: PlayerInfo): void {
     // Phase 22: Track per-player playback state
     this.playingPlayers.delete(player.id);
+    this.attach(ws, player);
 
     // Observability 2.0: Track total play time
     const obs = this.playerObservability.get(ws);
@@ -2855,7 +2700,8 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
       hashVersionState,
       envelopeHashTier,
     );
-    const serverHash = hashState(comparableCanonicalState);
+    const serverHash = hashState(comparableCanonicalState,
+      player.capabilities?.includes(ORDERED_HASH_CAPABILITY) ?? false);
 
     if (msg.hash !== serverHash) {
       // Track hash mismatches for observability
@@ -2868,13 +2714,13 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
         type: 'state_mismatch',
         serverHash,
       };
-      ws.send(JSON.stringify(response));
+      this.sendTo(ws, response);
     } else {
       // Send match confirmation so client can reset consecutive mismatch counter
       const response: ServerMessage = {
         type: 'state_hash_match',
       };
-      ws.send(JSON.stringify(response));
+      this.sendTo(ws, response);
     }
   }
 
@@ -2891,37 +2737,55 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
         obs.syncErrorCount++;
       }
     }
-    this.sendSnapshotToClient(ws, player, 'recovery');
+    this.sendSnapshotToClient(ws, player);
   }
 
   /**
    * Phase 26 BUG-02: Send snapshot to a specific client
    * Unified helper for initial connect, recovery requests, and proactive catch-up
    */
-  private sendSnapshotToClient(ws: WebSocket, player: PlayerInfo, _reason: 'recovery' | 'proactive' = 'recovery'): void {
-    if (!this.state) return;
-
-    // Track snapshots sent for observability (excluding initial connect)
+  private sendSnapshotToClient(ws: WebSocket, player: PlayerInfo): boolean {
+    if (!this.state) return false;
     const obs = this.playerObservability.get(ws);
-    if (obs) {
-      obs.snapshotsSentCount++;
-    }
+    if (obs) obs.snapshotsSentCount++;
+    return this.sendTo(ws, {
+      type: 'snapshot', state: this.state, players: Array.from(this.players.values()),
+      playerId: player.id, capabilities: [...SYNC_CAPABILITIES], immutable: this.immutable,
+      snapshotTimestamp: Date.now(), serverSeq: this.serverSeq, sessionName: this.sessionName,
+      playingPlayerIds: Array.from(this.playingPlayers), resolvedEditIds: this.edits.snapshot(),
+    });
+  }
 
-    const players = Array.from(this.players.values());
-    // Phase 21.5: Include timestamp for staleness checking
-    // Phase 22: Include playingPlayerIds for presence indicators
-    const response: ServerMessage = {
-      type: 'snapshot',
-      state: this.state,
-      players,
-      playerId: player.id,
-      capabilities: [...SYNC_CAPABILITIES],
-      immutable: this.immutable,  // Phase 21: Include immutable flag
-      snapshotTimestamp: Date.now(),  // Phase 21.5: For client staleness check
-      serverSeq: this.serverSeq,  // Phase 26: For selective mutation clearing
-      playingPlayerIds: Array.from(this.playingPlayers),  // Phase 22: Who's playing
-    };
-    ws.send(JSON.stringify(response));
+  private attach(ws: WebSocket, player: PlayerInfo) {
+    ws.serializeAttachment({ ...player, playing: this.playingPlayers.has(player.id) });
+  }
+
+  private retire(ws: WebSocket, reason: string) {
+    if (!this.players.has(ws)) return;
+    try { ws.serializeAttachment(null); } catch { /* no longer attached */ }
+    try { ws.close(1000, reason); } catch { /* already closed */ }
+    // Remove the failed connection before any subsequent broadcast. A late
+    // close event cannot retire another socket that reused its player ID.
+    this.removePresence(ws);
+  }
+
+  private sendTo(ws: WebSocket, frame: ServerMessage | string): boolean {
+    if (!this.players.has(ws)) return false;
+    try {
+      ws.send(typeof frame === 'string' ? frame : JSON.stringify(frame));
+      return true;
+    } catch {
+      this.retire(ws, 'Connection stale');
+      return false;
+    }
+  }
+
+  private async rejectEdit(ws: WebSocket, player: PlayerInfo, msg: MessageSequence) {
+    if (msg.editId) await this.ctx.storage.put(this.edits.reject(msg.editId, this.serverSeq));
+    if (this.sendTo(ws, {
+      type: 'error', message: 'Edit no longer applies', code: 'EDIT_REJECTED',
+      clientSeq: msg.seq, editId: msg.editId,
+    })) this.sendSnapshotToClient(ws, player);
   }
 
   private handleClockSyncRequest(
@@ -2934,7 +2798,7 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
       clientTime: msg.clientTime,
       serverTime: Date.now(),
     };
-    ws.send(JSON.stringify(response));
+    this.sendTo(ws, response);
   }
 
   /**
@@ -2991,7 +2855,7 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
     }
 
     for (const ws of staleConnections) {
-      ws.close(1000, 'Connection stale');
+      this.retire(ws, 'Connection stale');
     }
   }
 
@@ -3000,51 +2864,23 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
    * This ensures durability before broadcasting to clients.
    * Called by all mutation handlers after applying the mutation.
    */
-  public async persistToDoStorage(): Promise<void> {
+  public async persistToDoStorage(msg?: MessageSequence, eventCount = 1, dirty = true): Promise<void> {
     if (!this.state) return;
-
-    // Use 'state' key for consistency with existing code
-    await this.ctx.storage.put('state', this.state);
-    // Mark that KV needs to be flushed when last client disconnects
-    this.pendingKVSave = true;
+    // Storage and the outgoing event sequence advance together, including
+    // no-op acknowledgements and MCP requests with several ordered events.
+    await this.ctx.storage.put({
+      ...(dirty && { state: this.state }),
+      serverSeq: this.serverSeq + eventCount,
+      ...this.edits.record(msg?.editId ? [msg.editId] : []),
+    });
+    if (dirty) this.pendingKVSave = true;
   }
 
-  /**
-   * Broadcast a message to all connected players
-   * Phase 13B: Add sequence numbers for message ordering
-   * Phase 26: Only add sequence numbers to state-mutating broadcasts
-   * @param message - The message to broadcast
-   * @param exclude - Optional WebSocket to exclude (usually the sender)
-   * @param clientSeq - Optional client sequence number for request-response correlation
-   */
-  public broadcast(message: ServerMessage, exclude?: WebSocket, clientSeq?: number): void {
-    // Phase 26: Only add sequence numbers to state-mutating broadcasts
-    // Non-mutating messages (cursor_moved, player_joined, etc.) don't need
-    // sequence numbers because missing them doesn't cause state drift
-    const isMutating = isStateMutatingBroadcast(message.type);
-
-    let messageToSend: ServerMessage;
-    if (isMutating) {
-      // Phase 13B: Add server sequence number to state-mutating broadcasts
-      const newSeq = ++this.serverSeq;
-      messageToSend = {
-        ...message,
-        seq: newSeq,
-        ...(clientSeq !== undefined && { clientSeq }),
-      };
-
-      // Persist serverSeq periodically (every 100 messages) to survive hibernation/eviction
-      if (newSeq % 100 === 0) {
-        this.ctx.storage.put('serverSeq', newSeq).catch(e => {
-          console.error('[DO] Error persisting serverSeq:', e);
-        });
-      }
-    } else {
-      // Non-mutating broadcasts don't get sequence numbers
-      messageToSend = message;
-    }
-
-    const data = JSON.stringify(messageToSend);
+  public broadcast(message: ServerMessage, exclude?: WebSocket, request?: number | MessageSequence): void {
+    const { seq: clientSeq, editId } = typeof request === 'number' ? { seq: request, editId: undefined } : request ?? {};
+    const data = JSON.stringify(isStateMutatingBroadcast(message.type)
+      ? { ...message, seq: ++this.serverSeq, clientSeq, editId }
+      : message);
     const needsEnvelopeCapability = message.type === 'track_envelope_set'
       || message.type === 'track_envelope_time_unit_set'
       || message.type === 'track_gate_set';
@@ -3055,61 +2891,19 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
       || message.type === 'envelope_lock_v2_set';
     for (const [ws, player] of this.players) {
       if (ws === exclude) continue;
-      try {
-        if (needsEnvelopeCapability && !player.capabilities?.includes(TRACK_ENVELOPE_CAPABILITY)) {
-          // An old client would throw on the new granular message. A snapshot
-          // uses the long-standing wire type and permissive SessionTrack shape.
-          const fallback: ServerMessage = {
-            type: 'snapshot',
-            state: this.state!,
-            players: Array.from(this.players.values()),
-            playerId: player.id,
-            capabilities: [...SYNC_CAPABILITIES],
-            immutable: this.immutable,
-            snapshotTimestamp: Date.now(),
-            serverSeq: this.serverSeq,
-            playingPlayerIds: Array.from(this.playingPlayers),
-          };
-          ws.send(JSON.stringify(fallback));
-        } else if (needsEnvelopeV2Capability
-            && !player.capabilities?.includes(TRACK_ENVELOPE_V2_CAPABILITY)) {
-          // Parallel optional fields make the snapshot safe for older clients;
-          // mergeRollingEnvelopeStateV2 protects them on subsequent old-client writes.
-          const fallback: ServerMessage = {
-            type: 'snapshot',
-            state: this.state!,
-            players: Array.from(this.players.values()),
-            playerId: player.id,
-            capabilities: [...SYNC_CAPABILITIES],
-            immutable: this.immutable,
-            snapshotTimestamp: Date.now(),
-            serverSeq: this.serverSeq,
-            playingPlayerIds: Array.from(this.playingPlayers),
-          };
-          ws.send(JSON.stringify(fallback));
-        } else {
-          ws.send(data);
-        }
-      } catch (e) {
-        console.error(`[WS] session=${this.sessionId} Error sending message:`, e);
+      if ((needsEnvelopeCapability && !player.capabilities?.includes(TRACK_ENVELOPE_CAPABILITY))
+          || (needsEnvelopeV2Capability && !player.capabilities?.includes(TRACK_ENVELOPE_V2_CAPABILITY))) {
+        this.sendSnapshotToClient(ws, player);
+      } else {
+        this.sendTo(ws, data);
       }
     }
   }
 
-  /**
-   * Save current state to KV and persist serverSeq to DO storage
-   */
   private async saveToKV(): Promise<void> {
     if (!this.state || !this.sessionId) return;
 
-    try {
-      // Save session state to KV
-      await updateSession(this.env, this.sessionId, this.state);
-      // Persist serverSeq to DO storage to survive hibernation/eviction
-      await this.ctx.storage.put('serverSeq', this.serverSeq);
-    } catch (e) {
-      console.error(`[KV] Error saving session ${this.sessionId}:`, e);
-    }
+    await updateSession(this.env, this.sessionId, this.state);
   }
 
   /**
@@ -3122,18 +2916,23 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
    * directly would silently discard collaborative state the session already
    * has. A replacement that does carry one of these fields still wins.
    */
-  private mergeStateReplacement(replacement: SessionState): SessionState {
+  private mergeStateReplacement(replacement: SessionState, envelopeV2 = false): SessionState {
     const previous = this.state;
     if (!previous) return replacement;
 
-    return mergeRollingEnvelopeStateV2(previous, {
+    const mixed = {
       ...replacement,
+      tracks: replacement.tracks.map(track => {
+        const existing = previous.tracks.find(old => old.id === track.id);
+        return { ...track, muted: existing?.muted ?? false, soloed: existing?.soloed ?? false };
+      }),
       effects: replacement.effects ?? previous.effects,
       scale: replacement.scale ?? previous.scale,
       loopRegion: replacement.loopRegion !== undefined
         ? replacement.loopRegion
         : previous.loopRegion,
-    });
+    };
+    return envelopeV2 ? mixed : mergeRollingEnvelopeStateV2(previous, mixed);
   }
 
   /**

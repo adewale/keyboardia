@@ -33,7 +33,7 @@ import fc from 'fast-check';
 import { parseSeedOverride } from '../../src/test/seeded-random';
 import { failWithPbtCounterexample } from '../../src/test/pbt-failure';
 import { STATE_MACHINE_KNOWN_FAILURES, type StateMachineOp } from './known-failures';
-import { resolveFastCheckSeed } from '../../src/test/fast-check-seed';
+import { DEFAULT_FAST_CHECK_SEED, resolveFastCheckSeed } from '../../src/test/fast-check-seed';
 
 interface Env {
   SESSIONS: KVNamespace;
@@ -443,9 +443,9 @@ const commandArbs = [
   fc.constant(new SessionCommand({ kind: 'connect' })),
 ];
 
-// Preserve main's committed regression seeds while making FC_SEED the shared
-// repository default. A soak can replace the list through FUZZ_SEEDS; the
-// weekly workflow binds both controls to the same logged run id.
+// fc.commands can generate empty schedules and model preconditions can
+// discard commands. Keep the normal regression campaigns as a fixed coverage
+// floor even on rotating soaks. The requested seeds retain their full budget.
 const DEFAULT_REGRESSION_SEEDS = [1, 7, 42, 1337, 90210, 0xc0ffee, 2024, 555, 31337, 4096];
 const DEFAULT_MODEL_SEEDS = [...new Set([FAST_CHECK_SEED, ...DEFAULT_REGRESSION_SEEDS])];
 const MODEL_SEEDS = parseSeedOverride(
@@ -454,6 +454,12 @@ const MODEL_SEEDS = parseSeedOverride(
 );
 const MIN_MODEL_CAMPAIGNS = 30;
 const RUNS_PER_SEED = Math.ceil(MIN_MODEL_CAMPAIGNS / MODEL_SEEDS.length);
+const campaigns = new Map(MODEL_SEEDS.map(seed => [seed, RUNS_PER_SEED]));
+const baselineSeeds = [DEFAULT_FAST_CHECK_SEED, ...DEFAULT_REGRESSION_SEEDS];
+const baselineRuns = Math.ceil(MIN_MODEL_CAMPAIGNS / baselineSeeds.length);
+for (const seed of baselineSeeds) {
+  campaigns.set(seed, Math.max(campaigns.get(seed) ?? 0, baselineRuns));
+}
 const MODEL_TIMEOUT_MS = Math.max(120_000, MODEL_SEEDS.length * 15_000);
 
 async function createConnectedModelRun(coverage: ModelCoverage): Promise<{
@@ -508,7 +514,7 @@ it('model: read-your-writes through the DO holds across shrunk command sequences
   }
 
   const coverage = createModelCoverage();
-  for (const seed of MODEL_SEEDS) {
+  for (const [seed, numRuns] of campaigns) {
     const details = await fc.check(
       fc.asyncProperty(fc.commands(commandArbs, { maxCommands: 18 }), async (commands) => {
         const run = await createConnectedModelRun(coverage);
@@ -520,7 +526,7 @@ it('model: read-your-writes through the DO holds across shrunk command sequences
       }),
       {
         seed: seed | 0,
-        numRuns: RUNS_PER_SEED,
+        numRuns,
         interruptAfterTimeLimit: Math.max(
           30_000,
           Math.floor(MODEL_TIMEOUT_MS / MODEL_SEEDS.length) - 5_000,

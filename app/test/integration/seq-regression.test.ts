@@ -1,20 +1,5 @@
-/**
- * Server half of the sequence-regression consequence pair
- * (client half: src/sync/seq-regression.test.ts).
- *
- * Proves the trigger condition against the real Worker + DO + storage:
- *
- *   1. `serverSeq` is persisted only every 100 mutating broadcasts (or on a
- *      graceful KV flush), so an ungraceful eviction rewinds it and the DO
- *      re-issues sequence numbers already sent on the SAME hibernated
- *      socket — the input that drives the client-side churn.
- *
- *   2. The server's ack-gap recovery only fires for positive gaps
- *      (`ackGap > ACK_GAP_THRESHOLD`), so a client acking a seq from the
- *      pre-eviction epoch (ack > serverSeq, negative gap) gets NO snapshot —
- *      the window is silent. The same test proves the positive-gap path DOES
- *      push a snapshot, so the absence assertion is backed by a working
- *      detector, not a listener that never sees snapshots.
+/** The room stores each sequence with its mutation. A stale checkpoint
+ * from an older deployment still needs immediate negative-gap recovery.
  */
 import { env, SELF, evictDurableObject } from 'cloudflare:test';
 import { it, expect, afterEach } from 'vitest';
@@ -115,7 +100,7 @@ async function connect(stub: DurableObjectStub, sessionId: string, playerId: str
 const setTempo = (tempo: number, seq: number, ack?: number) =>
   JSON.stringify({ type: 'set_tempo', tempo, seq, ...(ack !== undefined ? { ack } : {}) });
 
-it('ungraceful eviction rewinds serverSeq and re-issues sequence numbers on the same hibernated socket', async () => {
+it('retains sequence order after ungraceful eviction on a hibernated socket', async () => {
   const id = await createSession();
   const stub = stubFor(id);
   const { ws, inbox } = await connect(stub, id, 'seq-reuse-probe');
@@ -127,23 +112,17 @@ it('ungraceful eviction rewinds serverSeq and re-issues sequence numbers on the 
     expect(msg.seq, 'pre-eviction epoch').toBe(i);
   }
 
-  // Ungraceful eviction: in-memory serverSeq (3) is discarded — it was never
-  // persisted (< 100 broadcasts, no graceful flush). The socket hibernates
-  // and survives.
+  // Evict without graceful disconnect, before the old 100-event checkpoint.
   await evictDurableObject(stub);
-
-  // Same socket, new mutation: the restored counter re-issues seq 1.
   ws.send(setTempo(140, 4));
   const post = await inbox.waitFor((m) => m.type === 'tempo_changed' && m.tempo === 140, 'post-eviction tempo');
-  expect(post.seq, 'post-eviction epoch reuses already-sent seq').toBe(1);
+  expect(post.seq, 'the next mutation must follow the last accepted event').toBe(4);
 
-  // Server-side state is intact — the regression is a protocol-counter
-  // problem, not a data-loss problem.
   const get = await SELF.fetch(`http://localhost/api/sessions/${id}`);
   expect(((await get.json()) as { state: { tempo: number } }).state.tempo).toBe(140);
 }, 30_000);
 
-it('negative ack gap is silent; the same detector proves positive gaps push a snapshot', async () => {
+it('repairs an impossible future ack and preserves the positive-gap threshold', async () => {
   const id = await createSession();
   const stub = stubFor(id);
   const { ws, inbox } = await connect(stub, id, 'ack-gap-probe');
@@ -157,23 +136,18 @@ it('negative ack gap is silent; the same detector proves positive gaps push a sn
   ws.send(setTempo(101, 1));
   await inbox.waitFor((m) => m.type === 'tempo_changed' && m.tempo === 101, 'first tempo');
 
-  // A client from the pre-eviction epoch acks 100 while serverSeq is 1:
-  // ackGap = 1 - 100 = -99. The threshold check (`ackGap > 50`) is false, so
-  // the server does nothing — no snapshot, no log, no resync. The magnitude
-  // (99) deliberately EXCEEDS the threshold so this test discriminates the
-  // sign: a magnitude-based detector (`Math.abs(ackGap) > 50`) would push a
-  // snapshot here and fail this assertion. 99 is also the realistic worst
-  // case — serverSeq rewinds to the last persisted multiple of 100.
-  ws.send(setTempo(102, 2, 100));
+  // A one-step negative gap is already impossible. A magnitude-only
+  // threshold would incorrectly ignore it. A legitimate one-step lag is fine.
+  ws.send(setTempo(102, 2, 2));
   await inbox.waitFor((m) => m.type === 'tempo_changed' && m.tempo === 102, 'negative-ack tempo');
-  expect(
-    await inbox.absent((m) => m.type === 'snapshot', 400),
-    'no snapshot for a negative ack gap — the window is silent',
-  ).toBe(true);
+  await inbox.waitFor((m) => m.type === 'snapshot', 'future ack');
+  ws.send(setTempo(103, 3, 1));
+  await inbox.waitFor((m) => m.type === 'tempo_changed' && m.tempo === 103, 'ordinary lag');
+  expect(await inbox.absent((m) => m.type === 'snapshot', 400)).toBe(true);
 
   // Positive control for the absence oracle: push serverSeq past the
   // threshold (50), then ack 0 — gap > 50 must push a snapshot.
-  for (let i = 3; i <= 53; i++) {
+  for (let i = 4; i <= 53; i++) {
     ws.send(setTempo(60 + (i % 60), i));
     await inbox.waitFor((m) => m.type === 'tempo_changed' && m.seq === i, `seq ${i}`);
   }

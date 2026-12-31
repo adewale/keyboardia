@@ -30,7 +30,8 @@
       "note": 36,
       "file": "C2-ff.mp3",
       "velocityMin": 101,
-      "velocityMax": 127
+      "velocityMax": 127,
+      "gainDb": 1.505
     },
     {
       "note": 41,
@@ -48,7 +49,8 @@
       "note": 41,
       "file": "F2-ff.mp3",
       "velocityMin": 101,
-      "velocityMax": 127
+      "velocityMax": 127,
+      "gainDb": 1.505
     },
     {
       "note": 48,
@@ -66,7 +68,8 @@
       "note": 48,
       "file": "C3-ff.mp3",
       "velocityMin": 101,
-      "velocityMax": 127
+      "velocityMax": 127,
+      "gainDb": 1.505
     },
     {
       "note": 53,
@@ -84,28 +87,38 @@
       "note": 53,
       "file": "F3-ff.mp3",
       "velocityMin": 101,
-      "velocityMax": 127
+      "velocityMax": 127,
+      "gainDb": 1.505
     },
     {
       "note": 60,
       "file": "C4-pp.mp3",
       "velocityMin": 0,
       "velocityMax": 50,
-      "gainDb": 1.87
+      "gainDb": 2.262,
+      "conditioning": {
+        "sideGain": 0.911
+      }
     },
     {
       "note": 60,
       "file": "C4-mf.mp3",
       "velocityMin": 51,
       "velocityMax": 100,
-      "gainDb": 1.87
+      "gainDb": 2.395,
+      "conditioning": {
+        "sideGain": 0.888
+      }
     },
     {
       "note": 60,
       "file": "C4-ff.mp3",
       "velocityMin": 101,
       "velocityMax": 127,
-      "gainDb": 1.87
+      "gainDb": 3.978,
+      "conditioning": {
+        "sideGain": 0.875
+      }
     },
     {
       "note": 65,
@@ -123,25 +136,38 @@
       "note": 65,
       "file": "F4-ff.mp3",
       "velocityMin": 101,
-      "velocityMax": 127
+      "velocityMax": 127,
+      "gainDb": 1.505
     },
     {
       "note": 72,
       "file": "C5-pp.mp3",
       "velocityMin": 0,
-      "velocityMax": 50
+      "velocityMax": 50,
+      "conditioning": {
+        "sideGain": 0.612
+      },
+      "gainDb": 2.594
     },
     {
       "note": 72,
       "file": "C5-mf.mp3",
       "velocityMin": 51,
-      "velocityMax": 100
+      "velocityMax": 100,
+      "conditioning": {
+        "sideGain": 0.587
+      },
+      "gainDb": 2.86
     },
     {
       "note": 72,
       "file": "C5-ff.mp3",
       "velocityMin": 101,
-      "velocityMax": 127
+      "velocityMax": 127,
+      "conditioning": {
+        "sideGain": 0.617
+      },
+      "gainDb": 4.003
     }
   ]
 }

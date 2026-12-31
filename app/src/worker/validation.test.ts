@@ -30,6 +30,15 @@ describe('validateSessionState', () => {
       stepCount: 4,
     };
 
+    it('compares duration locks by value regardless of unit key order', () => {
+      const validate = (value: number) => validateSessionState({
+        tracks: [{ ...validTrack, parameterLocks: [{ attackDuration: { unit: 'seconds', value } }] }],
+        tempo: 120, swing: 0, version: 1,
+      });
+      expect(validate(0.5).valid).toBe(true);
+      expect(validate(8).valid).toBe(false);
+    });
+
     const validEffects = {
       reverb: { decay: 2, wet: 0.3 },
       delay: { time: '4n', feedback: 0.3, wet: 0.2 },

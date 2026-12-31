@@ -1,3 +1,4 @@
+import { stableJson } from '../shared/stable-json';
 /**
  * State Invariant Validation for Keyboardia
  *
@@ -172,7 +173,7 @@ function parameterLockMatchesNormalized(lock: unknown, normalized: ParameterLock
   const normalizedRecord = normalized as Record<string, unknown>;
   const keys = Object.keys(input);
   return keys.length === Object.keys(normalizedRecord).length
-    && keys.every((key) => JSON.stringify(input[key]) === JSON.stringify(normalizedRecord[key]));
+    && keys.every((key) => stableJson(input[key]) === stableJson(normalizedRecord[key]));
 }
 
 /**
@@ -651,7 +652,7 @@ export function repairStateInvariants(state: SessionState): {
     if (track.envelope !== undefined) {
       if (isTrackEnvelope(track.envelope)) {
         const normalized = clampTrackEnvelope(track.envelope);
-        if (JSON.stringify(normalized) !== JSON.stringify(track.envelope)) {
+        if (stableJson(normalized) !== stableJson(track.envelope)) {
           track.envelope = normalized;
           repairs.push(`Clamped envelope for track ${track.id}`);
         }
@@ -671,7 +672,7 @@ export function repairStateInvariants(state: SessionState): {
       if (!normalized) {
         delete track.envelopeV2;
         repairs.push(`Cleared malformed envelopeV2 for track ${track.id}`);
-      } else if (JSON.stringify(normalized) !== JSON.stringify(track.envelopeV2)) {
+      } else if (stableJson(normalized) !== stableJson(track.envelopeV2)) {
         track.envelopeV2 = normalized;
         repairs.push(`Normalized envelopeV2 for track ${track.id}`);
       }

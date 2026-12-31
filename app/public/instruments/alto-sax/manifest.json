@@ -20,25 +20,40 @@
       "note": 50,
       "file": "D3-soft.m4a",
       "velocityMin": 0,
-      "velocityMax": 80
+      "velocityMax": 80,
+      "conditioning": {
+        "dcBlock": true,
+        "fadeTail": true
+      }
     },
     {
       "note": 50,
       "file": "D3-loud.m4a",
       "velocityMin": 81,
-      "velocityMax": 127
+      "velocityMax": 127,
+      "conditioning": {
+        "dcBlock": true,
+        "fadeTail": true
+      }
     },
     {
       "note": 54,
       "file": "Gb3-soft.m4a",
       "velocityMin": 0,
-      "velocityMax": 80
+      "velocityMax": 80,
+      "conditioning": {
+        "dcBlock": true
+      }
     },
     {
       "note": 54,
       "file": "Gb3-loud.m4a",
       "velocityMin": 81,
-      "velocityMax": 127
+      "velocityMax": 127,
+      "conditioning": {
+        "dcBlock": true,
+        "fadeTail": true
+      }
     },
     {
       "note": 60,
@@ -50,13 +65,21 @@
       "note": 60,
       "file": "C4-loud.m4a",
       "velocityMin": 81,
-      "velocityMax": 127
+      "velocityMax": 127,
+      "conditioning": {
+        "dcBlock": true,
+        "fadeTail": true
+      }
     },
     {
       "note": 66,
       "file": "Gb4-soft.m4a",
       "velocityMin": 0,
-      "velocityMax": 80
+      "velocityMax": 80,
+      "conditioning": {
+        "dcBlock": true,
+        "fadeTail": true
+      }
     },
     {
       "note": 66,
@@ -68,13 +91,20 @@
       "note": 72,
       "file": "C5-soft.m4a",
       "velocityMin": 0,
-      "velocityMax": 80
+      "velocityMax": 80,
+      "conditioning": {
+        "dcBlock": true,
+        "fadeTail": true
+      }
     },
     {
       "note": 72,
       "file": "C5-loud.m4a",
       "velocityMin": 81,
-      "velocityMax": 127
+      "velocityMax": 127,
+      "conditioning": {
+        "fadeTail": true
+      }
     },
     {
       "note": 80,
@@ -86,7 +116,11 @@
       "note": 80,
       "file": "Ab5-loud.m4a",
       "velocityMin": 81,
-      "velocityMax": 127
+      "velocityMax": 127,
+      "conditioning": {
+        "dcBlock": true,
+        "fadeTail": true
+      }
     }
   ]
 }

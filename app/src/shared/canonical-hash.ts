@@ -18,7 +18,8 @@
  * - version: Internal bookkeeping
  */
 
-import { DEFAULT_STEP_COUNT } from './constants';
+import { stableJson } from './stable-json';
+import { MAX_STEPS, DEFAULT_STEP_COUNT } from './constants';
 import type {
   EffectsState,
   ScaleState,
@@ -98,14 +99,14 @@ function normalizeArray<T>(arr: T[], targetLength: number, defaultValue: T): T[]
  * Each user controls their own mix, so these values don't need to match
  * across clients for the session to be "in sync".
  */
-function canonicalizeTrack(track: TrackForHash): CanonicalTrack {
+function canonicalizeTrack(track: TrackForHash, full: boolean): CanonicalTrack {
   // Normalize optional fields to explicit defaults
   const stepCount = track.stepCount ?? DEFAULT_STEP_COUNT;
   const swing = track.swing ?? 0;  // Phase 31D: Default to 0 (uses global swing)
 
   // Normalize arrays to exactly stepCount length
-  const steps = normalizeArray(track.steps, stepCount, false);
-  const parameterLocks = normalizeArray(track.parameterLocks, stepCount, null);
+  const steps = normalizeArray(track.steps, full ? MAX_STEPS : stepCount, false);
+  const parameterLocks = normalizeArray(track.parameterLocks, full ? MAX_STEPS : stepCount, null);
 
   return {
     id: track.id,
@@ -139,8 +140,17 @@ function canonicalizeTrack(track: TrackForHash): CanonicalTrack {
  *    playbackMode, and version)
  */
 export function canonicalizeForHash(state: StateForHash): CanonicalState {
+  return canonicalize(state, false);
+}
+
+/** A stale PUT may be called unchanged only if dormant positions agree too. */
+export function sameSavedGrid(left: StateForHash, right: StateForHash): boolean {
+  return stableJson(canonicalize(left, true)) === stableJson(canonicalize(right, true));
+}
+
+function canonicalize(state: StateForHash, full: boolean): CanonicalState {
   return {
-    tracks: state.tracks.map(canonicalizeTrack),
+    tracks: state.tracks.map(track => canonicalizeTrack(track, full)),
     tempo: state.tempo,
     swing: state.swing,
     effects: normalizeSessionEffects(state.effects, 'legacy-session'),
@@ -200,8 +210,8 @@ export function projectCanonicalStateForServerHashCapability<T extends { scale: 
 let _lastHashInput: string | null = null;
 let _lastHashResult: string | null = null;
 
-export function hashState(state: unknown): string {
-  const str = JSON.stringify(state);
+export function hashState(state: unknown, orderedKeys = true): string {
+  const str = orderedKeys ? stableJson(state) : JSON.stringify(state);
 
   // Fast path: return cached hash if input unchanged
   if (str === _lastHashInput && _lastHashResult !== null) {

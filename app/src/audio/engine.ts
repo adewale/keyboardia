@@ -49,6 +49,8 @@ import {
 } from './constants';
 import {
   AudioRuntimeReadiness,
+  samePlaybackTracks,
+  type PlaybackTrack,
   type AudioRuntimeState,
 } from './audio-runtime-readiness';
 import type { AudioTime } from './audio-time';
@@ -140,7 +142,10 @@ export class AudioEngine {
   private syncedTrackIds = new Set<string>();
   private initialized = false;
   private initializationPromise: Promise<void> | null = null;
-  private playbackPreparationPromise: Promise<boolean> | null = null;
+  private playbackPreparation: {
+    snapshot: readonly PlaybackTrack[];
+    request: Promise<boolean>;
+  } | null = null;
   private unlockListenerAttached = false;
   private unlockHandler: (() => Promise<void>) | null = null; // Store reference for cleanup
   private visibilityHandler: (() => void) | null = null;
@@ -403,7 +408,7 @@ export class AudioEngine {
     if (this.initializationPromise) return this.initializationPromise;
 
     const generation = this.runtimeReadiness.beginStart();
-    this.initializationPromise = this.initializeInternal(generation)
+    const request = this.initializeInternal(generation)
       .then(() => {
         this.runtimeReadiness.markBaseReady(generation);
       })
@@ -412,9 +417,10 @@ export class AudioEngine {
         throw error;
       })
       .finally(() => {
-        this.initializationPromise = null;
+        if (this.initializationPromise === request) this.initializationPromise = null;
       });
-    return this.initializationPromise;
+    this.initializationPromise = request;
+    return request;
   }
 
   private async initializeInternal(generation: number): Promise<void> {
@@ -430,6 +436,7 @@ export class AudioEngine {
     if (this.audioContext.state === 'suspended' || (this.audioContext.state as string) === 'interrupted') {
       logger.audio.log('AudioContext state:', this.audioContext.state, '- attempting resume');
       await this.audioContext.resume();
+      this.assertRuntimeGeneration(generation);
       logger.audio.log('AudioContext state after resume:', this.audioContext.state);
     }
 
@@ -477,8 +484,9 @@ export class AudioEngine {
     logger.audio.log('Registered sampled instruments (lazy loading enabled):', SAMPLED_INSTRUMENTS);
 
     // Load synthesized samples
-    this.samples = await createSynthesizedSamples(this.audioContext);
+    const samples = await createSynthesizedSamples(this.audioContext);
     this.assertRuntimeGeneration(generation);
+    this.samples = samples;
 
     // Phase W: Initialize AudioWorklet modules (metering, etc.)
     // Non-blocking — worklets are optional enhancements
@@ -682,8 +690,8 @@ export class AudioEngine {
         if (candidateEffects && candidateEffects !== this.toneEffects) {
           candidateEffects.dispose();
         }
-        // Clear promise on error to allow retry
-        this.toneInitPromise = null;
+        // An old graph can reject after a replacement has started.
+        if (this.audioGraph === graph) this.toneInitPromise = null;
         logger.audio.error('Tone.js initialization error:', err);
         throw err;
       }
@@ -1062,16 +1070,30 @@ export class AudioEngine {
    * scheduler start. Concurrent play actions share one preparation promise.
    */
   async prepareForPlayback(
-    tracks: readonly { id?: string; sampleId: string }[],
+    tracks: readonly PlaybackTrack[],
   ): Promise<boolean> {
-    if (this.playbackPreparationPromise) return this.playbackPreparationPromise;
+    const snapshot = tracks.map(({ id, sampleId }) => ({ id, sampleId }));
+    // Prewarm and Play may ask for different instruments. Share equivalent
+    // work only, then check again after any earlier request settles.
+    while (this.playbackPreparation) {
+      const { snapshot: previous, request } = this.playbackPreparation;
+      if (samePlaybackTracks(previous, snapshot)) return request;
+      const generation = this.runtimeReadiness.getState().generation;
+      await request;
+      if (!this.runtimeReadiness.isCurrent(generation)) return false;
+    }
 
-    this.playbackPreparationPromise = (async () => {
-      if (!this.initialized) await this.initialize();
+    const request = (async () => {
+      if (!this.initialized) {
+        const starting = this.initialize();
+        const owner = this.runtimeReadiness.getState().generation;
+        await starting;
+        if (!this.runtimeReadiness.isCurrent(owner)) return false;
+      }
 
       let state = this.runtimeReadiness.getState();
       let generation = state.generation;
-      if (state.status === 'failed' || state.status === 'locked' || state.status === 'disposed') {
+      if (state.status === 'locked' || state.status === 'disposed') {
         generation = this.runtimeReadiness.beginStart();
         if (!this.initialized) return false;
         this.runtimeReadiness.markBaseReady(generation);
@@ -1079,14 +1101,9 @@ export class AudioEngine {
       }
       if (state.status === 'starting') {
         await this.initializationPromise;
-        state = this.runtimeReadiness.getState();
-        generation = state.generation;
-      }
-      if (state.status !== 'base-ready' && state.status !== 'ready') {
-        throw new Error(`Audio runtime cannot prepare from ${state.status}`);
+        if (!this.runtimeReadiness.isCurrent(generation)) return false;
       }
 
-      const snapshot = tracks.map(({ id, sampleId }) => ({ id, sampleId }));
       this.runtimeReadiness.beginPreparing(
         generation,
         snapshot.map(track => track.sampleId),
@@ -1112,15 +1129,17 @@ export class AudioEngine {
 
       return this.runtimeReadiness.markReady(generation);
     })().catch((error: unknown) => {
-      const generation = this.runtimeReadiness.getState().generation;
-      this.runtimeReadiness.fail(generation, 'preparing', error);
+      if (this.playbackPreparation?.request !== request) return false;
+      const state = this.runtimeReadiness.getState();
+      if (state.status === 'preparing') this.runtimeReadiness.fail(state.generation, 'preparing', error);
       logger.audio.error('Audio runtime preparation failed:', error);
       return false;
     }).finally(() => {
-      this.playbackPreparationPromise = null;
+      if (this.playbackPreparation?.request === request) this.playbackPreparation = null;
     });
 
-    return this.playbackPreparationPromise;
+    this.playbackPreparation = { snapshot, request };
+    return request;
   }
 
   private unavailableInstruments(
@@ -2380,7 +2399,7 @@ export class AudioEngine {
     this.toneInitialized = false;
     this.toneInitPromise = null;
     this.initializationPromise = null;
-    this.playbackPreparationPromise = null;
+    this.playbackPreparation = null;
     this.resumePromise = null;
     this.effectsChainConnected = false;
     this.tempo = DEFAULT_TEMPO;

@@ -52,3 +52,50 @@ describe('AudioEngine.prepareForPlayback', () => {
     expect(engine.ensureAudioReady).toHaveBeenCalledOnce();
   });
 });
+
+describe('audio preparation ownership', () => {
+  it('prepares each distinct renderer set that arrives during prewarm', async () => {
+    const engine = baseReadyEngine();
+    let wake!: (value: boolean) => void;
+    vi.mocked(engine.ensureAudioReady).mockImplementationOnce(() => new Promise(resolve => { wake = resolve; }));
+    const first = engine.prepareForPlayback([{ id: 'a', sampleId: 'kick' }]);
+    const second = engine.prepareForPlayback([{ id: 'a', sampleId: 'snare' }]);
+    const third = engine.prepareForPlayback([{ id: 'b', sampleId: 'snare' }]);
+    wake(true);
+    await expect(Promise.all([first, second, third])).resolves.toEqual([true, true, true]);
+    expect(vi.mocked(engine.preloadInstrumentsForTracks).mock.calls.map(([tracks]) => tracks)).toEqual([
+      [{ id: 'a', sampleId: 'kick' }], [{ id: 'a', sampleId: 'snare' }], [{ id: 'b', sampleId: 'snare' }],
+    ]);
+  });
+
+  it('keeps the same graph generation when retrying a temporary preparation failure', async () => {
+    const engine = baseReadyEngine();
+    vi.mocked(engine.ensureAudioReady).mockResolvedValueOnce(false);
+    expect(await engine.prepareForPlayback([])).toBe(false);
+    const graphGeneration = engine.getRuntimeState().generation;
+    expect(await engine.prepareForPlayback([])).toBe(true);
+    expect(engine.getRuntimeState()).toMatchObject({ status: 'ready', generation: graphGeneration });
+  });
+
+  it.each(['resolve', 'reject'])('does not let stale %s damage a replacement start', async outcome => {
+    const engine = baseReadyEngine();
+    let finish!: () => void;
+    let ready!: () => void;
+    vi.mocked(engine.ensureAudioReady)
+      .mockImplementationOnce(() => new Promise((resolve, reject) => {
+        finish = () => outcome === 'resolve' ? resolve(true) : reject(new Error('retired'));
+      }))
+      .mockImplementationOnce(() => new Promise(resolve => { ready = () => resolve(true); }));
+    const old = engine.prepareForPlayback([]);
+    engine.dispose();
+    (engine as unknown as { initialized: boolean }).initialized = true;
+    const replacement = engine.prepareForPlayback([]);
+    finish();
+    await expect(old).resolves.toBe(false);
+    expect(engine.getRuntimeState().status).toBe('preparing');
+    const concurrent = engine.prepareForPlayback([]);
+    ready();
+    await expect(Promise.all([replacement, concurrent])).resolves.toEqual([true, true]);
+    expect(engine.ensureAudioReady).toHaveBeenCalledTimes(2);
+  });
+});

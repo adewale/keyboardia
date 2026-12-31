@@ -136,6 +136,12 @@ export class SyncHealth {
   // Sequence Tracking Methods
   // ============================================================================
 
+  /** The transport fences stale snapshots before granting a revision. */
+  acceptSnapshot(seq: number): void {
+    this.lastServerSeq = seq;
+    this.resetRecoveryFlags();
+  }
+
   /**
    * Record a server sequence number.
    * Detects gaps and out-of-order messages.

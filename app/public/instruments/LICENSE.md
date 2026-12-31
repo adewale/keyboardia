@@ -23,10 +23,13 @@ from Public Domain to CC0 to permissive free-use terms.
 | Acoustic Snare (`acoustic-snare`) | [Virtuosity Drums by Versilian Studios & Karoryfer Samples (mid mic)](https://github.com/sfzinstruments/virtuosity_drums) | CC0 1.0 Universal (Public Domain) |
 | Alto Sax (`alto-sax`) | [Karoryfer Weresax (Alto Saxophone)](https://github.com/sfzinstruments/karoryfer.weresax) | CC0 1.0 Universal (Public Domain) |
 | Brush Snare (`brushes-snare`) | [Swirly Drums by Karoryfer Samples](https://github.com/sfzinstruments/karoryfer.swirly-drums) | CC0 1.0 |
+| Clarinet (`clarinet`) | [VSCO 2 Community Edition (Clarinet sustain)](https://github.com/sgossner/VSCO-2-CE/tree/52ceb8232052f43e60090dbdccc6eff7d0252ac2) | CC0 1.0 Universal (Public Domain) |
 | Clean Electric Guitar (`clean-guitar`) | [Karoryfer - Black and Green Guitars (Green Gretsch Anniversary)](https://github.com/sfzinstruments/karoryfer.black-and-green-guitars) | CC0 1.0 Universal (Public Domain) |
 | Finger Bass (`finger-bass`) | [Karoryfer Meatbass](https://github.com/sfzinstruments/karoryfer.meatbass) | CC0 1.0 Universal (Public Domain) |
+| Flute (`flute`) | [VSCO 2 Community Edition (Flute non-vibrato sustain)](https://github.com/sgossner/VSCO-2-CE/tree/52ceb8232052f43e60090dbdccc6eff7d0252ac2) | CC0 1.0 Universal (Public Domain) |
 | French Horn (`french-horn`) | [VSCO 2 Community Edition (F Horn Sustain)](https://github.com/sgossner/VSCO-2-CE) | CC0 1.0 Universal (Public Domain) |
 | Hammond Organ (`hammond-organ`) | [FreePats Project - Drawbar Organ Emulation (setBfree)](https://freepats.zenvoid.org/Organ/electric-organ.html) | CC0 1.0 Universal (Public Domain) |
+| Harp (`harp`) | [VSCO 2 Community Edition (Concert harp)](https://github.com/sgossner/VSCO-2-CE/tree/52ceb8232052f43e60090dbdccc6eff7d0252ac2) | CC0 1.0 Universal (Public Domain) |
 | Kalimba (`kalimba`) | [VCSL (Kalimba, Kenya) — keys retuned to equal temperament (<=45 cents)](https://github.com/sgossner/VCSL) | CC0 1.0 Universal (Public Domain) |
 | Marimba (`marimba`) | [Versilian Community Sample Library (VCSL)](https://github.com/sgossner/VCSL) | CC0 1.0 Universal (Public Domain) |
 | Grand Piano (`piano`) | [University of Iowa Electronic Music Studios (Steinway grand, MIS)](https://theremin.music.uiowa.edu/MISpiano.html) | Free for any projects, without restrictions |
@@ -106,6 +109,12 @@ from Public Domain to CC0 to permissive free-use terms.
 - **URL:** https://github.com/sgossner/VSCO-2-CE
 - **License:** CC0 1.0 Universal (Public Domain)
 - **Used by:** `french-horn`, `string-section`
+
+### VSCO 2 Community Edition (Clarinet sustain)
+
+- **URL:** https://github.com/sgossner/VSCO-2-CE/tree/52ceb8232052f43e60090dbdccc6eff7d0252ac2
+- **License:** CC0 1.0 Universal (Public Domain)
+- **Used by:** `clarinet`, `flute`, `harp`
 
 ### TR-808 by Michael Fischer (1994), CC0 repackage (cp8/CP.WAV)
 

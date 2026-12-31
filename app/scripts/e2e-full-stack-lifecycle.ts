@@ -1,3 +1,5 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { createServer } from 'node:net';
 import type { ChildProcess } from 'node:child_process';
 
@@ -60,4 +62,34 @@ export async function waitForOwnedHealth(
     ]);
   }
   throw new Error(`Wrangler failed to start within ${timeoutMs / 1000}s`);
+}
+
+// Linux kill(-pgid, 0) also succeeds for zombies. A container's PID 1
+// may never reap them. Only override that signal probe with positive
+// evidence that every remaining member has already exited.
+export function groupHasOnlyZombies(pgid: number, procRoot = '/proc'): boolean {
+  let found = false;
+  try {
+    for (const pid of readdirSync(procRoot)) {
+      if (!/^\d+$/.test(pid)) continue;
+      let stat: string;
+      try {
+        stat = readFileSync(join(procRoot, pid, 'stat'), 'utf8');
+      } catch (error) {
+        // An unrelated process may exit between listing and reading it.
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
+        return false;
+      }
+      // /proc/PID/stat starts with pid (comm) state ppid pgrp. The
+      // command name itself may contain spaces, ')' and even newlines.
+      const fields = /^\d+ \(.*\) (\S) \d+ (\d+) /s.exec(stat);
+      if (!fields) return false;
+      if (Number(fields[2]) !== pgid) continue;
+      if (fields[1] !== 'Z') return false;
+      found = true;
+    }
+  } catch {
+    return false;
+  }
+  return found;
 }

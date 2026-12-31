@@ -26,6 +26,21 @@ describe('decoded sample onset compensation', () => {
     expect(measureDecodedLeadingSilenceSeconds(decodedBuffer(624))).toBeCloseTo(0.013, 8);
   });
 
+  it('reads each channel once even when a late attack starts on the second channel', () => {
+    const source = decodedBuffer(1_500);
+    source.getChannelData(1)[1_200] = 0.5;
+    let reads = 0;
+    const buffer = {
+      ...source,
+      getChannelData(channel: number) {
+        reads++;
+        return source.getChannelData(channel).slice();
+      },
+    };
+    expect(measureDecodedLeadingSilenceSeconds(buffer)).toBe(1_200 / buffer.sampleRate);
+    expect(reads).toBe(buffer.numberOfChannels);
+  });
+
   it('leaves silent buffers untrimmed for the quality audit to report', () => {
     const silence = decodedBuffer(0);
     silence.getChannelData(0).fill(0);

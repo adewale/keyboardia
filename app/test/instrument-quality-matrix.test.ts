@@ -101,7 +101,7 @@ describe('dry PCM instrument matrix', () => {
 
   it('builds all nine case families for every committed profile', () => {
     const plan = buildDryPcmMatrixPlan();
-    expect(plan).toHaveLength(99 * 17);
+    expect(plan).toHaveLength(102 * 17);
     expect(new Set(plan.map(matrixCase => matrixCase.id)).size).toBe(plan.length);
     for (const profile of INSTRUMENT_QUALITY_PROFILES) {
       const cases = buildInstrumentMatrixCases(profile);

@@ -1,0 +1,17 @@
+{
+  "Ensemble": [
+    {"state":{"session":1}},
+    {"action":"Apply","state":{"phase":"ready"}},
+    {"action":"Play","state":{"wanted":true}},
+    {"action":"Grant","state":{"socket":"open"}},
+    {"action":"Edit","state":{"save":1,"delivery":"pending"}},
+    {"action":"Gap","state":{"recovery":true}},
+    {"action":"Flush","state":{"save":0}},
+    {"action":"New","state":{"session":2,"recovery":false,"wanted":false}},
+    {"action":"Apply","state":{"phase":"ready"}},
+    {"action":"Play","state":{"wanted":true}},
+    {"action":"Decoded","params":[1],"state":{"bytes":0}},
+    {"action":"Decoded","params":[2],"state":{"bytes":2}},
+    {"action":"Ready","state":{"playing":2}}
+  ]
+}

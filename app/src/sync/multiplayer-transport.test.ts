@@ -7,6 +7,7 @@
  * the former chaos tests, which only sent messages between two fake sockets.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import traces from '../../../specs/formal/app-traces.json';
 import { MultiplayerConnection, type WebSocketFactory } from './multiplayer';
 import type { GridAction } from '../types';
 import {
@@ -16,65 +17,7 @@ import {
   TRACK_ENVELOPE_V2_CAPABILITY,
 } from '../shared/message-types';
 
-class ControlledWebSocket {
-  readonly url: string;
-  readyState: number = WebSocket.CONNECTING;
-  onopen: ((event: Event) => void) | null = null;
-  onclose: ((event: CloseEvent) => void) | null = null;
-  onerror: ((event: Event) => void) | null = null;
-  onmessage: ((event: MessageEvent) => void) | null = null;
-  readonly sent: string[] = [];
-
-  constructor(url: string) {
-    this.url = url;
-  }
-
-  open(): void {
-    this.readyState = WebSocket.OPEN;
-    this.onopen?.(new Event('open'));
-  }
-
-  receive(message: object): void {
-    this.onmessage?.(new MessageEvent('message', {
-      data: JSON.stringify(message),
-    }));
-  }
-
-  send(data: string): void {
-    if (this.readyState !== WebSocket.OPEN) {
-      throw new Error('WebSocket is not open');
-    }
-    this.sent.push(data);
-  }
-
-  close(code = 1000, reason = 'normal'): void {
-    this.readyState = WebSocket.CLOSED;
-    this.onclose?.(new CloseEvent('close', { code, reason }));
-  }
-
-  drop(): void {
-    this.close(1006, 'connection lost');
-  }
-}
-
-function snapshot(tempo = 120, capabilities: string[] = [...SYNC_CAPABILITIES]) {
-  return {
-    type: 'snapshot',
-    state: {
-      tracks: [],
-      tempo,
-      swing: 0,
-      version: 1,
-    },
-    players: [{ id: 'player-a', name: 'Player A', color: '#fff' }],
-    playerId: 'player-a',
-    capabilities,
-    immutable: false,
-    snapshotTimestamp: Date.now(),
-    serverSeq: 0,
-    playingPlayerIds: [],
-  };
-}
+import { ControlledWebSocket, snapshot } from '../test/ControlledWebSocket';
 
 describe('MultiplayerConnection with transport faults', () => {
   let sockets: ControlledWebSocket[];
@@ -100,6 +43,97 @@ describe('MultiplayerConnection with transport faults', () => {
     connection.disconnect();
     vi.restoreAllMocks();
     vi.useRealTimers();
+  });
+
+  it('keeps only the winning socket after overlapping dials and stale callbacks', () => {
+    const open = () => connection.isConnected() ? Number(connection.getState().playerId) : 0;
+    const trace: unknown[] = [{ state: { open: open() } }];
+    connection.connect('first', dispatch);
+    trace.push({ action: 'Dial', state: { serial: sockets.length, open: open() } });
+    const oldOpen = sockets[0].onopen!;
+    const oldClose = sockets[0].onclose!;
+    connection.connect('second', dispatch);
+    trace.push({ action: 'Dial', state: { serial: sockets.length, open: open() } });
+    sockets[1].open();
+    sockets[1].receive({ ...snapshot(), playerId: '2' });
+    trace.push({ action: 'Ready', params: [2], state: { open: open() } });
+    const sent = sockets[1].sent.length;
+    oldOpen(new Event('open'));
+    trace.push({ action: 'Ready', params: [1], state: { open: open() } });
+    expect(sockets[1].sent).toHaveLength(sent);
+    oldClose(new CloseEvent('close', { code: 1006 }));
+    trace.push({ action: 'Close', params: [1], state: { open: open() } });
+    expect(trace).toEqual(traces.Transport);
+  });
+
+  it('overlays the pending toggle once on each grant and preserves its identity across a cut', async () => {
+    const status = () => connection.isConnected() ? 'open' :
+      sockets.at(-1)?.readyState === WebSocket.CONNECTING ? 'opening' : 'offline';
+    const trace: unknown[] = [{ state: { connection: status() } }];
+    function grant(socket: ControlledWebSocket) {
+      socket.open();
+      const base = snapshot();
+      socket.receive({ ...base, resolvedEditIds: [], state: {
+        ...base.state, tracks: [{
+          id: 't', name: 'Kick', sampleId: 'kick', volume: 1, muted: false,
+          steps: Array(16).fill(false), parameterLocks: Array(16).fill(null),
+        }],
+      } });
+      const action = dispatch.mock.lastCall?.[0];
+      const visible = Number(action?.type === 'LOAD_STATE' && action.tracks[0].steps[0]);
+      trace.push({ action: 'Snapshot', state: { visible, connection: status() } });
+      const toggles = socket.sent.map(raw => JSON.parse(raw)).filter(msg => msg.type === 'toggle_step');
+      expect(toggles).toHaveLength(1);
+      trace.push({ action: 'Send', state: { edit: toggles[0].editId ? 'pending' : 'untracked' } });
+      return toggles[0];
+    }
+    connection.connect('room', dispatch);
+    trace.push({ action: 'Dial', state: { connection: status() } });
+    connection.send({ type: 'toggle_step', trackId: 't', step: 0 });
+    trace.push({ action: 'Toggle', state: { edit: connection.getQueueSize() === 1 ? 'queued' : 'none' } });
+    const first = grant(sockets[0]);
+    sockets[0].drop();
+    trace.push({ action: 'Cut', state: { connection: status() } });
+    await vi.advanceTimersByTimeAsync(1000);
+    trace.push({ action: 'Dial', state: { connection: status() } });
+    expect(grant(sockets[1])).toEqual(first);
+    expect(trace).toEqual(traces.RoomHandoff);
+  });
+
+  it('orders local and remote session names by the server decision', () => {
+    connection.connect('room', dispatch);
+    const socket = sockets[0];
+    socket.open();
+    socket.receive(snapshot());
+    connection.send({ type: 'set_session_name', name: 'mine' });
+    socket.receive({ type: 'session_name_changed', name: 'peer', playerId: 'player-b', seq: 1 });
+    socket.receive({ type: 'session_name_changed', name: 'mine', playerId: 'player-a', seq: 2 });
+    expect(connection.getState().sessionName).toBe('mine');
+  });
+
+  it('restores my volume when another client was ordered first', () => {
+    connection.connect('room', dispatch);
+    const socket = sockets[0];
+    socket.open();
+    socket.receive(snapshot());
+    connection.send({ type: 'set_track_volume', trackId: 't', volume: 0.7 });
+    socket.receive({ type: 'track_volume_set', trackId: 't', volume: 0.2, playerId: 'player-b', seq: 1 });
+    socket.receive({ type: 'track_volume_set', trackId: 't', volume: 0.7, playerId: 'player-a', seq: 2 });
+    expect(dispatch).toHaveBeenLastCalledWith({
+      type: 'SET_TRACK_VOLUME', trackId: 't', volume: 0.7, isRemote: true,
+    });
+  });
+
+  it('excludes expired offline edits from both the snapshot and its replay', () => {
+    connection.connect('room', dispatch);
+    const socket = sockets[0];
+    connection.send({ type: 'set_tempo', tempo: 144 });
+    vi.setSystemTime(Date.now() + 30_001);
+    socket.open();
+    socket.receive({ ...snapshot(120), resolvedEditIds: [] });
+    expect(dispatch).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'LOAD_STATE', tempo: 120 }));
+    expect(socket.sent.map(body => JSON.parse(body).type)).not.toContain('set_tempo');
+    expect(connection.getQueueSize()).toBe(0);
   });
 
   it('queues an edit while connecting and replays it only after the authoritative snapshot', () => {
@@ -379,5 +413,50 @@ describe('MultiplayerConnection with transport faults', () => {
     expect(sockets[0].sent.map((raw) => JSON.parse(raw))).toContainEqual(
       expect.objectContaining({ type: 'request_snapshot', ack: 5 }),
     );
+  });
+  it('survives a single missing echo and retires only edits proven by the grant', () => {
+    connection.connect('room', dispatch);
+    const socket = sockets[0];
+    socket.open();
+    socket.receive({ ...snapshot(), resolvedEditIds: [] });
+    connection.send({ type: 'set_tempo', tempo: 138 });
+    const first = JSON.parse(socket.sent.at(-1)!);
+    connection.send({ type: 'set_swing', swing: 30 });
+    socket.receive({ type: 'tempo_changed', tempo: 145, playerId: 'peer', seq: 2, clientSeq: 1 });
+    expect(socket.sent.map((m) => JSON.parse(m).type)).toContain('request_snapshot');
+    socket.receive({ ...snapshot(145), serverSeq: 2, resolvedEditIds: [first.editId] });
+    expect(dispatch).toHaveBeenLastCalledWith(
+      expect.objectContaining({ type: 'LOAD_STATE', tempo: 145, swing: 30 }),
+    );
+    expect(first.editId).toMatch(/^G[0-9a-f]{24}\.1$/);
+  });
+
+  it('ignores callbacks captured by the old socket after the editor switches rooms', () => {
+    connection.connect('room', dispatch);
+    sockets[0].open();
+    const old = sockets[0].onmessage!;
+    connection.disconnect();
+    connection.connect('other', dispatch);
+    sockets[1].open();
+    sockets[1].receive(snapshot(135));
+    old(new MessageEvent('message', { data: JSON.stringify(snapshot(90)) }));
+    expect(dispatch).toHaveBeenLastCalledWith(expect.objectContaining({ tempo: 135 }));
+  });
+
+  it('replays unconfirmed commands only on a new connection and reannounces playback once', async () => {
+    connection.connect('room', dispatch);
+    sockets[0].open();
+    sockets[0].receive({ ...snapshot(), resolvedEditIds: [] });
+    connection.send({ type: 'set_tempo', tempo: 128 });
+    const first = JSON.parse(sockets[0].sent.at(-1)!);
+    connection.send({ type: 'play' });
+    sockets[0].drop();
+    await vi.advanceTimersByTimeAsync(3000);
+    sockets[1].open();
+    sockets[1].receive({ ...snapshot(), resolvedEditIds: [] });
+    sockets[1].receive({ ...snapshot(), resolvedEditIds: [] });
+    const messages = sockets[1].sent.map((m) => JSON.parse(m));
+    expect(messages.filter((m) => m.type === 'set_tempo')).toEqual([first]);
+    expect(messages.filter((m) => m.type === 'play')).toHaveLength(1);
   });
 });

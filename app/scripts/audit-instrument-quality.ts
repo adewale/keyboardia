@@ -220,6 +220,8 @@ const VELOCITY_LAYER_TARGETS: Readonly<Record<string, number>> = Object.freeze({
   'finger-bass': 2,
   'slap-bass': 2,
   'alto-sax': 2,
+  flute: 2,
+  clarinet: 3,
   'french-horn': 2,
   'string-section': 2,
 });
@@ -315,7 +317,7 @@ function parseArgs(argv: readonly string[]): CliOptions {
     } else if (argument === '--help' || argument === '-h') {
       console.log('Usage: node --import tsx scripts/audit-instrument-quality.ts [options]');
       console.log('  --sample-report <path>  Decoded sample-quality JSON');
-      console.log('  --live-report <path>    99-instrument Chromium output JSON');
+      console.log('  --live-report <path>    102-instrument Chromium output JSON');
       console.log('  --json <path>           Output machine-readable ranking');
       console.log('  --markdown <path>       Output human-readable ranking');
       console.log('  --matrix-report <path>  Dry post-track PCM matrix JSON');

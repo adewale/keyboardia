@@ -19,6 +19,7 @@ export interface SampleContext {
   loopStart?: number;
   loopEnd?: number;
   pitched: boolean;
+  tuneCents?: number;
   /** Instrument + sample gain applied by production playback. */
   playbackGainDb?: number;
   /** Runtime playback trim used to remove measured codec/onset delay. */
@@ -188,9 +189,10 @@ export function foldCents(cents: number): number {
 
 export function mixToMono(decoded: DecodedAudioLike): Float32Array {
   const mono = new Float32Array(decoded.length);
-  for (let channel = 0; channel < decoded.numberOfChannels; channel++) {
+  const channels = decoded.numberOfChannels;
+  for (let channel = 0; channel < channels; channel++) {
     const data = decoded.getChannelData(channel);
-    for (let i = 0; i < data.length; i++) mono[i] += data[i] / decoded.numberOfChannels;
+    for (let i = 0; i < data.length; i++) mono[i] += data[i] / channels;
   }
   return mono;
 }
@@ -429,6 +431,16 @@ export function calculateSpectralMetrics(
   return { centroidHz: weighted / total, highFrequencyRatio: high / total };
 }
 
+// Interpolate a local maximum rather than quantizing pitch to whole samples.
+function peakLag(values: Float64Array, lag: number, min: number, max: number): number {
+  if (lag <= min || lag >= max) return lag;
+  const left = values[lag - 1];
+  const right = values[lag + 1];
+  const curvature = left - 2 * values[lag] + right;
+  if (curvature >= -1e-12) return lag;
+  return lag + Math.max(-0.5, Math.min(0.5, 0.5 * (left - right) / curvature));
+}
+
 export function estimatePitch(
   mono: Float32Array,
   sampleRate: number,
@@ -449,8 +461,9 @@ export function estimatePitch(
   const mean = calculateMean(mono, start, start + size);
   let energy = 0;
   for (let i = 0; i < size; i++) {
-    const window = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / Math.max(1, size - 1));
-    const value = (mono[start + i] - mean) * window;
+    // Compare the overlap itself. A Hann envelope biases long periods
+    // toward shorter lags even on a perfectly periodic input.
+    const value = mono[start + i] - mean;
     segment[i] = value;
     energy += value * value;
   }
@@ -460,6 +473,7 @@ export function estimatePitch(
   const expectedLag = sampleRate / expectedFrequency;
   const minLag = Math.max(2, Math.floor(expectedLag * 0.75));
   const maxLag = Math.min(Math.ceil(expectedLag * 1.25), Math.floor(size / 2));
+  const scores = new Float64Array(maxLag + 1);
   let bestLag = 0;
   let bestCorrelation = 0;
   for (let lag = minLag; lag <= maxLag; lag++) {
@@ -475,13 +489,14 @@ export function estimatePitch(
       e2 += b * b;
     }
     const corr = sum / Math.sqrt(Math.max(1e-20, e1 * e2));
+    scores[lag] = corr;
     if (corr > bestCorrelation) {
       bestCorrelation = corr;
       bestLag = lag;
     }
   }
   if (bestLag <= 0) return { midi: null, frequencyHz: null, rawCents: null, foldedCents: null, confidence: 0 };
-  const frequencyHz = sampleRate / bestLag;
+  const frequencyHz = sampleRate / peakLag(scores, bestLag, minLag, maxLag);
   const midi = frequencyToMidi(frequencyHz);
   const rawCents = (midi - midiNote) * 100;
   return {
@@ -565,14 +580,7 @@ export function estimateAbsolutePitch(
   if (!Number.isFinite(confidence) || confidence <= 0) {
     return { midi: null, frequencyHz: null, rawCents: null, foldedCents: null, confidence: 0 };
   }
-  const before = nsdf[Math.max(minLag, bestLag - 1)];
-  const center = nsdf[bestLag];
-  const after = nsdf[Math.min(maxLag, bestLag + 1)];
-  const denominator = before - 2 * center + after;
-  const offset = Math.abs(denominator) > 1e-12
-    ? Math.max(-0.5, Math.min(0.5, 0.5 * (before - after) / denominator))
-    : 0;
-  const refinedLag = bestLag + offset;
+  const refinedLag = peakLag(nsdf, bestLag, minLag, maxLag);
   const frequencyHz = sampleRate / refinedLag;
   const midi = frequencyToMidi(frequencyHz);
   const rawCents = (midi - midiNote) * 100;
@@ -692,6 +700,79 @@ function calculateStereoMetrics(decoded: DecodedAudioLike, activeStart: number |
   };
 }
 
+/**
+ * A steel pan or bar can have a much louder, non-integer upper partial.
+ * Require a resolved local maximum near the mapped mode in three windows.
+ * Decline ambiguous or drifting measurements so the normal correlation
+ * check remains available. Never replace a missing peak by the expected Hz.
+ */
+export function estimateModalPitch(
+  mono: Float32Array, rate: number, note: number, start = 0, end = mono.length - 1,
+): PitchMetrics | null {
+  const available = Math.floor((end - start + 1) * 0.52);
+  const shortSize = Math.min(16384, available);
+  const primary = observeMode(mono, rate, note, start, end, shortSize);
+  // Close partials can beat inside a short window. Try a longer observation
+  // only when the short one abstains. Require the same energy and stability.
+  const longSize = Math.min(rate, available);
+  if (primary || longSize <= shortSize) return primary;
+  return observeMode(mono, rate, note, start, end, longSize);
+}
+
+function observeMode(
+  mono: Float32Array, rate: number, note: number, start: number, end: number, size: number,
+): PitchMetrics | null {
+  const expected = midiToFrequency(note);
+  const length = end - start + 1;
+  if (size * expected < rate * 22) return null;
+  const bins = 2 ** Math.ceil(Math.log2(size * 3));
+  const low = Math.max(2, Math.round(expected * 0.90 * bins / rate));
+  const high = Math.min(bins / 2 - 2, Math.round(expected * 1.10 * bins / rate));
+  if (high <= low) return null;
+  const estimates: number[] = [];
+  const real = new Float64Array(bins);
+  const imaginary = new Float64Array(bins);
+  for (const fraction of [0.04, 0.28, 0.60]) {
+    const from = start + Math.floor(Math.min(rate * 0.4, length - size) * fraction);
+    let energy = 0;
+    imaginary.fill(0);
+    real.fill(0);
+    for (let i = 0; i < size; i++) {
+      const sample = mono[from+i] * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / (size-1)));
+      real[i] = sample;
+      energy += sample * sample;
+    }
+    if (energy < 1e-8) return null;
+    fft(real, imaginary);
+    let bin = low;
+    for (let i = low - 1; i <= high + 1; i++) {
+      real[i] = real[i] ** 2 + imaginary[i] ** 2;
+      if (i >= low && i <= high && real[i] > real[bin]) bin = i;
+    }
+    if (bin === low || bin === high || real[bin] < 0.006 * size * energy) return null;
+    const frequency = peakLag(real, bin, low, high) * rate / bins;
+    estimates.push(1200 * Math.log2(frequency / expected));
+  }
+  estimates.sort((a,b) => a-b);
+  const spread = estimates[2] - estimates[0];
+  if (spread > 8) return null;
+  const rawCents = estimates[1];
+  const midi = note + rawCents / 100;
+  return {midi, frequencyHz:midiToFrequency(midi), rawCents, foldedCents:foldCents(rawCents), confidence:1 - spread/25};
+}
+
+const modalInstruments = new Set(['steel-drums','kalimba','vibraphone','marimba']);
+
+function deliveredPitch(context: SampleContext, mono: Float32Array, rate: number, start: number | null, end: number | null): PitchMetrics {
+  const mode = modalInstruments.has(context.instrumentId) && start !== null && end !== null
+    ? estimateModalPitch(mono, rate, context.note, start, end) : null;
+  const pitch = mode ?? estimatePitch(mono, rate, context.note, start, end);
+  if (!context.tuneCents || pitch.rawCents === null) return pitch;
+  const rawCents = pitch.rawCents + context.tuneCents;
+  const midi = context.note + rawCents / 100;
+  return { ...pitch, midi, frequencyHz:midiToFrequency(midi), rawCents, foldedCents:foldCents(rawCents) };
+}
+
 export function analyzeDecodedSampleWithMono(context: SampleContext, decoded: DecodedAudioLike): AnalyzedDecodedSample {
   const mono = mixToMono(decoded);
   let peak = 0;
@@ -724,7 +805,7 @@ export function analyzeDecodedSampleWithMono(context: SampleContext, decoded: De
     (_, channel) => decoded.getChannelData(channel),
   );
   const pitch = context.pitched
-    ? estimatePitch(mono, decoded.sampleRate, context.note, activeStart, activeEnd)
+    ? deliveredPitch(context, mono, decoded.sampleRate, activeStart, activeEnd)
     : { midi: null, frequencyHz: null, rawCents: null, foldedCents: null, confidence: 0 };
 
   const metrics: SampleQualityMetrics = {

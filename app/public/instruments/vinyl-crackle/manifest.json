@@ -16,7 +16,11 @@
   "samples": [
     {
       "note": 60,
-      "file": "crackle.mp3"
+      "file": "crackle.mp3",
+      "conditioning": {
+        "fadeTail": true
+      },
+      "gainDb": 1.505
     }
   ]
 }

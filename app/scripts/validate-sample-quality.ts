@@ -14,6 +14,7 @@
  *   npx tsx scripts/validate-sample-quality.ts --strict
  */
 
+import { conditionSample, type SampleConditioning } from '../src/audio/sample-conditioning';
 import * as fs from 'fs';
 import * as path from 'path';
 import { execFileSync } from 'node:child_process';
@@ -62,6 +63,8 @@ const colors = {
 interface ManifestSample {
   note: number;
   file: string;
+  tuneCents?: number;
+  conditioning?: SampleConditioning;
   velocityMin?: number;
   velocityMax?: number;
   loop?: boolean;
@@ -717,6 +720,7 @@ async function main(): Promise<void> {
         const filePath = path.join(instrumentDir, sample.file);
         try {
           const decoded = await decodeFile(audioContext, filePath);
+          conditionSample(decoded, sample.conditioning);
           const configuredStart = sample.startOffset ?? manifest.startOffset;
           const adaptCodecDelay = sample.file.toLowerCase().endsWith('.m4a')
             || manifest.playbackNote !== undefined;
@@ -731,6 +735,7 @@ async function main(): Promise<void> {
             instrumentName: manifest.name,
             file: sample.file,
             note: sample.note,
+            tuneCents: sample.tuneCents,
             velocityMin: sample.velocityMin,
             velocityMax: sample.velocityMax,
             loop: sample.loop,
