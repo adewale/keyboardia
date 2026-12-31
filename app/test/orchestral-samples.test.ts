@@ -10,7 +10,7 @@ const counts = { flute: 19, clarinet: 33, harp: 23 };
 
 describe('CC0 orchestral sample delivery', () => {
   it('binds every MIDI root and encoded note to the pinned source recipe', () => {
-    verifyOrchestralDelivery();
+    expect(verifyOrchestralDelivery()).toEqual(counts);
   });
 
   it('rejects changed bytes even when the manifest matches', () => {

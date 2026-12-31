@@ -291,6 +291,13 @@ export function StepSequencer() {
     dispatch({ type: 'SET_PARAMETER_LOCK', trackId, step, lock });
   }, [dispatch]);
 
+  // Keep the edit callbacks stable across playback ticks. The pitch panels
+  // are memoized and remain mounted while collapsed.
+  const stepEditors = useMemo(() => state.tracks.map(({ id }) => ({
+    onToggleStep: (step: number) => handleToggleStep(id, step),
+    onSetParameterLock: (step: number, lock: ParameterLock | null) => handleSetParameterLock(id, step, lock),
+  })), [state.tracks, handleToggleStep, handleSetParameterLock]);
+
   const handleSetTranspose = useCallback((trackId: string, transpose: number) => {
     dispatch({ type: 'SET_TRACK_TRANSPOSE', trackId, transpose });
   }, [dispatch]);
@@ -800,14 +807,14 @@ export function StepSequencer() {
                   orientationMode={orientationMode}
                   isLandscapeDrawerOpen={openDrawerTrackId === track.id}
                   onToggleLandscapeDrawer={() => handleToggleLandscapeDrawer(track.id)}
-                  onToggleStep={(step) => handleToggleStep(track.id, step)}
+                  onToggleStep={stepEditors[trackIndex].onToggleStep}
                   onToggleMute={() => handleToggleMute(track.id)}
                   onToggleSolo={() => handleToggleSolo(track.id)}
                   onClear={() => handleClearTrack(track.id)}
                   onDelete={() => handleDeleteTrack(track.id)}
                   onStartCopy={() => handleStartCopy(track.id)}
                   onCopyTo={() => handleCopyTo(track.id)}
-                  onSetParameterLock={(step, lock) => handleSetParameterLock(track.id, step, lock)}
+                  onSetParameterLock={stepEditors[trackIndex].onSetParameterLock}
                   onSetTranspose={(transpose) => handleSetTranspose(track.id, transpose)}
                   onSetStepCount={(stepCount) => handleSetStepCount(track.id, stepCount)}
                   onSetFMParams={(fmParams) => handleSetFMParams(track.id, fmParams)}
