@@ -1,6 +1,6 @@
 // Real browser, socket and Worker. Routes only delay or drop specific frames.
 // Each assertion reads both UIs and fetches the room independently.
-import type { APIRequestContext, Page, WebSocketRoute } from '@playwright/test';
+import type { APIRequestContext, Page, Response, WebSocketRoute } from '@playwright/test';
 import { expect, getBaseUrl, waitForCollaborationReady } from './global-setup';
 import type { Session } from '../src/shared/state';
 
@@ -11,7 +11,7 @@ async function editor(page: Page, id: string, errors: string[]) {
   const api = getBaseUrl() + '/api/sessions/' + id;
   const sockets: WebSocketRoute[] = [];
   const held: Array<() => void> = [];
-  const saves: number[] = [];
+  const saveResponses: Response[] = [];
   let saving = 0;
   let reconnect: ReturnType<typeof Promise.withResolvers<void>> | undefined;
   let hold = false;
@@ -26,7 +26,7 @@ async function editor(page: Page, id: string, errors: string[]) {
   });
   page.on('response', response => {
     if (response.url() === api && response.request().method() === 'PUT') {
-      saves.push(response.status());
+      saveResponses.push(response);
       saving--;
     }
   });
@@ -54,7 +54,8 @@ async function editor(page: Page, id: string, errors: string[]) {
   await expect(page.locator('.track-row')).toHaveCount(1);
   expect(snapshots).toBeGreaterThan(0);
   return {
-    page, saves,
+    page, saveResponses,
+    get saves() { return saveResponses.map(response => response.status()); },
     async runAutosave() {
       await page.clock.fastForward(5_250);
       // Allow the browser to start any PUT triggered by the debounce timer.

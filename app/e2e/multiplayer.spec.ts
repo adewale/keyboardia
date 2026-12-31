@@ -295,8 +295,13 @@ test.describe('Multiplayer real-time sync', () => {
   test.describe('Delivery order', () => {
     for (const step of [0, 1]) {
       test(step === 0 ? 'two editors cancel a toggle on the same step' : 'different steps survive concurrent toggles', async ({ request }) => {
-        const { a, b, verify } = await joinPair(page1, page2, sessionId, request);
+        const { a, b, read, verify } = await joinPair(page1, page2, sessionId, request);
         await Promise.all([a.holdToggle(0), b.holdToggle(step)]);
+        // Prove the edits actually overlap. A sequential run can produce
+        // the same final grid without exercising either pending projection.
+        await expect.poll(async () => [(await a.view()).bits, (await b.view()).bits])
+          .toEqual(['100000', step === 0 ? '100000' : '010000']);
+        expect((await read()).serverSeq).toBe(0);
         a.release();
         b.release();
         await verify(step === 0 ? '000000' : '110000', 2);
@@ -347,9 +352,13 @@ test.describe('Multiplayer real-time sync', () => {
 
     test('an autosave that beats its socket toggle commits once', async ({ request }) => {
       const { a, verify } = await joinPair(page1, page2, sessionId, request);
+      const initial = a.snapshots;
       await a.holdToggle(0);
       await a.runAutosave();
       await expect.poll(() => a.saves, { timeout: 12_000 }).toContain(200);
+      // The PUT itself broadcasts a snapshot. Wait for it before testing
+      // that the delayed command gets a separate acknowledgement.
+      await expect.poll(() => a.snapshots).toBeGreaterThan(initial);
       const before = a.snapshots;
       a.release();
       await expect.poll(() => a.snapshots).toBeGreaterThan(before);
@@ -357,11 +366,16 @@ test.describe('Multiplayer real-time sync', () => {
     });
 
     test('equal autosave data cannot claim another editor’s toggle', async ({ request }) => {
-      const { a, b, verify } = await joinPair(page1, page2, sessionId, request);
+      const { a, b, read, verify } = await joinPair(page1, page2, sessionId, request);
       await a.holdToggle(0);
       await b.click(0);
+      await expect.poll(async () => (await read()).serverSeq).toBe(1);
       await a.runAutosave();
       await expect.poll(() => a.saves, { timeout: 12_000 }).toContain(200);
+      const response = a.saveResponses[0];
+      expect(response.status()).toBe(200);
+      expect(response.request().postDataJSON().baseSeq).toBe(0);
+      expect(await response.json()).toEqual({ id: sessionId, unchanged: true, serverSeq: 1 });
       a.release();
       await verify('000000', 2);
     });
