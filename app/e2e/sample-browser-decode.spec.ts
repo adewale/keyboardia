@@ -1,4 +1,5 @@
 import { expect, test } from './global-setup';
+import { remainingOnsetNs } from '../scripts/sample-onset-budget';
 import fs from 'fs';
 import path from 'path';
 import { execFileSync } from 'node:child_process';
@@ -232,14 +233,14 @@ test('browser decodeAudioData decodes every referenced sampled-instrument file',
       adaptive,
       browser!.maxAdaptiveCodecDelay,
     ) ?? 0;
-    const browserEffectiveOnset = Math.max(0, browser!.leadingSilenceMs! - browserStart * 1000);
-    const nodeEffectiveOnset = Math.max(0, expected.nodeLeadingSilenceMs - nodeStart * 1000);
+    const browserOnsetNs = remainingOnsetNs(browser!.leadingSilenceMs!, browserStart);
+    const nodeOnsetNs = remainingOnsetNs(expected.nodeLeadingSilenceMs, nodeStart);
     expect(
-      Math.abs(browserEffectiveOnset - nodeEffectiveOnset),
+      Math.abs(browserOnsetNs - nodeOnsetNs),
       `${expected.instrumentId}/${expected.file} effective browser and Node onset disagree`,
-    ).toBeLessThanOrEqual(calibration.toleranceMs);
-    expect(browserEffectiveOnset)
-      .toBeLessThanOrEqual(calibration.effectiveOnsetBudgetMs);
+    ).toBeLessThanOrEqual(calibration.toleranceMs * 1e6);
+    expect(browserOnsetNs, `${expected.instrumentId}/${expected.file} exceeds its onset budget (ns)`)
+      .toBeLessThanOrEqual(calibration.effectiveOnsetBudgetMs * 1e6);
   }
 
   // Playback adapts every sampled percussion instrument, not just the small
@@ -256,11 +257,10 @@ test('browser decodeAudioData decodes every referenced sampled-instrument file',
       true,
       browser.maxAdaptiveCodecDelay,
     ) ?? 0;
-    const effectiveOnsetMs = Math.max(0, browser.leadingSilenceMs! - start * 1000);
     expect(
-      effectiveOnsetMs,
+      remainingOnsetNs(browser.leadingSilenceMs!, start),
       `${browser.instrumentId}/${browser.file} exceeds the runtime percussion-onset budget`,
-    ).toBeLessThanOrEqual(MAX_EFFECTIVE_PERCUSSION_ONSET_SECONDS * 1000 + 1e-6);
+    ).toBeLessThanOrEqual(MAX_EFFECTIVE_PERCUSSION_ONSET_SECONDS * 1e9);
   }
 
   // A manifest-level codec-delay allowance applies to every mapped file, so
@@ -280,11 +280,10 @@ test('browser decodeAudioData decodes every referenced sampled-instrument file',
       adaptive,
       browser.maxAdaptiveCodecDelay,
     ) ?? 0;
-    const effectiveOnsetMs = Math.max(0, browser.leadingSilenceMs! - start * 1000);
     expect(
-      effectiveOnsetMs,
+      remainingOnsetNs(browser.leadingSilenceMs!, start),
       `${browser.instrumentId}/${browser.file} exceeds its configured adaptive-onset budget`,
-    ).toBeLessThanOrEqual(MAX_EFFECTIVE_PERCUSSION_ONSET_SECONDS * 1000 + 1e-6);
+    ).toBeLessThanOrEqual(MAX_EFFECTIVE_PERCUSSION_ONSET_SECONDS * 1e9);
     expect(
       start * 1000,
       `${browser.instrumentId}/${browser.file} adaptive trim crosses its first audible frame`,

@@ -19,6 +19,9 @@ interface Mapping {
   note: number;
   file: string;
   tuneCents?: number;
+  velocityMin?: number;
+  velocityMax?: number;
+  roundRobinIndex?: number;
 }
 const write = process.argv.includes('--write');
 const verify = process.argv.includes('--verify');
@@ -81,7 +84,11 @@ async function audit(id: string) {
     if (prior) verified++;
     else changed++;
     if (write) mapping.tuneCents = result.correction;
-    console.log(JSON.stringify({ id, file: sampleFile, note, prior, ...result, at48000: check }));
+    // One recording may serve two distinct velocity layers.
+    const { velocityMin, velocityMax, roundRobinIndex } = mapping;
+    console.log(JSON.stringify({
+      id, file: sampleFile, note, velocityMin, velocityMax, roundRobinIndex, prior, ...result, at48000: check,
+    }));
   }
   if (verify && verified !== expected) {
     throw new Error(`${id}: independently verified ${verified}/${expected} delivered mappings`);
