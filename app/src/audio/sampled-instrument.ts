@@ -13,6 +13,7 @@
  * - NO synth fallback: sampled instruments never fall back to synth (would confuse users)
  */
 
+import { conditionSample, type SampleConditioning } from './sample-conditioning';
 import { logger } from '../utils/logger';
 import { sampleCache } from './lru-sample-cache';
 import { SCHEDULER_BASE_MIDI_NOTE } from './constants';
@@ -275,6 +276,7 @@ export interface SampleMapping {
   loopEnd?: number;        // Loop end in seconds (default: buffer end)
   sustainLoop?: import('./sample-selection').SustainLoopFrames;
   releaseGroup?: string;
+  conditioning?: SampleConditioning;
   gainDb?: number;         // Non-destructive sample-specific loudness trim
   tuneCents?: number;      // Signed playback correction in cents
   startOffset?: number;    // Non-destructive start trim for individual files
@@ -682,7 +684,8 @@ export class SampledInstrument {
 
   private cacheKeyFor(mapping: SampleMapping): string {
     if (!mapping.file) throw new Error(`Individual sample mapping at note ${mapping.note} is missing file`);
-    return `${this.instrumentId}:${mapping.file}`;
+    const profile = mapping.conditioning ? ':' + JSON.stringify(mapping.conditioning) : '';
+    return `${this.instrumentId}:${mapping.file}${profile}`;
   }
 
   private loadedSampleFromMapping(mapping: SampleMapping, buffer: AudioBuffer, cacheKey: string): LoadedSample {
@@ -759,6 +762,7 @@ export class SampledInstrument {
               if (!context) throw new Error('SampledInstrument was disposed during loading');
               const audioBuffer = await context.decodeAudioData(arrayBuffer);
               if (generation !== this.lifecycleGeneration) throw new Error('Sample load superseded by a newer lifecycle');
+              conditionSample(audioBuffer, mapping.conditioning);
               sampleCache.set(cacheKey, audioBuffer);
               logger.audio.log(`[CACHED] ${cacheKey}`);
               return audioBuffer;

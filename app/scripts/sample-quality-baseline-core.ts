@@ -50,6 +50,7 @@ export const SAMPLE_QUALITY_EVALUATOR_PATHS = [
   'scripts/sample-velocity-core.ts',
   'scripts/validate-sample-quality.ts',
   'src/audio/sample-onset.ts',
+  'src/audio/sample-conditioning.ts',
   'src/test/audio-measures.ts',
 ] as const;
 

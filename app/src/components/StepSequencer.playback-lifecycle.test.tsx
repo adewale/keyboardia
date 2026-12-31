@@ -249,3 +249,29 @@ describe('StepSequencer playback lifecycle', () => {
     expect(start).not.toHaveBeenCalled();
   });
 });
+
+it('prepares the replacement renderer if an instrument changes during startup', async () => {
+  let release!: () => void;
+  preload.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+  const view = render(<StepSequencer />);
+  mocks.mediaHandlers!.play();
+  await waitFor(() => expect(preload).toHaveBeenCalledOnce());
+  mocks.state.tracks = [{
+    id: 'added', name: 'Kick', sampleId: 'kick',
+    steps: Array(128).fill(false), parameterLocks: Array(128).fill(null),
+    volume: 1, muted: false, soloed: false, transpose: 0, stepCount: 16,
+  }];
+  view.rerender(<StepSequencer />);
+  release();
+  await waitFor(() => expect(start).toHaveBeenCalledOnce());
+  expect(mocks.prepareForPlayback).toHaveBeenLastCalledWith(mocks.state.tracks);
+  expect(mocks.prepareForPlayback).toHaveBeenCalledTimes(2);
+});
+
+it('ignores a retained Media Session play callback after cleanup', () => {
+  const view = render(<StepSequencer />);
+  const retained = mocks.mediaHandlers!;
+  view.unmount();
+  retained.play();
+  expect(mocks.requireAudioEngine).not.toHaveBeenCalled();
+});

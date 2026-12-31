@@ -11,7 +11,7 @@ const checker = process.env.EVERYSTATE || 'everystate';
 const models = {
   machines: ['ActionLatch', 'CacheGrowth', 'Delivery', 'Playback', 'Recovery', 'Registry',
     'Runtime', 'SampleLoad', 'SessionLoad', 'SessionQueue', 'Transport'],
-  interactions: ['BankHandoff', 'EditorHandoff', 'RoomHandoff', 'Ensemble', 'SaveReplay'],
+  interactions: ['BankHandoff', 'EditorHandoff', 'RoomHandoff', 'Ensemble', 'SaveReplay', 'Preparation'],
 };
 const graphs = process.argv[3] && resolve(process.argv[3]);
 const read = filename => readFileSync(filename, 'utf8');

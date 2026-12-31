@@ -16,19 +16,23 @@
   "samples": [
     {
       "note": 40,
-      "file": "E2.mp3"
+      "file": "E2.mp3",
+      "gainDb": 1.505
     },
     {
       "note": 52,
-      "file": "E3.mp3"
+      "file": "E3.mp3",
+      "gainDb": 1.505
     },
     {
       "note": 64,
-      "file": "E4.mp3"
+      "file": "E4.mp3",
+      "gainDb": 1.505
     },
     {
       "note": 76,
-      "file": "E5.mp3"
+      "file": "E5.mp3",
+      "gainDb": 1.505
     }
   ]
 }

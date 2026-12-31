@@ -7,6 +7,7 @@ import { useMultiplayerContext } from '../context/MultiplayerContext';
 import { signalMusicIntent, requireAudioEngine } from '../audio/audioTriggers';
 import { audioEngine } from '../audio/engine';
 import { scheduler } from '../audio/scheduler';
+import { samePlaybackTracks } from '../audio/audio-runtime-readiness';
 import { useSchedulerStateSync } from '../audio/useSchedulerStateSync';
 import { useTrackPrewarm } from '../audio/useTrackPrewarm';
 import { useTrackInstrumentReconcile } from '../audio/useTrackInstrumentReconcile';
@@ -179,9 +180,14 @@ export function StepSequencer() {
       const audioEngine = await requireAudioEngine('play');
       if (!isCurrent()) return;
 
-      // One state-machine gate owns context resume, Tone startup, sample
-      // loading, and per-track renderer warming for this track snapshot.
-      const isReady = await audioEngine.prepareForPlayback(getState().tracks);
+      // A peer can replace an instrument during preparation. Check the
+      // renderer set synchronously with scheduler start, ignoring note edits.
+      let tracks = getState().tracks;
+      let isReady = await audioEngine.prepareForPlayback(tracks);
+      while (isCurrent() && !samePlaybackTracks(tracks, getState().tracks)) {
+        tracks = getState().tracks;
+        isReady = await audioEngine.prepareForPlayback(tracks);
+      }
       if (!isCurrent()) return;
       if (!isReady) {
         logger.audio.warn('Audio runtime not ready - try tapping again', audioEngine.getRuntimeState());
@@ -441,10 +447,17 @@ export function StepSequencer() {
   const stableStopPlayback = useStableCallback(() => stopPlayback());
   const stableDeleteSelectedSteps = useStableCallback(() => handleDeleteSelectedSteps());
 
-  useEffect(() => installMediaSessionActionHandlers({
-    play: () => { void stableStartPlayback(); },
-    pause: () => { stableStopPlayback(); },
-  }), [stableStartPlayback, stableStopPlayback]);
+  useEffect(() => {
+    let active = true;
+    const uninstall = installMediaSessionActionHandlers({
+      play: () => { if (active) void stableStartPlayback(); },
+      pause: () => { if (active) stableStopPlayback(); },
+    });
+    return () => {
+      active = false;
+      uninstall();
+    };
+  }, [stableStartPlayback, stableStopPlayback]);
 
   // Phase 31F: Selection count for badge display
   const selectionCount = useMemo(() => {

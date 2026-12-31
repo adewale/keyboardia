@@ -16,19 +16,23 @@
   "samples": [
     {
       "note": 40,
-      "file": "slap-e2.mp3"
+      "file": "slap-e2.mp3",
+      "gainDb": 1.505
     },
     {
       "note": 48,
-      "file": "slap-c3.mp3"
+      "file": "slap-c3.mp3",
+      "gainDb": 1.505
     },
     {
       "note": 57,
-      "file": "slap-a3.mp3"
+      "file": "slap-a3.mp3",
+      "gainDb": 1.505
     },
     {
       "note": 60,
-      "file": "slap-c4.mp3"
+      "file": "slap-c4.mp3",
+      "gainDb": 1.505
     }
   ]
 }
