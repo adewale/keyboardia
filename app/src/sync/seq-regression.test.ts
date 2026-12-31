@@ -1,28 +1,9 @@
 // @vitest-environment jsdom
 /**
- * Client behavior when the server's sequence counter regresses beneath a
- * live (hibernated) connection.
- *
- * Trigger, proven server-side in test/integration/seq-regression.test.ts:
- * `serverSeq` is persisted every 100 mutating broadcasts (or on a graceful
- * flush), so an ungraceful Durable Object eviction restores an older value
- * and the server re-issues sequence numbers the client has already seen —
- * on the SAME WebSocket, because hibernation preserves sockets across
- * eviction. The client never gets a close event, so nothing calls the
- * `disconnect()` cleanup that resets `SyncHealth`.
- *
- * These tests pin the actual client behavior in that regime rather than the
- * behavior we might assume:
- *   1. Regressed-epoch broadcasts are still APPLIED (out-of-order frames are
- *      counted, not dropped) — no remote-update loss.
- *   2. Eleven out-of-order frames trip the recovery path, which calls
- *      scheduleReconnect() — but neither the reconnect nor handleOpen()
- *      resets SyncHealth, so the stale high-water `lastServerSeq` survives
- *      the reconnect and the stale value is sent as `ack` on outgoing
- *      mutations (the value the server silently ignores, since its
- *      ack-gap check only fires for positive gaps).
- *   3. Consequence: reconnect churn recurs every ~11 mutating frames until
- *      the new epoch's counter climbs past the old high-water mark.
+ * The Worker persists a revision with every mutation. Delayed frames must
+ * never roll back a live editor. A restored older checkpoint (e.g. across
+ * deployment) may establish a lower revision on a fresh connection only.
+ * See test/integration/seq-regression.test.ts for the real storage path.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MultiplayerConnection, type WebSocketFactory } from './multiplayer';
@@ -116,78 +97,56 @@ describe('client under server sequence regression (hibernated-socket eviction)',
     expect(connection.getMessageOrderingStats().lastServerSeq).toBe(upTo);
   }
 
-  it('applies regressed-epoch broadcasts instead of dropping them', () => {
+  it('drops an old broadcast and resynchronizes once without overwriting a newer edit', () => {
     establishEpoch(30);
     dispatch.mockClear();
-
-    // Post-eviction epoch: the server re-issues seq 1 for a NEW mutation.
     sockets[0].receive(tempoChanged(1, 77));
+    sockets[0].receive(tempoChanged(2, 78));
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(connection.getMessageOrderingStats()).toMatchObject({ lastServerSeq: 30, outOfOrderCount: 2 });
+    expect(sockets[0].sent.map(m => JSON.parse(m)).filter(m => m.type === 'request_snapshot'))
+      .toEqual([expect.objectContaining({ ack: 30 })]);
 
-    // The frame is counted out-of-order but still dispatched.
-    expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ tempo: 77 }));
-    const stats = connection.getMessageOrderingStats();
-    expect(stats.outOfOrderCount).toBe(1);
-    // The stale epoch high-water mark is retained, not rewound.
-    expect(stats.lastServerSeq).toBe(30);
+    sockets[0].receive(snapshot(30, 130));
+    sockets[0].receive(tempoChanged(31, 131));
+    expect(dispatch).toHaveBeenLastCalledWith(expect.objectContaining({ tempo: 131 }));
+    expect(connection.getMessageOrderingStats().outOfOrderCount).toBe(0);
+    expect(sockets).toHaveLength(1);
   });
 
-  it('reconnects after the 11th regressed frame, but the reconnect does not clear the stale epoch', () => {
+  it('accepts a lower revision from the replacement socket and sends the corrected ack', () => {
     establishEpoch(30);
-
-    // Feed regressed-epoch frames until the out-of-order threshold (10) is
-    // exceeded. Frame 11 makes outOfOrderCount = 11 > 10 -> scheduleReconnect.
-    for (let seq = 1; seq <= 11; seq++) {
-      sockets[0].receive(tempoChanged(seq, 60 + seq));
-    }
+    dispatch.mockClear();
+    sockets[0].receive(tempoChanged(1, 77));
+    sockets[0].receive(snapshot(1, 77));
+    expect(dispatch).not.toHaveBeenCalled();
     expect(connection.getState().status).toBe('connecting');
-    expect(sockets).toHaveLength(1);
+    vi.advanceTimersByTime(3_000);
+    expect(sockets).toHaveLength(2);
+    sockets[1].open();
+    sockets[1].receive(snapshot(1, 77));
+    expect(dispatch).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'LOAD_STATE', tempo: 77 }));
+    sockets[1].receive(tempoChanged(2, 90));
+    expect(dispatch).toHaveBeenLastCalledWith(expect.objectContaining({ tempo: 90 }));
+    expect(connection.getMessageOrderingStats()).toMatchObject({ lastServerSeq: 2, outOfOrderCount: 0 });
+    connection.send({ type: 'set_tempo', tempo: 140 });
+    expect(JSON.parse(sockets[1].sent.at(-1)!)).toMatchObject({ type: 'set_tempo', tempo: 140, ack: 2 });
+  });
 
-    // Backoff elapses; the client opens a second socket and resyncs.
-    vi.advanceTimersByTime(30_000);
+  it('recovers when the peer cannot answer and avoids repeated reconnects below the old high-water mark', () => {
+    establishEpoch(30);
+    for (let seq = 1; seq <= 11; seq++) sockets[0].receive(tempoChanged(seq, 60 + seq));
+    expect(connection.getState().status).toBe('connecting');
+    vi.advanceTimersByTime(3_000);
     expect(sockets).toHaveLength(2);
     sockets[1].open();
     sockets[1].receive(snapshot(11));
+    for (let seq = 12; seq <= 22; seq++) sockets[1].receive(tempoChanged(seq, 60 + seq));
+    expect(connection.getMessageOrderingStats()).toMatchObject({ lastServerSeq: 22, outOfOrderCount: 0 });
     expect(connection.getState().status).toBe('connected');
-
-    // THE FINDING: the reconnect performed no SyncHealth reset. The client
-    // still believes the epoch high-water mark is 30, so the very next
-    // regressed-epoch frame is again out-of-order — the churn cycle re-arms.
-    sockets[1].receive(tempoChanged(12, 90));
-    const stats = connection.getMessageOrderingStats();
-    expect(stats.lastServerSeq).toBe(30);
-    expect(stats.outOfOrderCount).toBe(1);
-
-    // And the stale epoch leaks to the server: an outgoing mutation carries
-    // ack=30 while the server's counter is at 12 — a negative gap the server
-    // silently ignores (see the integration test for the server half).
-    connection.send({ type: 'set_tempo', tempo: 140 });
-    const lastSent = JSON.parse(sockets[1].sent[sockets[1].sent.length - 1]);
-    expect(lastSent).toMatchObject({ type: 'set_tempo', tempo: 140, ack: 30 });
-  });
-
-  it('churns through a second reconnect while the regressed epoch persists', () => {
-    establishEpoch(30);
-    for (let seq = 1; seq <= 11; seq++) sockets[0].receive(tempoChanged(seq, 60 + seq));
-    vi.advanceTimersByTime(30_000);
-    sockets[1].open();
-    sockets[1].receive(snapshot(11));
-
-    // Snapshot reset the out-of-order counter but not the epoch, so eleven
-    // more regressed frames trip recovery again: reconnect #2.
-    for (let seq = 12; seq <= 22; seq++) {
-      sockets[1].receive(tempoChanged(seq, 60 + seq));
-    }
-    expect(connection.getState().status).toBe('connecting');
-    vi.advanceTimersByTime(30_000);
-    expect(sockets).toHaveLength(3);
-
-    // The cycle only ends once the new epoch passes the stale mark (seq > 30):
-    sockets[2].open();
-    sockets[2].receive(snapshot(22));
-    for (let seq = 23; seq <= 31; seq++) {
-      sockets[2].receive(tempoChanged(seq, 60 + seq));
-    }
-    // seq 31 sits above the stale mark: sequential again, epoch healed.
+    expect(sockets).toHaveLength(2);
+    for (let seq = 23; seq <= 31; seq++) sockets[1].receive(tempoChanged(seq, 60 + seq));
+    expect(dispatch).toHaveBeenLastCalledWith(expect.objectContaining({ tempo: 91 }));
     expect(connection.getMessageOrderingStats().lastServerSeq).toBe(31);
     expect(connection.getState().status).toBe('connected');
   });

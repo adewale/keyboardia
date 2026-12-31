@@ -1317,32 +1317,29 @@ export class MultiplayerConnection {
 
     // REFACTOR-05: Use SyncHealth for sequence tracking
     if (msg.type !== 'snapshot' && msg.seq !== undefined) {
-      if (msg.seq <= this.syncHealth.getLastServerSeq()) return;
-      if (this.sessionId) observeRoomRevision(this.sessionId, msg.seq);
+      // Exact repeats have no effect. A lower revision could be a delayed
+      // broadcast or a restored checkpoint. Resolve it through a grant,
+      // without applying a stale mutation or acknowledging its clientSeq.
+      if (msg.seq === this.syncHealth.getLastServerSeq()) return;
       const seqResult = this.syncHealth.recordServerSeq(msg.seq);
+      if (seqResult.outOfOrder) {
+        if (this.syncHealth.needsRecovery().needed) {
+          this.scheduleReconnect();
+        } else if (!this.recoveryManager.isInProgress) {
+          this.recoveryManager.request('regressed revision', () => this.deliver({ type: 'request_snapshot' }));
+        }
+        return;
+      }
+      if (this.sessionId) observeRoomRevision(this.sessionId, msg.seq);
 
       // Log gaps and out-of-order for debugging
       if (seqResult.missed > 0) {
         logger.ws.warn(`Missed ${seqResult.missed} message(s) at seq ${msg.seq}`);
       }
-      if (seqResult.outOfOrder) {
-        logger.ws.warn(`Out-of-order message: seq ${msg.seq}`);
-      }
 
-      // Check if recovery is needed based on sync health
-      const recoveryDecision = this.syncHealth.needsRecovery();
-      if (recoveryDecision.needed && !this.recoveryManager.isInProgress) {
-        // Check what kind of recovery is needed
-        if (recoveryDecision.reason?.includes('out-of-order')) {
-          // Too many out-of-order messages - trigger reconnect
-          logger.ws.warn(`Triggering reconnect: ${recoveryDecision.reason}`);
-          this.scheduleReconnect();
-        } else if (recoveryDecision.reason?.includes('gap')) {
-          // Large gap - request snapshot
-          this.recoveryManager.request(recoveryDecision.reason, () => {
-            return this.deliver({ type: 'request_snapshot' });
-          });
-        }
+      const recovery = this.syncHealth.needsRecovery();
+      if (recovery.needed && !this.recoveryManager.isInProgress) {
+        this.recoveryManager.request(recovery.reason ?? 'sequence gap', () => this.deliver({ type: 'request_snapshot' }));
       }
     }
 
@@ -1595,8 +1592,14 @@ export class MultiplayerConnection {
 
   private handleSnapshot(msg: Extract<ServerMessage, { type: 'snapshot' }>): void {
     const room = this.sessionId;
-    if (!room || (msg.serverSeq !== undefined && msg.serverSeq < this.syncHealth.getLastServerSeq())) return;
+    if (!room) return;
     const wasConnected = this.state.status === 'connected';
+    // Never move backwards on a live socket. A new socket is fenced from
+    // the previous one's callbacks and can establish a fresh server epoch.
+    if (wasConnected && msg.serverSeq !== undefined && msg.serverSeq < this.syncHealth.getLastServerSeq()) {
+      if (this.syncHealth.getOutOfOrderCount() > 0) this.scheduleReconnect();
+      return;
+    }
     debugAssert.snapshotExpected(wasConnected, this.lastToggle);
 
     // REFACTOR-04: Recovery in progress flag stays set until recoveryManager.complete() is called
