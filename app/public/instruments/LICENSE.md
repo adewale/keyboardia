@@ -70,6 +70,7 @@ from Public Domain to CC0 to permissive free-use terms.
 
 - **URL:** https://github.com/sfzinstruments/karoryfer.growlybass
 - **License:** CC0 1.0
+- **Keyboardia adaptation:** The G♯1 extension uses the original D2 attack and measured string envelopes to synthesize a lower note.
 - **Used by:** `slap-bass`
 
 ### Karoryfer Meatbass
