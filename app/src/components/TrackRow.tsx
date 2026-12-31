@@ -1192,11 +1192,12 @@ export const TrackRow = React.memo(function TrackRow({
               </div>
             </div>
 
-            {/* Render the selected view */}
+            {/* Keep editor state mounted, but let memo skip playhead ticks
+                while the pitch panel is inert. The contour still follows playback. */}
             {pitchViewMode === 'chromatic' ? (
               <ChromaticGrid
                 track={track}
-                currentStep={currentStep}
+                currentStep={isExpanded ? currentStep : -1}
                 anySoloed={anySoloed}
                 onSetParameterLock={onSetParameterLock}
                 onToggleStep={onToggleStep}
@@ -1205,7 +1206,7 @@ export const TrackRow = React.memo(function TrackRow({
             ) : (
               <PianoRoll
                 track={track}
-                currentStep={currentStep}
+                currentStep={isExpanded ? currentStep : -1}
                 anySoloed={anySoloed}
                 onSetParameterLock={onSetParameterLock}
                 onToggleStep={onToggleStep}

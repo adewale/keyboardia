@@ -17,7 +17,8 @@ function verify(file: string, expected: string): void {
   if (digest !== expected) throw new Error(`SHA-256 mismatch for ${file}`);
 }
 
-export function verifyOrchestralDelivery(root = published): void {
+export function verifyOrchestralDelivery(root = published): Record<string, number> {
+  const verified: Record<string, number> = {};
   for (const [id, instrument] of Object.entries(recipe.instruments)) {
     const folder = path.join(root, id);
     const manifest = path.join(folder, 'manifest.json');
@@ -33,8 +34,10 @@ export function verifyOrchestralDelivery(root = published): void {
       if (files.get(sample.file) !== sample.note) throw new Error(`${id}/${sample.file} root mismatch`);
       files.delete(sample.file);
       verify(path.join(folder, sample.file), sample.outputSha256);
+      verified[id] = (verified[id] ?? 0) + 1;
     }
   }
+  return verified;
 }
 
 function rebuild(sourceRoot: string, destination: string): void {
