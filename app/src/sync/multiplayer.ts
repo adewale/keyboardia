@@ -1597,7 +1597,11 @@ export class MultiplayerConnection {
     // Never move backwards on a live socket. A new socket is fenced from
     // the previous one's callbacks and can establish a fresh server epoch.
     if (wasConnected && msg.serverSeq !== undefined && msg.serverSeq < this.syncHealth.getLastServerSeq()) {
-      if (this.syncHealth.getOutOfOrderCount() > 0) this.scheduleReconnect();
+      if (this.recoveryManager.isInProgress || this.syncHealth.getOutOfOrderCount() > 0) {
+        this.scheduleReconnect();
+      } else {
+        this.recoveryManager.request('verify lower snapshot', () => this.deliver({ type: 'request_snapshot' }));
+      }
       return;
     }
     debugAssert.snapshotExpected(wasConnected, this.lastToggle);

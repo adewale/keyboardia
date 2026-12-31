@@ -114,6 +114,19 @@ describe('client under server sequence regression (hibernated-socket eviction)',
     expect(sockets).toHaveLength(1);
   });
 
+  it('checks a lower unsolicited snapshot before replacing a live socket', () => {
+    establishEpoch(30);
+    dispatch.mockClear();
+    sockets[0].receive(snapshot(29, 90));
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(connection.getState().status).toBe('connected');
+    expect(JSON.parse(sockets[0].sent.at(-1)!)).toMatchObject({ type: 'request_snapshot', ack: 30 });
+    sockets[0].receive(snapshot(30, 130));
+    expect(dispatch).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'LOAD_STATE', tempo: 130 }));
+    expect(sockets).toHaveLength(1);
+    expect(connection.getState().status).toBe('connected');
+  });
+
   it('accepts a lower revision from the replacement socket and sends the corrected ack', () => {
     establishEpoch(30);
     dispatch.mockClear();
