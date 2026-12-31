@@ -18,6 +18,7 @@
 import { BrowserContext, Page, type WebSocketRoute } from '@playwright/test';
 import { test, expect, getBaseUrl, waitForAppReady, useMockAPI } from './global-setup';
 import { createSessionWithRetry } from './test-utils';
+import { joinPair } from './session-delivery';
 import { createE2EContext } from './browser-context';
 
 // Multiplayer tests require real backend - WebSocket sync cannot be mocked
@@ -289,6 +290,137 @@ test.describe('Multiplayer real-time sync', () => {
     // Verify client 2 received the new track
     const trackRows2After = page2.locator('.track-row');
     await expect(trackRows2After).toHaveCount(2, { timeout: 5000 });
+  });
+
+  test.describe('Delivery order', () => {
+    for (const step of [0, 1]) {
+      test(step === 0 ? 'two editors cancel a toggle on the same step' : 'different steps survive concurrent toggles', async ({ request }) => {
+        const { a, b, verify } = await joinPair(page1, page2, sessionId, request);
+        await Promise.all([a.holdToggle(0), b.holdToggle(step)]);
+        a.release();
+        b.release();
+        await verify(step === 0 ? '000000' : '110000', 2);
+      });
+    }
+
+    test('a missing acknowledgement does not hide a peer tempo change', async ({ request }) => {
+      const { a, b, read, verify } = await joinPair(page1, page2, sessionId, request);
+      const initial = a.snapshots;
+      await a.dropEcho();
+      await expect.poll(async () => (await read()).state.tracks[0].steps[0]).toBe(true);
+      await b.page.locator('#tempo').press('ArrowUp');
+      await expect.poll(() => a.snapshots).toBeGreaterThan(initial);
+      await verify('100000', 2, 121);
+    });
+
+    test('a returning editor sees the peer edit and can add a note', async ({ request }) => {
+      const { a, b, read, verify } = await joinPair(page1, page2, sessionId, request);
+      const reconnected = await a.disconnect();
+      try {
+        await b.click(1);
+        await expect.poll(async () => (await read()).state.tracks[0].steps[1]).toBe(true);
+      } finally {
+        await reconnected();
+      }
+      await expect.poll(a.view).toEqual({ bits: '010000', tempo: 120 });
+      await a.click(0);
+      await verify('110000', 2);
+    });
+
+    test('only one conditional tempo replacement wins', async ({ request }) => {
+      const { a, b, url, read, verify } = await joinPair(page1, page2, sessionId, request);
+      const initial = await read();
+      const results = await Promise.all([a, b].map(({ page }, i) => page.evaluate(async args => {
+        const response = await fetch(args.url, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            state: { ...args.initial.state, tempo: 130 + args.i },
+            baseSeq: args.initial.serverSeq, writeId: String(args.i).repeat(24), envelopeV2: true,
+          }),
+        });
+        return response.status;
+      }, { url, initial, i })));
+      expect([...results].sort()).toEqual([200, 409]);
+      await verify('000000', 1, 130 + results.indexOf(200));
+    });
+
+    test('an autosave that beats its socket toggle commits once', async ({ request }) => {
+      const { a, verify } = await joinPair(page1, page2, sessionId, request);
+      await a.holdToggle(0);
+      await a.runAutosave();
+      await expect.poll(() => a.saves, { timeout: 12_000 }).toContain(200);
+      const before = a.snapshots;
+      a.release();
+      await expect.poll(() => a.snapshots).toBeGreaterThan(before);
+      await verify('100000', 1);
+    });
+
+    test('equal autosave data cannot claim another editor’s toggle', async ({ request }) => {
+      const { a, b, verify } = await joinPair(page1, page2, sessionId, request);
+      await a.holdToggle(0);
+      await b.click(0);
+      await a.runAutosave();
+      await expect.poll(() => a.saves, { timeout: 12_000 }).toContain(200);
+      a.release();
+      await verify('000000', 2);
+    });
+
+    test('both notes survive when autosaves race ahead of socket edits', async ({ request }) => {
+      const { a, b, url, verify } = await joinPair(page1, page2, sessionId, request);
+      // First collect both requests at revision zero. Otherwise the faster
+      // save may replace the second editor's snapshot before its timer fires.
+      const gate = Promise.withResolvers<void>();
+      const writers = new Set<Page>();
+      for (const { page } of [a, b]) {
+        await page.route(url, async route => {
+          if (route.request().method() !== 'PUT') return route.continue();
+          writers.add(page);
+          if (writers.size === 2) gate.resolve();
+          await gate.promise;
+          await route.continue();
+        });
+      }
+      try {
+        await Promise.all([a.holdToggle(0), b.holdToggle(1)]);
+        await Promise.all([a.runAutosave(), b.runAutosave()]);
+        await expect.poll(() => [a.saves[0], b.saves[0]].sort(), { timeout: 12_000 }).toEqual([200, 409]);
+      } finally {
+        gate.resolve();
+      }
+      a.release();
+      b.release();
+      await verify('110000', 2);
+    });
+
+    for (const action of ['New', 'Remix']) {
+      test(`a failed ${action} keeps the original room editable`, async ({ request }) => {
+        const { a, b, url, verify } = await joinPair(page1, page2, sessionId, request);
+        const target = action === 'New' ? baseUrl + '/api/sessions' : url + '/remix';
+        const blocked = Promise.withResolvers<void>();
+        // Keep the real room running. Refuse only the request for a new room.
+        await page1.route(target, async route => {
+          await blocked.promise;
+          await route.fulfill({ status: 409, json: { error: 'Could not create the destination' } });
+        });
+        const button = page1.locator(action === 'New' ? '.session-controls .new-btn' : '.session-controls .remix-btn');
+        try {
+          const pending = page1.waitForRequest(target);
+          await button.click();
+          expect((await pending).method()).toBe('POST');
+          await expect(button).toBeDisabled();
+          await a.click(0);
+          await expect.poll(b.view).toEqual({ bits: '100000', tempo: 120 });
+        } finally {
+          blocked.resolve();
+        }
+        await expect(page1.getByText('Could not switch sessions.', { exact: false })).toBeVisible();
+        await expect(button).toBeEnabled();
+        expect(new URL(page1.url()).pathname).toBe('/s/' + sessionId);
+        await b.click(1);
+        await verify('110000', 2);
+      });
+    }
   });
 });
 
