@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 const root = fileURLToPath(new URL('.', import.meta.url));
 const checker = process.env.EVERYSTATE || 'everystate';
 const models = {
+  clients: ['SharedSession', 'ClientOrder', 'SocketRoom', 'SaveRace', 'WriteReceipt', 'RejectedCapture'],
   machines: ['ActionLatch', 'CacheGrowth', 'Delivery', 'Playback', 'Recovery', 'Registry',
     'Runtime', 'SampleLoad', 'SessionLoad', 'SessionQueue', 'Transport'],
   interactions: ['BankHandoff', 'EditorHandoff', 'RoomHandoff', 'Ensemble', 'SaveReplay', 'Preparation'],
@@ -88,6 +89,10 @@ try {
   for (const [name, trace] of Object.entries(observed)) replay(name, trace, 'implementation');
   for (const [name, trace] of Object.entries(JSON.parse(read(join(root, 'scenarios.json'))))) {
     replay(name, trace, 'scenario');
+  }
+
+  for (const [name, trace] of Object.entries(JSON.parse(read(join(root, 'clients/worker-traces.json'))))) {
+    replay(name, trace, 'Worker fixture');
   }
 
   const totals = { models: paths.size, states, faults: Object.keys(checks).length - paths.size,

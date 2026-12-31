@@ -1,0 +1,18 @@
+{
+  "WriteReceipt": [
+    {"state":{"revision":0,"tempo":120}},
+    {"action":"Start","params":["grid"],"state":{"view":0}},
+    {"action":"Submit","state":{"revision":1}},
+    {"action":"Lose","state":{"view":0}},
+    {"action":"Wake","state":{"revision":1,"tempo":130}},
+    {"action":"Reply","state":{"view":1}},
+    {"action":"NextSave","state":{"revision":2,"tempo":135}}
+  ],
+  "RejectedCapture": [
+    {"state":{"revision":0,"tempo":120}},
+    {"action":"Reject","state":{"revision":0,"recorded":true}},
+    {"action":"Wake","state":{"revision":0,"tempo":120}},
+    {"action":"Put","params":[1,3],"state":{"late":"conflict","tempo":120}},
+    {"action":"Put","params":[3,3],"state":{"fresh":"accepted","tempo":140}}
+  ]
+}

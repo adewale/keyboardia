@@ -34,3 +34,9 @@ The audio preparation tests cover competing track lists, a failed preparation fo
 Growing a one-block cache entry to three blocks next to an existing two-block entry used to exceed a three-block limit. Replacements now follow the same admission checks as new entries while retaining the replaced key's owners. A removed instrument could also report readiness or background degradation after another registration took its name. The registry now verifies object ownership before publishing. Concurrent manifest callers share one settled success or failure, and an old request cannot clear the next generation's promise.
 
 A refused or throwing snapshot send previously left recovery waiting for a response. The failed request now releases its own timer and debounce. A synchronous redial that already owns a different timer is left alone. Focused regression cases exercise these paths in the cache, sampled-instrument loading and recovery test files.
+
+## Multiple editors
+
+A network failure separates a local gesture from its delivery, application and acknowledgement. The six [network models](../specs/formal/clients/README.md) explore those boundaries. The implementation lives in `app/src/sync` and `app/src/worker`. A client identifies edits by editor, stream and sequence. The room retains a bounded prefix for each recent stream and reports those prefixes during recovery. Working from equivalent note values alone would incorrectly suppress a second author's toggle.
+
+An HTTP write also has a conditional base revision. A lost response can be retried with the same identity. A rejection may leave the base unchanged, so the Worker records rejected ranges independently and checks delayed captures against them. The Worker integration tests compare two such histories with the exact same JSON observations checked by the models.

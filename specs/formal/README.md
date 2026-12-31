@@ -23,3 +23,15 @@ Each model has an adjacent normal configuration. The runner also changes the `Fa
 - The interaction models focus on one handoff and a small number of simultaneous operations. Ensemble combines the eleven ownership boundaries, without multiplying their full graphs together. SaveReplay admits one peer toggle or tempo update around a single captured gesture.
 - `observe.mjs` runs six production classes with controlled inputs. `scenarios.json` contains separate, hand-written interaction examples. Each trace is checked step by step and must then fail at its last observation when a value is altered. A successful example proves that path is allowed, not equivalence of the entire implementation.
 - These are safety checks. Terminal states are expected. The models make no fairness, eventual-delivery or permanent-partition claims. The tests in the application remain necessary to exercise real APIs, network and storage behavior.
+
+## Multi-client verification
+
+The [client and room models](clients/README.md) add six bounded checks. Two traces in `clients/worker-traces.json` are shared fixtures. Run their source comparisons against a local Worker as well as the checker above.
+
+```sh
+cd app/test/integration
+npm ci
+npm test -- --maxWorkers=1 formal-client-traces.test.ts
+```
+
+`formal-client-traces.test.ts` builds observations from production code and checks them against the fixtures. The checker verifies the fixtures against the TLA+ transition relations. Both commands are necessary to establish this link.
