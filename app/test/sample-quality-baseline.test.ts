@@ -53,7 +53,13 @@ describe('sample-quality baseline identity', () => {
 
     expect(baseline.version).toBe(3);
     expect(baseline.evaluatorBundleSha256).toBe(sampleQualityEvaluatorBundleSha256(APP_ROOT));
-    expect(baseline.waivers).toHaveLength(51);
+    expect(baseline.waivers).toHaveLength(44);
+    expect(baseline.waivers).toContainEqual(expect.objectContaining({
+      instrumentId: 'finger-bass', file: 'source-0044.m4a', code: 'PITCH_DEVIATION',
+    }));
+    expect(baseline.waivers).toContainEqual(expect.objectContaining({
+      instrumentId: 'steel-drums', file: 'source-0028.m4a', code: 'PITCH_DEVIATION',
+    }));
     for (const waiver of baseline.waivers) {
       const instrumentDir = path.resolve(APP_ROOT, 'public/instruments', waiver.instrumentId);
       expect(waiver.sha256, `${waiver.instrumentId}/${waiver.file}`).toBe(

@@ -223,3 +223,18 @@ has one recording and the harp has one recording per root. The catalog test veri
 velocity coverage, including the endpoints. The existing sample quality audit and isolated Chromium
 track and master probes supply the automated acoustic checks. These checks make no claim about
 listener preference.
+
+### Playback tuning checks
+
+From `app/`, run `node --import tsx scripts/verify-sampled-tuning.ts --verify`
+to check every delivered correction against the approved manifests and a new
+offline render. The samples CI job runs the same check. For a dry run, omit
+`--verify` and optionally specify an instrument such as `steel-drums`.
+Only `--write` edits manifests. Review the diff and refresh the playback receipt
+and unwaived quality report whenever a manifest changes.
+
+Both native pitch observations must start within 50 cents and improve to within
+5 cents. A separate spectral check tracks the root across three overlapping
+windows, requiring improvement in all three. The report includes the strongest
+peak and the tracked peak so changes in their relative level remain visible.
+A passing render verifies the measured root shift. It cannot establish preference.

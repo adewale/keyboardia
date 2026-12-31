@@ -709,9 +709,21 @@ function calculateStereoMetrics(decoded: DecodedAudioLike, activeStart: number |
 export function estimateModalPitch(
   mono: Float32Array, rate: number, note: number, start = 0, end = mono.length - 1,
 ): PitchMetrics | null {
+  const available = Math.floor((end - start + 1) * 0.52);
+  const shortSize = Math.min(16384, available);
+  const primary = observeMode(mono, rate, note, start, end, shortSize);
+  // Close partials can beat inside a short window. Try a longer observation
+  // only when the short one abstains. Require the same energy and stability.
+  const longSize = Math.min(rate, available);
+  if (primary || longSize <= shortSize) return primary;
+  return observeMode(mono, rate, note, start, end, longSize);
+}
+
+function observeMode(
+  mono: Float32Array, rate: number, note: number, start: number, end: number, size: number,
+): PitchMetrics | null {
   const expected = midiToFrequency(note);
   const length = end - start + 1;
-  const size = Math.min(16384, Math.floor(length * 0.52));
   if (size * expected < rate * 22) return null;
   const bins = 2 ** Math.ceil(Math.log2(size * 3));
   const low = Math.max(2, Math.round(expected * 0.90 * bins / rate));

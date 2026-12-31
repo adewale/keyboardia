@@ -61,7 +61,7 @@
     {
       "id": "finger-bass",
       "previousManifestSha256": "643ea3f317a0a370fdfe8b6525a4049ab18875c4dbee447d1ffcb63309d9c037",
-      "manifestSha256": "f4c55525ad1f566489128f2a1f88c7713ac770314b2deafb51812c20606f5099",
+      "manifestSha256": "5884f4299690513ea16ea2725ed07f4eb11e1df243dffddd0fa0fffb34630e6b",
       "headroom": []
     },
     {
@@ -131,7 +131,7 @@
     {
       "id": "steel-drums",
       "previousManifestSha256": "8736f68ced323044c57e5c52e6c10120100e4c0338161074b997a0e8d805914f",
-      "manifestSha256": "6d207bb5dd0634014dcd78f09d34cd118f582257ac606921130e8de15daa91d0",
+      "manifestSha256": "d98d67314b24dceebd6fcaaf6e6a814ea5060b15ec03cec90cb888e80965327d",
       "headroom": []
     },
     {

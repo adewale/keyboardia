@@ -1,13 +1,13 @@
 {
   "version": 3,
-  "evaluatorBundleSha256": "6f69e94c268e339f7b315203c5cbf192536d876729c6915246842b1708f41d01",
+  "evaluatorBundleSha256": "f44c3e0e89d96e6b0557f5820df99e110a9167ea3d8bad88af7687101b638934",
   "waivers": [
     {
       "code": "PITCH_DEVIATION",
       "instrumentId": "finger-bass",
       "file": "source-0020.m4a",
       "sha256": "3842d73b3ace26e7d9f1df3537c1af40f995908a7499f1f66a1e3833e0299972",
-      "manifestSha256": "f4c55525ad1f566489128f2a1f88c7713ac770314b2deafb51812c20606f5099",
+      "manifestSha256": "5884f4299690513ea16ea2725ed07f4eb11e1df243dffddd0fa0fffb34630e6b",
       "measuredValue": -16.038527,
       "threshold": 10,
       "reason": "Hash-bound source disposition: the monophonic estimator reports a deviation, but automatic retuning of this complex or inharmonic source is not perceptually safe."
@@ -17,7 +17,7 @@
       "instrumentId": "finger-bass",
       "file": "source-0033.m4a",
       "sha256": "110b98e856e3c593abf9cddc6cae75e0651d2519fe352b4189b208973e132e0a",
-      "manifestSha256": "f4c55525ad1f566489128f2a1f88c7713ac770314b2deafb51812c20606f5099",
+      "manifestSha256": "5884f4299690513ea16ea2725ed07f4eb11e1df243dffddd0fa0fffb34630e6b",
       "measuredValue": 10.821763,
       "threshold": 10,
       "reason": "Hash-bound source disposition: the monophonic estimator reports a deviation, but automatic retuning of this complex or inharmonic source is not perceptually safe."
@@ -27,8 +27,18 @@
       "instrumentId": "finger-bass",
       "file": "source-0035.m4a",
       "sha256": "b47e1450aadf3b9025e236bedc9fb6f568a0eaa5da61059b2cfeb9d9080cb435",
-      "manifestSha256": "f4c55525ad1f566489128f2a1f88c7713ac770314b2deafb51812c20606f5099",
+      "manifestSha256": "5884f4299690513ea16ea2725ed07f4eb11e1df243dffddd0fa0fffb34630e6b",
       "measuredValue": 15.14475,
+      "threshold": 10,
+      "reason": "Hash-bound source disposition: the monophonic estimator reports a deviation, but automatic retuning of this complex or inharmonic source is not perceptually safe."
+    },
+    {
+      "code": "PITCH_DEVIATION",
+      "instrumentId": "finger-bass",
+      "file": "source-0044.m4a",
+      "sha256": "0f5db04c5dce8f51d98dd256029a8d0fa33ac6f1dc66e91284da5212b2013b82",
+      "manifestSha256": "5884f4299690513ea16ea2725ed07f4eb11e1df243dffddd0fa0fffb34630e6b",
+      "measuredValue": -10.727984,
       "threshold": 10,
       "reason": "Hash-bound source disposition: the monophonic estimator reports a deviation, but automatic retuning of this complex or inharmonic source is not perceptually safe."
     },
@@ -37,7 +47,7 @@
       "instrumentId": "finger-bass",
       "file": "source-0046.m4a",
       "sha256": "7e124c8754f629478586a2ea73eb712ddc40da31c69ff2b5e16b43f9fc3a3d22",
-      "manifestSha256": "f4c55525ad1f566489128f2a1f88c7713ac770314b2deafb51812c20606f5099",
+      "manifestSha256": "5884f4299690513ea16ea2725ed07f4eb11e1df243dffddd0fa0fffb34630e6b",
       "measuredValue": -36.441512,
       "threshold": 10,
       "reason": "Hash-bound source disposition: the monophonic estimator reports a deviation, but automatic retuning of this complex or inharmonic source is not perceptually safe."
@@ -47,7 +57,7 @@
       "instrumentId": "finger-bass",
       "file": "source-0047.m4a",
       "sha256": "3d9f890588d02ba7ecb6c16a175cf2d846bf5c4917a7b06258c1f7e9b2a54148",
-      "manifestSha256": "f4c55525ad1f566489128f2a1f88c7713ac770314b2deafb51812c20606f5099",
+      "manifestSha256": "5884f4299690513ea16ea2725ed07f4eb11e1df243dffddd0fa0fffb34630e6b",
       "measuredValue": -55.021311,
       "threshold": 10,
       "reason": "Hash-bound source disposition: the monophonic estimator reports a deviation, but automatic retuning of this complex or inharmonic source is not perceptually safe."
@@ -57,7 +67,7 @@
       "instrumentId": "finger-bass",
       "file": "source-0126.m4a",
       "sha256": "33600f38bb8c7d368bdbb06d1f00f93b967d3f74a8d3ca1f1d0a462e28e959f2",
-      "manifestSha256": "f4c55525ad1f566489128f2a1f88c7713ac770314b2deafb51812c20606f5099",
+      "manifestSha256": "5884f4299690513ea16ea2725ed07f4eb11e1df243dffddd0fa0fffb34630e6b",
       "measuredValue": 503.821678,
       "threshold": 10,
       "reason": "Hash-bound source disposition: the monophonic estimator reports a deviation, but automatic retuning of this complex or inharmonic source is not perceptually safe."
@@ -79,16 +89,6 @@
       "sha256": "91add050306d6d5bb4fd4f2eb9afeaf39965ca35ff93831440e3d01763462b24",
       "manifestSha256": "30fcf9514117d646342db5f5554ac44400feaf8034e1af4f04641a1f612f5c38",
       "measuredValue": -14.818804,
-      "threshold": 10,
-      "reason": "Hash-bound source disposition: the monophonic estimator reports a deviation, but automatic retuning of this complex or inharmonic source is not perceptually safe."
-    },
-    {
-      "code": "PITCH_DEVIATION",
-      "instrumentId": "kalimba",
-      "file": "Fs4.mp3",
-      "sha256": "1721fe16de15ab85e0d0fcf072a7531206572f91ffe3ce4829caa0a42bafe7dd",
-      "manifestSha256": "30fcf9514117d646342db5f5554ac44400feaf8034e1af4f04641a1f612f5c38",
-      "measuredValue": 11.646731,
       "threshold": 10,
       "reason": "Hash-bound source disposition: the monophonic estimator reports a deviation, but automatic retuning of this complex or inharmonic source is not perceptually safe."
     },
@@ -167,7 +167,7 @@
       "instrumentId": "steel-drums",
       "file": "source-0009.m4a",
       "sha256": "6a93aa1eac222b55ae4ce65aefdfd3b4ff27e9610a442fa245d61d67a4ef2fbb",
-      "manifestSha256": "6d207bb5dd0634014dcd78f09d34cd118f582257ac606921130e8de15daa91d0",
+      "manifestSha256": "d98d67314b24dceebd6fcaaf6e6a814ea5060b15ec03cec90cb888e80965327d",
       "measuredValue": 11.294514,
       "threshold": 10,
       "reason": "Hash-bound source disposition: the monophonic estimator reports a deviation, but automatic retuning of this complex or inharmonic source is not perceptually safe."
@@ -177,28 +177,8 @@
       "instrumentId": "steel-drums",
       "file": "source-0010.m4a",
       "sha256": "62d1dbc3add133518925a7ce8eefc68a42a1a06d7e7541cc88c353aac7bdb92d",
-      "manifestSha256": "6d207bb5dd0634014dcd78f09d34cd118f582257ac606921130e8de15daa91d0",
+      "manifestSha256": "d98d67314b24dceebd6fcaaf6e6a814ea5060b15ec03cec90cb888e80965327d",
       "measuredValue": 12.008979,
-      "threshold": 10,
-      "reason": "Hash-bound source disposition: the monophonic estimator reports a deviation, but automatic retuning of this complex or inharmonic source is not perceptually safe."
-    },
-    {
-      "code": "PITCH_DEVIATION",
-      "instrumentId": "steel-drums",
-      "file": "source-0011.m4a",
-      "sha256": "1becc39c7152048e9fb763ecffa1d16bb9a810e1926c9d1f2af74cb530806ae1",
-      "manifestSha256": "6d207bb5dd0634014dcd78f09d34cd118f582257ac606921130e8de15daa91d0",
-      "measuredValue": 12.435059,
-      "threshold": 10,
-      "reason": "Hash-bound source disposition: the monophonic estimator reports a deviation, but automatic retuning of this complex or inharmonic source is not perceptually safe."
-    },
-    {
-      "code": "PITCH_DEVIATION",
-      "instrumentId": "steel-drums",
-      "file": "source-0013.m4a",
-      "sha256": "556eb48b00df9cedab50934239b7c3fefefa1bca3a9bede121d2383ba3430933",
-      "manifestSha256": "6d207bb5dd0634014dcd78f09d34cd118f582257ac606921130e8de15daa91d0",
-      "measuredValue": 13.985687,
       "threshold": 10,
       "reason": "Hash-bound source disposition: the monophonic estimator reports a deviation, but automatic retuning of this complex or inharmonic source is not perceptually safe."
     },
@@ -207,7 +187,7 @@
       "instrumentId": "steel-drums",
       "file": "source-0019.m4a",
       "sha256": "bf8c570895bc7b9ccfce8a4c3ab88147baace1099770cf023e004bf63937cc1b",
-      "manifestSha256": "6d207bb5dd0634014dcd78f09d34cd118f582257ac606921130e8de15daa91d0",
+      "manifestSha256": "d98d67314b24dceebd6fcaaf6e6a814ea5060b15ec03cec90cb888e80965327d",
       "measuredValue": -16.164809,
       "threshold": 10,
       "reason": "Hash-bound source disposition: the monophonic estimator reports a deviation, but automatic retuning of this complex or inharmonic source is not perceptually safe."
@@ -217,7 +197,7 @@
       "instrumentId": "steel-drums",
       "file": "source-0020.m4a",
       "sha256": "72759aeee75aeff4797de572993fba2089e0215700426aa39e8d5f80d716c49c",
-      "manifestSha256": "6d207bb5dd0634014dcd78f09d34cd118f582257ac606921130e8de15daa91d0",
+      "manifestSha256": "d98d67314b24dceebd6fcaaf6e6a814ea5060b15ec03cec90cb888e80965327d",
       "measuredValue": -16.231044,
       "threshold": 10,
       "reason": "Hash-bound source disposition: the monophonic estimator reports a deviation, but automatic retuning of this complex or inharmonic source is not perceptually safe."
@@ -227,7 +207,7 @@
       "instrumentId": "steel-drums",
       "file": "source-0022.m4a",
       "sha256": "dbd4d1ae1ad9f4f44a68adf8f1d9dfd5d8de9a1b6334740ad07556ca02ab5cb3",
-      "manifestSha256": "6d207bb5dd0634014dcd78f09d34cd118f582257ac606921130e8de15daa91d0",
+      "manifestSha256": "d98d67314b24dceebd6fcaaf6e6a814ea5060b15ec03cec90cb888e80965327d",
       "measuredValue": -15.022805,
       "threshold": 10,
       "reason": "Hash-bound source disposition: the monophonic estimator reports a deviation, but automatic retuning of this complex or inharmonic source is not perceptually safe."
@@ -237,7 +217,7 @@
       "instrumentId": "steel-drums",
       "file": "source-0023.m4a",
       "sha256": "2e8b512f5c1415d671d2b4ab7984c4e367a3fea32a2f9e11fc7fc617fd647489",
-      "manifestSha256": "6d207bb5dd0634014dcd78f09d34cd118f582257ac606921130e8de15daa91d0",
+      "manifestSha256": "d98d67314b24dceebd6fcaaf6e6a814ea5060b15ec03cec90cb888e80965327d",
       "measuredValue": -14.500858,
       "threshold": 10,
       "reason": "Hash-bound source disposition: the monophonic estimator reports a deviation, but automatic retuning of this complex or inharmonic source is not perceptually safe."
@@ -247,8 +227,18 @@
       "instrumentId": "steel-drums",
       "file": "source-0025.m4a",
       "sha256": "efa2a09139c912d13735fe5b130576ce88c8652502aefe9919d5462856f9a7bd",
-      "manifestSha256": "6d207bb5dd0634014dcd78f09d34cd118f582257ac606921130e8de15daa91d0",
-      "measuredValue": 33.247856,
+      "manifestSha256": "d98d67314b24dceebd6fcaaf6e6a814ea5060b15ec03cec90cb888e80965327d",
+      "measuredValue": 53.907472,
+      "threshold": 10,
+      "reason": "Hash-bound source disposition: the monophonic estimator reports a deviation, but automatic retuning of this complex or inharmonic source is not perceptually safe."
+    },
+    {
+      "code": "PITCH_DEVIATION",
+      "instrumentId": "steel-drums",
+      "file": "source-0028.m4a",
+      "sha256": "2fee915e88b57dbc3d40f4b7013622eb87a82900aaff14a2957e9abd5477d903",
+      "manifestSha256": "d98d67314b24dceebd6fcaaf6e6a814ea5060b15ec03cec90cb888e80965327d",
+      "measuredValue": 54.28145,
       "threshold": 10,
       "reason": "Hash-bound source disposition: the monophonic estimator reports a deviation, but automatic retuning of this complex or inharmonic source is not perceptually safe."
     },
@@ -257,38 +247,8 @@
       "instrumentId": "steel-drums",
       "file": "source-0039.m4a",
       "sha256": "fcbe117ffd86f4d44408c7bb1472b9b9950473c71334d67eeb1b207ba4601c7a",
-      "manifestSha256": "6d207bb5dd0634014dcd78f09d34cd118f582257ac606921130e8de15daa91d0",
+      "manifestSha256": "d98d67314b24dceebd6fcaaf6e6a814ea5060b15ec03cec90cb888e80965327d",
       "measuredValue": 17.220744,
-      "threshold": 10,
-      "reason": "Hash-bound source disposition: the monophonic estimator reports a deviation, but automatic retuning of this complex or inharmonic source is not perceptually safe."
-    },
-    {
-      "code": "PITCH_DEVIATION",
-      "instrumentId": "steel-drums",
-      "file": "source-0041.m4a",
-      "sha256": "57f3cfbda8b0bb15657f07922d849ce1bb9e1018ecdc2f22db2d807aef00f0e2",
-      "manifestSha256": "6d207bb5dd0634014dcd78f09d34cd118f582257ac606921130e8de15daa91d0",
-      "measuredValue": 25.583168,
-      "threshold": 10,
-      "reason": "Hash-bound source disposition: the monophonic estimator reports a deviation, but automatic retuning of this complex or inharmonic source is not perceptually safe."
-    },
-    {
-      "code": "PITCH_DEVIATION",
-      "instrumentId": "steel-drums",
-      "file": "source-0066.m4a",
-      "sha256": "0d70926eabecb34efddb1151ae8834d58cc8487407b862031b8354d3eb364266",
-      "manifestSha256": "6d207bb5dd0634014dcd78f09d34cd118f582257ac606921130e8de15daa91d0",
-      "measuredValue": 27.035117,
-      "threshold": 10,
-      "reason": "Hash-bound source disposition: the monophonic estimator reports a deviation, but automatic retuning of this complex or inharmonic source is not perceptually safe."
-    },
-    {
-      "code": "PITCH_DEVIATION",
-      "instrumentId": "steel-drums",
-      "file": "source-0080.m4a",
-      "sha256": "f5b930c800abdfaa09fb4e3f53136f73d7753ccdac012d55c08935af31887e7f",
-      "manifestSha256": "6d207bb5dd0634014dcd78f09d34cd118f582257ac606921130e8de15daa91d0",
-      "measuredValue": 25.953881,
       "threshold": 10,
       "reason": "Hash-bound source disposition: the monophonic estimator reports a deviation, but automatic retuning of this complex or inharmonic source is not perceptually safe."
     },
@@ -297,18 +257,8 @@
       "instrumentId": "steel-drums",
       "file": "source-0082.m4a",
       "sha256": "d0017ac02062376e33a8f73d174f653fb20ca6634919447ad6ab7f4821909e28",
-      "manifestSha256": "6d207bb5dd0634014dcd78f09d34cd118f582257ac606921130e8de15daa91d0",
+      "manifestSha256": "d98d67314b24dceebd6fcaaf6e6a814ea5060b15ec03cec90cb888e80965327d",
       "measuredValue": 16.30521,
-      "threshold": 10,
-      "reason": "Hash-bound source disposition: the monophonic estimator reports a deviation, but automatic retuning of this complex or inharmonic source is not perceptually safe."
-    },
-    {
-      "code": "PITCH_DEVIATION",
-      "instrumentId": "steel-drums",
-      "file": "source-0168.m4a",
-      "sha256": "ea8e1edb53cf65fe904e6df4c08169dfe2e169d61fc88ef1a0c4aaa22a3afa3f",
-      "manifestSha256": "6d207bb5dd0634014dcd78f09d34cd118f582257ac606921130e8de15daa91d0",
-      "measuredValue": 10.855375,
       "threshold": 10,
       "reason": "Hash-bound source disposition: the monophonic estimator reports a deviation, but automatic retuning of this complex or inharmonic source is not perceptually safe."
     },
@@ -317,7 +267,7 @@
       "instrumentId": "steel-drums",
       "file": "source-0173.m4a",
       "sha256": "576dbd98d20778c7c9b52395c39c5bfb212caed15898a0a10dca23c0bc1938a8",
-      "manifestSha256": "6d207bb5dd0634014dcd78f09d34cd118f582257ac606921130e8de15daa91d0",
+      "manifestSha256": "d98d67314b24dceebd6fcaaf6e6a814ea5060b15ec03cec90cb888e80965327d",
       "measuredValue": 10.491565,
       "threshold": 10,
       "reason": "Hash-bound source disposition: the monophonic estimator reports a deviation, but automatic retuning of this complex or inharmonic source is not perceptually safe."
@@ -327,28 +277,8 @@
       "instrumentId": "steel-drums",
       "file": "source-0176.m4a",
       "sha256": "7ee67d2a55f3ab60a29a0e66dcf989f0f8e0b7c6b775dd132d7abf42b7c0de9d",
-      "manifestSha256": "6d207bb5dd0634014dcd78f09d34cd118f582257ac606921130e8de15daa91d0",
+      "manifestSha256": "d98d67314b24dceebd6fcaaf6e6a814ea5060b15ec03cec90cb888e80965327d",
       "measuredValue": 16.108822,
-      "threshold": 10,
-      "reason": "Hash-bound source disposition: the monophonic estimator reports a deviation, but automatic retuning of this complex or inharmonic source is not perceptually safe."
-    },
-    {
-      "code": "PITCH_DEVIATION",
-      "instrumentId": "steel-drums",
-      "file": "source-0178.m4a",
-      "sha256": "99bcece0f19445bbb94ccc67c24fc79e861b91829e326de1fe62abfbb0ba6426",
-      "manifestSha256": "6d207bb5dd0634014dcd78f09d34cd118f582257ac606921130e8de15daa91d0",
-      "measuredValue": 21.325692,
-      "threshold": 10,
-      "reason": "Hash-bound source disposition: the monophonic estimator reports a deviation, but automatic retuning of this complex or inharmonic source is not perceptually safe."
-    },
-    {
-      "code": "PITCH_DEVIATION",
-      "instrumentId": "steel-drums",
-      "file": "source-0179.m4a",
-      "sha256": "bea113439280a43f2a9b71da2d6158bf511af9a7c650fa12e7b1695883d18c7f",
-      "manifestSha256": "6d207bb5dd0634014dcd78f09d34cd118f582257ac606921130e8de15daa91d0",
-      "measuredValue": 21.536778,
       "threshold": 10,
       "reason": "Hash-bound source disposition: the monophonic estimator reports a deviation, but automatic retuning of this complex or inharmonic source is not perceptually safe."
     },
@@ -357,7 +287,7 @@
       "instrumentId": "steel-drums",
       "file": "source-0184.m4a",
       "sha256": "a2d8a08325bcc628503224b2c0971b9fade8e4323b7185577af50bc4877eb5ea",
-      "manifestSha256": "6d207bb5dd0634014dcd78f09d34cd118f582257ac606921130e8de15daa91d0",
+      "manifestSha256": "d98d67314b24dceebd6fcaaf6e6a814ea5060b15ec03cec90cb888e80965327d",
       "measuredValue": 13.506858,
       "threshold": 10,
       "reason": "Hash-bound source disposition: the monophonic estimator reports a deviation, but automatic retuning of this complex or inharmonic source is not perceptually safe."
@@ -367,7 +297,7 @@
       "instrumentId": "steel-drums",
       "file": "source-0191.m4a",
       "sha256": "ee26766d050e9021be7645b719557b5b196a9b2a42754830c41a7cde38020791",
-      "manifestSha256": "6d207bb5dd0634014dcd78f09d34cd118f582257ac606921130e8de15daa91d0",
+      "manifestSha256": "d98d67314b24dceebd6fcaaf6e6a814ea5060b15ec03cec90cb888e80965327d",
       "measuredValue": 20.362927,
       "threshold": 10,
       "reason": "Hash-bound source disposition: the monophonic estimator reports a deviation, but automatic retuning of this complex or inharmonic source is not perceptually safe."
@@ -377,7 +307,7 @@
       "instrumentId": "steel-drums",
       "file": "source-0201.m4a",
       "sha256": "523be3c165821a79c8fb5e6cc216f1cd0639bf9f5bff099b8bbe2a17b17f6b32",
-      "manifestSha256": "6d207bb5dd0634014dcd78f09d34cd118f582257ac606921130e8de15daa91d0",
+      "manifestSha256": "d98d67314b24dceebd6fcaaf6e6a814ea5060b15ec03cec90cb888e80965327d",
       "measuredValue": 13.06384,
       "threshold": 10,
       "reason": "Hash-bound source disposition: the monophonic estimator reports a deviation, but automatic retuning of this complex or inharmonic source is not perceptually safe."
@@ -387,7 +317,7 @@
       "instrumentId": "steel-drums",
       "file": "source-0221.m4a",
       "sha256": "8df812252409a78cee30444aee960c57c92e2c4e70e1d74ae074009f1a119e62",
-      "manifestSha256": "6d207bb5dd0634014dcd78f09d34cd118f582257ac606921130e8de15daa91d0",
+      "manifestSha256": "d98d67314b24dceebd6fcaaf6e6a814ea5060b15ec03cec90cb888e80965327d",
       "measuredValue": 28.242472,
       "threshold": 10,
       "reason": "Hash-bound source disposition: the monophonic estimator reports a deviation, but automatic retuning of this complex or inharmonic source is not perceptually safe."
@@ -397,7 +327,7 @@
       "instrumentId": "steel-drums",
       "file": "source-0268.m4a",
       "sha256": "a306686c2221cf71d54679066e4f2ff78ff238f6d87b1dd86c9a8a6028fb3d06",
-      "manifestSha256": "6d207bb5dd0634014dcd78f09d34cd118f582257ac606921130e8de15daa91d0",
+      "manifestSha256": "d98d67314b24dceebd6fcaaf6e6a814ea5060b15ec03cec90cb888e80965327d",
       "measuredValue": 17.422058,
       "threshold": 10,
       "reason": "Hash-bound source disposition: the monophonic estimator reports a deviation, but automatic retuning of this complex or inharmonic source is not perceptually safe."
@@ -407,7 +337,7 @@
       "instrumentId": "steel-drums",
       "file": "source-0275.m4a",
       "sha256": "4970910726c22d0147882a13ad0155b002ae092778db30becc6e4b4ebc9f2396",
-      "manifestSha256": "6d207bb5dd0634014dcd78f09d34cd118f582257ac606921130e8de15daa91d0",
+      "manifestSha256": "d98d67314b24dceebd6fcaaf6e6a814ea5060b15ec03cec90cb888e80965327d",
       "measuredValue": 50.526355,
       "threshold": 10,
       "reason": "Hash-bound source disposition: the monophonic estimator reports a deviation, but automatic retuning of this complex or inharmonic source is not perceptually safe."
@@ -417,7 +347,7 @@
       "instrumentId": "steel-drums",
       "file": "source-0276.m4a",
       "sha256": "c8c2f46f5abf6f1194119d51035d88f5bd491a7c89939be8b088e8248cec77e6",
-      "manifestSha256": "6d207bb5dd0634014dcd78f09d34cd118f582257ac606921130e8de15daa91d0",
+      "manifestSha256": "d98d67314b24dceebd6fcaaf6e6a814ea5060b15ec03cec90cb888e80965327d",
       "measuredValue": 35.901418,
       "threshold": 10,
       "reason": "Hash-bound source disposition: the monophonic estimator reports a deviation, but automatic retuning of this complex or inharmonic source is not perceptually safe."
@@ -427,7 +357,7 @@
       "instrumentId": "steel-drums",
       "file": "source-0305.m4a",
       "sha256": "73598e9579f2d789b696dbc34e4b255f6fde334475358c2f7ee89ef55252b086",
-      "manifestSha256": "6d207bb5dd0634014dcd78f09d34cd118f582257ac606921130e8de15daa91d0",
+      "manifestSha256": "d98d67314b24dceebd6fcaaf6e6a814ea5060b15ec03cec90cb888e80965327d",
       "measuredValue": 12.94557,
       "threshold": 10,
       "reason": "Hash-bound source disposition: the monophonic estimator reports a deviation, but automatic retuning of this complex or inharmonic source is not perceptually safe."
@@ -437,7 +367,7 @@
       "instrumentId": "steel-drums",
       "file": "source-0331.m4a",
       "sha256": "375f577c4741920240830a85bd06455c046ffe67500a83db075712c34d395836",
-      "manifestSha256": "6d207bb5dd0634014dcd78f09d34cd118f582257ac606921130e8de15daa91d0",
+      "manifestSha256": "d98d67314b24dceebd6fcaaf6e6a814ea5060b15ec03cec90cb888e80965327d",
       "measuredValue": -25.837964,
       "threshold": 10,
       "reason": "Hash-bound source disposition: the monophonic estimator reports a deviation, but automatic retuning of this complex or inharmonic source is not perceptually safe."
@@ -447,7 +377,7 @@
       "instrumentId": "steel-drums",
       "file": "source-0332.m4a",
       "sha256": "05f7f89c8ac462a3628b2962a17092dfa30be0d700b9227ead6f79770ff5c998",
-      "manifestSha256": "6d207bb5dd0634014dcd78f09d34cd118f582257ac606921130e8de15daa91d0",
+      "manifestSha256": "d98d67314b24dceebd6fcaaf6e6a814ea5060b15ec03cec90cb888e80965327d",
       "measuredValue": -25.92975,
       "threshold": 10,
       "reason": "Hash-bound source disposition: the monophonic estimator reports a deviation, but automatic retuning of this complex or inharmonic source is not perceptually safe."
@@ -457,7 +387,7 @@
       "instrumentId": "steel-drums",
       "file": "source-0359.m4a",
       "sha256": "cb808873065ce84eadfd183789807f01bdecc9b10537b73ed18fd4a9267a3884",
-      "manifestSha256": "6d207bb5dd0634014dcd78f09d34cd118f582257ac606921130e8de15daa91d0",
+      "manifestSha256": "d98d67314b24dceebd6fcaaf6e6a814ea5060b15ec03cec90cb888e80965327d",
       "measuredValue": -40.552118,
       "threshold": 10,
       "reason": "Hash-bound source disposition: the monophonic estimator reports a deviation, but automatic retuning of this complex or inharmonic source is not perceptually safe."
@@ -467,7 +397,7 @@
       "instrumentId": "steel-drums",
       "file": "source-0365.m4a",
       "sha256": "fee6069a7c07c7385c6306445ffdae0d97d0e989626cb483f5e65323bd191ee0",
-      "manifestSha256": "6d207bb5dd0634014dcd78f09d34cd118f582257ac606921130e8de15daa91d0",
+      "manifestSha256": "d98d67314b24dceebd6fcaaf6e6a814ea5060b15ec03cec90cb888e80965327d",
       "measuredValue": -10.16247,
       "threshold": 10,
       "reason": "Hash-bound source disposition: the monophonic estimator reports a deviation, but automatic retuning of this complex or inharmonic source is not perceptually safe."
@@ -477,7 +407,7 @@
       "instrumentId": "steel-drums",
       "file": "source-0368.m4a",
       "sha256": "6b3911d5b7e7b4182d74eb56675f8bb4c5c0b3d76ea0b453584f0e2f49f89a72",
-      "manifestSha256": "6d207bb5dd0634014dcd78f09d34cd118f582257ac606921130e8de15daa91d0",
+      "manifestSha256": "d98d67314b24dceebd6fcaaf6e6a814ea5060b15ec03cec90cb888e80965327d",
       "measuredValue": -10.339772,
       "threshold": 10,
       "reason": "Hash-bound source disposition: the monophonic estimator reports a deviation, but automatic retuning of this complex or inharmonic source is not perceptually safe."

@@ -645,8 +645,7 @@
       "velocityMax": 96,
       "articulation": "pizz",
       "roundRobinGroup": "pizz-45-65-96",
-      "roundRobinIndex": 0,
-      "tuneCents": 12.34
+      "roundRobinIndex": 0
     },
     {
       "note": 45,
@@ -656,7 +655,7 @@
       "articulation": "pizz",
       "roundRobinGroup": "pizz-45-65-96",
       "roundRobinIndex": 1,
-      "tuneCents": 20.15
+      "tuneCents": 18.06
     },
     {
       "note": 45,
