@@ -1,6 +1,10 @@
 import { defineConfig, devices } from '@playwright/test';
 
 const localPort = Number(process.env.E2E_PORT ?? 5175);
+// The isolated all-instrument audio gate needs production React. Development
+// JSX tracing can occupy the main thread past the scheduler's note deadline.
+// Keep the ordinary E2E and development servers in their usual environment.
+const liveAudioAudit = process.argv.some(arg => arg.endsWith('all-instruments-master-output.spec.ts'));
 
 const ignoredSpecs: RegExp[] = [];
 if (process.env.E2E_FUNCTIONAL_ONLY === '1') ignoredSpecs.push(/e2e\/visual\.spec\.ts$/);
@@ -133,6 +137,7 @@ export default defineConfig({
         command: process.env.USE_MOCK_API
           ? `USE_MOCK_API=1 npm run dev -- --port ${localPort}`
           : `npm run dev -- --port ${localPort}`,
+        env: liveAudioAudit ? { NODE_ENV: 'production' } : undefined,
         port: localPort,
         // Mock-API tests must not reuse an existing non-mock Vite server;
         // doing so routes /api to the real backend proxy and hides regressions

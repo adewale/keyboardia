@@ -1,32 +1,20 @@
 import { describe, expect, it } from 'vitest';
 
-import { MAX_TRACKS } from '../src/types';
 import {
   LIVE_ACTIVE_STEP,
   LIVE_ACTIVE_STEP_OFFSET_SECONDS,
-  LIVE_CAPTURE_ALIGNMENT,
-  LIVE_CAPTURE_CHANNEL_COUNT,
   LIVE_CAPTURE_DURATION_SECONDS,
-  LIVE_CAPTURE_METHOD,
-  LIVE_CAPTURE_TIMING_ORIGIN,
   LIVE_ENGINE_DISPATCH_LAYOUT_BY_METHOD,
   LIVE_MIDI_VELOCITY,
   LIVE_NOTE_GAIN,
   LIVE_NOTE_DURATION_SECONDS,
   LIVE_SCHEDULED_ACTIVE_STEPS_PER_TRACK,
-  LIVE_GENERATED_FROM,
-  LIVE_ISOLATION_SCOPE,
   LIVE_MAX_RENDER_REFERENCE_TO_ONSET_SECONDS,
   LIVE_MAX_CONCURRENT_AUDIBLE_TRACKS,
   LIVE_MIN_RENDER_REFERENCE_TO_ONSET_SECONDS,
   LIVE_ONSET_THRESHOLD,
   LIVE_PATTERN_PERIOD_SECONDS,
   LIVE_PATTERN_STORAGE_STEP_COUNT,
-  LIVE_PEAK_METRIC,
-  LIVE_PREPARATION_METHOD,
-  LIVE_RANDOM_ALGORITHM,
-  LIVE_RANDOM_SEED,
-  LIVE_RECEIPT_CLAIM,
   LIVE_RECEIPT_SCHEMA_VERSION,
   LIVE_RMS_METRIC,
   LIVE_SCHEDULER_LOOKAHEAD_SECONDS,
@@ -37,115 +25,18 @@ import {
   LIVE_STEP_DURATION_SECONDS,
   LIVE_TEMPO,
   LIVE_TRIAL_MODE,
-  LIVE_UNMUTE_SETTLE_SECONDS,
-  expectedLiveEngineDispatchIdentity,
   expectedLiveInstrumentSpecs,
   expectedLiveNoteDurationSeconds,
   isLiveRoutingSilent,
   validateLiveQualityReport,
   type LiveQualityReport,
 } from '../scripts/instrument-quality-live-receipt';
+import { liveReceiptFixture } from './fixtures/live-receipt';
 
 const SUBJECT = 'a'.repeat(40);
 
 function validReceipt(): LiveQualityReport {
-  const specs = expectedLiveInstrumentSpecs();
-  const capturedFrames = LIVE_CAPTURE_DURATION_SECONDS * 48_000;
-  const channelSampleCount = capturedFrames * LIVE_CAPTURE_CHANNEL_COUNT;
-  const sessions = Array.from({ length: Math.ceil(specs.length / MAX_TRACKS) }, (_, index) => ({
-    sessionId: `session-${index}`,
-    instruments: specs.slice(index * MAX_TRACKS, (index + 1) * MAX_TRACKS).map(spec => spec.sampleId),
-    sampleRate: 48_000,
-    execution: {
-      lifecycle: LIVE_SESSION_LIFECYCLE,
-      browser: { name: 'chromium', version: '140.0.0', userAgent: 'fixture chromium' },
-      randomReset: { seed: LIVE_RANDOM_SEED, algorithm: LIVE_RANDOM_ALGORITHM, calls: 0 as const },
-    },
-  }));
-  return {
-    schemaVersion: LIVE_RECEIPT_SCHEMA_VERSION,
-    claim: LIVE_RECEIPT_CLAIM,
-    generatedAt: '2026-08-22T00:00:00.000Z',
-    subjectCommit: SUBJECT,
-    browser: { name: 'chromium', version: '140.0.0', userAgent: 'fixture chromium' },
-    audioSampleRates: [48_000],
-    generatedFrom: LIVE_GENERATED_FROM,
-    capture: {
-      method: LIVE_CAPTURE_METHOD,
-      alignment: LIVE_CAPTURE_ALIGNMENT,
-      timingOrigin: LIVE_CAPTURE_TIMING_ORIGIN,
-      durationSeconds: LIVE_CAPTURE_DURATION_SECONDS,
-      channelCount: LIVE_CAPTURE_CHANNEL_COUNT,
-      onsetThreshold: LIVE_ONSET_THRESHOLD,
-      minRenderReferenceToOnsetSeconds: LIVE_MIN_RENDER_REFERENCE_TO_ONSET_SECONDS,
-      maxRenderReferenceToOnsetSeconds: LIVE_MAX_RENDER_REFERENCE_TO_ONSET_SECONDS,
-      trialMode: LIVE_TRIAL_MODE,
-      maxConcurrentAudibleTracks: LIVE_MAX_CONCURRENT_AUDIBLE_TRACKS,
-      isolationScope: LIVE_ISOLATION_SCOPE,
-      peakMetric: LIVE_PEAK_METRIC,
-      rmsMetric: LIVE_RMS_METRIC,
-    },
-    schedule: {
-      preparation: LIVE_PREPARATION_METHOD,
-      activeStep: LIVE_ACTIVE_STEP,
-      activeStepOffsetSeconds: LIVE_ACTIVE_STEP_OFFSET_SECONDS,
-      schedulerLookaheadSeconds: LIVE_SCHEDULER_LOOKAHEAD_SECONDS,
-      scheduledActiveStepsPerTrack: LIVE_SCHEDULED_ACTIVE_STEPS_PER_TRACK,
-      patternPeriodSeconds: LIVE_PATTERN_PERIOD_SECONDS,
-      patternStorageStepCount: LIVE_PATTERN_STORAGE_STEP_COUNT,
-      unmuteSettleSeconds: LIVE_UNMUTE_SETTLE_SECONDS,
-    },
-    random: {
-      locked: true,
-      seed: LIVE_RANDOM_SEED,
-      algorithm: LIVE_RANDOM_ALGORITHM,
-    },
-    silencePeakThreshold: LIVE_SILENCE_PEAK_THRESHOLD,
-    silenceRmsThreshold: LIVE_SILENCE_RMS_THRESHOLD,
-    tempo: LIVE_TEMPO,
-    stepCount: LIVE_STEP_COUNT,
-    sessions,
-    instruments: specs.map((spec, index) => {
-      const trackId = `track-${index}`;
-      const eventTimeSeconds = 1 + index * 4;
-      const scheduledEventFrame = Math.round(eventTimeSeconds * 48_000);
-      const dispatchAudioFrame = scheduledEventFrame - 7_200;
-      const controlDispatchAudioFrame = dispatchAudioFrame;
-      const scheduledEventToControlDispatchFrames =
-        controlDispatchAudioFrame - scheduledEventFrame;
-      const scheduledEventToDispatchFrames = dispatchAudioFrame - scheduledEventFrame;
-      const scheduledEventToOnsetFrames = 240;
-      const outputOnsetFrame = scheduledEventFrame + scheduledEventToOnsetFrames;
-      const renderReferenceToOnsetFrames = outputOnsetFrame
-        - Math.max(scheduledEventFrame, dispatchAudioFrame);
-      return {
-        ...spec,
-        trackId,
-        sessionId: sessions[Math.floor(index / MAX_TRACKS)].sessionId,
-        peak: 0.1,
-        rms: 0.02,
-        masterPeak: 0.08,
-        masterRms: 0.016,
-        capturedFrames,
-        channelSampleCount,
-        outputOnsetFrame,
-        scheduledEventToControlDispatchFrames,
-        scheduledEventToDispatchFrames,
-        scheduledEventToOnsetFrames,
-        renderReferenceToOnsetFrames,
-        randomCalls: 10_000,
-        preArmUiUnmutedTrackIds: [trackId],
-        preArmCommandedTrackBusOpenIds: [trackId],
-        observedEngineDispatches: [{
-          ...expectedLiveEngineDispatchIdentity(spec, trackId),
-          eventTimeSeconds,
-          controlDispatchAudioFrame,
-          dispatchAudioFrame,
-        }],
-      };
-    }),
-    diagnostics: { pageErrors: [], consoleErrors: [] },
-  };
+  return liveReceiptFixture(SUBJECT);
 }
 
 function bindTiming(
@@ -202,18 +93,25 @@ describe('live instrument-quality receipt', () => {
     expect(LIVE_SCHEDULED_ACTIVE_STEPS_PER_TRACK).toBe(1);
   });
 
-  it('validates exact 99-instrument coverage and permits measured silence as a quality result', () => {
+  it('keeps advanced synth voice pools in distinct live sessions', () => {
+    const receipt = validReceipt();
+    for (const session of receipt.sessions) {
+      expect(session.instruments.filter(id => id.startsWith('advanced:')).length).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('validates exact 102-instrument coverage and permits measured silence as a quality result', () => {
     const receipt = validReceipt();
     receipt.instruments[0].peak = 0;
     receipt.instruments[0].rms = 0;
-    expect(expectedLiveInstrumentSpecs()).toHaveLength(99);
+    expect(expectedLiveInstrumentSpecs()).toHaveLength(102);
     expect(validateLiveQualityReport(receipt, SUBJECT)).toBe(receipt);
   });
 
   it('rejects missing, duplicate, unexpected, or session-mismatched catalogue coverage', () => {
     const missing = validReceipt();
     missing.instruments.pop();
-    expect(() => validateLiveQualityReport(missing, SUBJECT)).toThrow(/exactly 99/);
+    expect(() => validateLiveQualityReport(missing, SUBJECT)).toThrow(/exactly 102/);
 
     const duplicate = validReceipt();
     duplicate.instruments[1].sampleId = duplicate.instruments[0].sampleId;

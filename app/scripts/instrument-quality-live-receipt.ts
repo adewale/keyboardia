@@ -43,6 +43,9 @@ export const LIVE_CAPTURE_ALIGNMENT =
   'first-isolated-track-or-master-output-frame-above-pinned-threshold';
 export const LIVE_CAPTURE_TIMING_ORIGIN =
   'absolute-audio-worklet-output-onset-frame-minus-later-of-scheduled-event-and-audio-param-marked-production-dispatch-frame';
+// Each track instantiates a complete voice graph even when its bus is muted.
+// Cap real-time load per context independently of the editor's track limit.
+export const LIVE_BATCH_SIZE = Math.min(6, MAX_TRACKS);
 export const LIVE_CAPTURE_DURATION_SECONDS = 2.5;
 export const LIVE_CAPTURE_CHANNEL_COUNT = 2;
 export const LIVE_ONSET_THRESHOLD = 1e-7;
@@ -333,11 +336,22 @@ function presetIdFor(sampleId: string, type: LiveInstrumentType): string {
   }
 }
 
+// The sorted catalog groups CPU-heavy advanced synths together. Deal one
+// entry to each session in turn to spread their eight-voice engines across
+// contexts. The validator independently reconstructs membership by catalog.
+export function liveBatchOrder<T extends { sampleId: string }>(items: T[]): T[] {
+  const ordered = [...items].sort((a, b) => a.sampleId.localeCompare(b.sampleId));
+  const count = Math.ceil(items.length / LIVE_BATCH_SIZE);
+  const batches = Array.from({ length: count }, (): T[] => []);
+  ordered.forEach((item, i) => batches[i % count].push(item));
+  return batches.flat();
+}
+
 export function expectedLiveInstrumentSpecs(): LiveInstrumentSpec[] {
   const groups = Object.values(INSTRUMENT_GROUPS) as ReadonlyArray<{
     instruments: ReadonlyArray<{ id: string; name: string; type: string }>;
   }>;
-  return groups
+  return liveBatchOrder(groups
     .flatMap(group => group.instruments)
     .map(instrument => {
       const type = instrument.type as LiveInstrumentType;
@@ -350,8 +364,7 @@ export function expectedLiveInstrumentSpecs(): LiveInstrumentSpec[] {
         presetId: presetIdFor(instrument.id, type),
         pitch: midi - SCHEDULER_BASE_MIDI_NOTE,
       };
-    })
-    .sort((left, right) => left.sampleId.localeCompare(right.sampleId));
+    }));
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -481,7 +494,7 @@ export function validateLiveQualityReport(
   }
 
   const expected = expectedLiveInstrumentSpecs();
-  if (expected.length !== 99) throw new Error(`Pinned live evaluator expected 99 catalogue instruments, found ${expected.length}`);
+  if (expected.length !== 102) throw new Error(`Pinned live evaluator expected 102 catalogue instruments, found ${expected.length}`);
   if (!Array.isArray(value.instruments) || value.instruments.length !== expected.length) {
     throw new Error(`Live receipt must contain exactly ${expected.length} instrument results`);
   }
@@ -562,7 +575,7 @@ export function validateLiveQualityReport(
   const missing = expected.filter(spec => !seenIds.has(spec.sampleId));
   if (missing.length > 0) throw new Error(`Live receipt is missing ${missing.map(spec => spec.sampleId).join(', ')}`);
 
-  const expectedSessionCount = Math.ceil(expected.length / MAX_TRACKS);
+  const expectedSessionCount = Math.ceil(expected.length / LIVE_BATCH_SIZE);
   if (!Array.isArray(value.sessions) || value.sessions.length !== expectedSessionCount) {
     throw new Error(`Live receipt must contain exactly ${expectedSessionCount} sessions`);
   }
@@ -598,7 +611,7 @@ export function validateLiveQualityReport(
     const expectedFrames = Math.round(
       LIVE_CAPTURE_DURATION_SECONDS * (session.sampleRate as number),
     );
-    const expectedIds = expected.slice(index * MAX_TRACKS, (index + 1) * MAX_TRACKS).map(spec => spec.sampleId);
+    const expectedIds = expected.slice(index * LIVE_BATCH_SIZE, (index + 1) * LIVE_BATCH_SIZE).map(spec => spec.sampleId);
     if (JSON.stringify(session.instruments) !== JSON.stringify(expectedIds)) {
       throw new Error(`Live receipt session ${session.sessionId} membership differs from the pinned batch`);
     }

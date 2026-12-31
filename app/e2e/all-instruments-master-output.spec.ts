@@ -9,9 +9,9 @@ import { createE2EContext } from './browser-context';
 import { INSTRUMENT_CATEGORIES } from '../src/components/sample-constants';
 import { getInstrumentRange } from '../src/audio/instrument-ranges';
 import { SCHEDULER_BASE_MIDI_NOTE } from '../src/audio/constants';
-import { MAX_TRACKS } from '../src/types';
 import {
   LIVE_ACTIVE_STEP,
+  LIVE_BATCH_SIZE,
   LIVE_ACTIVE_STEP_OFFSET_SECONDS,
   LIVE_CAPTURE_ALIGNMENT,
   LIVE_CAPTURE_CHANNEL_COUNT,
@@ -44,6 +44,7 @@ import {
   LIVE_TRIAL_MODE,
   LIVE_UNMUTE_SETTLE_SECONDS,
   expectedLiveEngineDispatchIdentity,
+  liveBatchOrder,
   validateLiveQualityReport,
   type LiveEngineDispatch,
   type LiveQualityReport,
@@ -311,7 +312,7 @@ function presetIdFor(sampleId: string, type: InstrumentType): string {
 }
 
 function allInstrumentSpecs(): InstrumentSpec[] {
-  return Object.values(INSTRUMENT_CATEGORIES)
+  return liveBatchOrder(Object.values(INSTRUMENT_CATEGORIES)
     .flatMap(category => category.instruments)
     .map(instrument => ({
       sampleId: instrument.id,
@@ -319,8 +320,7 @@ function allInstrumentSpecs(): InstrumentSpec[] {
       type: instrument.type as InstrumentType,
       presetId: presetIdFor(instrument.id, instrument.type as InstrumentType),
       pitch: representativePitch(instrument.id),
-    }))
-    .sort((a, b) => a.sampleId.localeCompare(b.sampleId));
+    })));
 }
 
 function chunk<T>(items: T[], size: number): T[][] {
@@ -352,14 +352,33 @@ function buildSequencerTrack(spec: InstrumentSpec, index: number): SessionTrack 
   };
 }
 
+// A busy renderer can advance its audio clock much more slowly than wall time.
+// The quiet interval belongs to the TrackBus AudioParams, on the render clock.
+async function awaitBusSettle(page: Page): Promise<void> {
+  const until = await page.evaluate(seconds => {
+    type Engine = { getAudioContext: () => AudioContext | null };
+    const context = (window as unknown as { __audioEngine__: Engine }).__audioEngine__.getAudioContext();
+    if (context?.state !== 'running') throw new Error('AudioContext stopped before mute transition');
+    return context.currentTime + seconds;
+  }, LIVE_UNMUTE_SETTLE_SECONDS);
+  await page.waitForFunction(target => {
+    type Engine = { getAudioContext: () => AudioContext | null };
+    const context = (window as unknown as { __audioEngine__: Engine }).__audioEngine__.getAudioContext();
+    return context?.state === 'running' && context.currentTime >= target;
+  }, until, { timeout: 5_000, polling: 20 });
+}
+
 async function prepareAudioForTracks(page: Page, tracks: SessionTrack[]): Promise<void> {
+  // Play, Stop and Mute are in-page controls. Each click waits on its actual
+  // aria state below, so a navigation barrier needlessly competes with audio
+  // graph creation during the gesture.
   // The app initializes/unlocks audio only through a user playback gesture.
   // Tracks are muted in the persisted fixture so this production Play/Stop
   // preload cannot advance a round-robin cursor or leave a release tail in the
   // measured graph. Wait for the async preload to finish and playback to
   // actually enter its running state before stopping it.
   const playButton = getPlayButton(page);
-  await playButton.click();
+  await playButton.click({ noWaitAfter: true });
   await expect(playButton).toHaveAttribute('aria-label', 'Stop', { timeout: 60_000 });
   await page.waitForFunction((tracksToCheck) => {
     type Engine = {
@@ -368,7 +387,7 @@ async function prepareAudioForTracks(page: Page, tracks: SessionTrack[]): Promis
       isSampledInstrumentReady?: (instrumentId: string) => boolean;
     };
     const engine = (window as unknown as { __audioEngine__?: Engine }).__audioEngine__;
-    if (!engine?.getAudioContext?.()) return false;
+    if (engine?.getAudioContext?.()?.state !== 'running') return false;
     const needsTone = tracksToCheck.some(t => t.sampleId.startsWith('tone:') || t.sampleId.startsWith('advanced:'));
     if (needsTone && !engine.isToneInitialized?.()) return false;
     return tracksToCheck
@@ -376,7 +395,7 @@ async function prepareAudioForTracks(page: Page, tracks: SessionTrack[]): Promis
       .map(t => t.sampleId.slice('sampled:'.length))
       .every(id => engine.isSampledInstrumentReady?.(id));
   }, tracks, { timeout: 60_000 });
-  await playButton.click();
+  await playButton.click({ noWaitAfter: true });
   await expect(playButton).toHaveAttribute('aria-label', 'Play', { timeout: 10_000 });
 
   const muteButtons = page.locator('.track-row .mute-button');
@@ -404,7 +423,7 @@ async function prepareAudioForTracks(page: Page, tracks: SessionTrack[]): Promis
   }, tracks.map(track => track.id));
   // Keep every production TrackBus closed for a pinned quiet interval between
   // the muted preload and the first isolated trial.
-  await page.waitForTimeout(LIVE_UNMUTE_SETTLE_SECONDS * 1_000);
+  await awaitBusSettle(page);
 }
 
 async function setTrackMuted(
@@ -416,7 +435,7 @@ async function setTrackMuted(
   const muteButton = page.locator('.track-row .mute-button').nth(trackIndex);
   const expected = String(muted);
   if (await muteButton.getAttribute('aria-pressed') !== expected) {
-    await muteButton.click();
+    await muteButton.click({ noWaitAfter: true });
   }
   await expect(muteButton).toHaveAttribute('aria-pressed', expected);
 
@@ -453,7 +472,7 @@ async function setTrackMuted(
   // a render pull. The next trial's master-inclusive onset detector is the
   // objective leakage guard: any still-audible tail starts capture before the
   // pinned 450 ms event floor and invalidates the receipt.
-  await page.waitForTimeout(LIVE_UNMUTE_SETTLE_SECONDS * 1_000);
+  await awaitBusSettle(page);
 }
 
 async function installEngineDispatchProbe(page: Page): Promise<void> {
@@ -1003,17 +1022,14 @@ async function cleanupContinuousEnergyCapture(page: Page): Promise<void> {
 }
 
 function getPlayButton(page: Page) {
-  return page
-    .locator('[data-testid="play-button"]')
-    .or(page.getByRole('button', { name: /play/i }))
-    .first();
+  return page.getByTestId('play-button');
 }
 
 async function stopPlaybackIfActive(page: Page): Promise<void> {
   const playButton = getPlayButton(page);
   const label = await playButton.getAttribute('aria-label');
   if (label === 'Stop') {
-    await playButton.click();
+    await playButton.click({ noWaitAfter: true });
     await expect(playButton).toHaveAttribute('aria-label', 'Play', { timeout: 10_000 });
   } else if (label !== 'Play') {
     throw new Error(`Play button exposed unexpected aria-label ${String(label)}`);
@@ -1194,10 +1210,14 @@ function cleanSubjectCommit(): string {
   return subjectCommit;
 }
 
+// A video encoder and full DOM snapshots compete with the real-time audio
+// thread for every rendered frame. Keep action traces and failure screenshots.
+test.use({ video: 'off', trace: { mode: 'retain-on-failure', screenshots: false, snapshots: false } });
+
 test('every catalog instrument is non-silent at isolated track and masterGain taps', async ({ browser, request, browserName }) => {
   test.setTimeout(900_000);
   const specs = allInstrumentSpecs();
-  expect(specs).toHaveLength(99);
+  expect(specs).toHaveLength(102);
   expect(new Set(specs.map(spec => spec.sampleId)).size).toBe(specs.length);
   expect(LIVE_STEP_COUNT * (60 / LIVE_TEMPO / 4)).toBe(LIVE_PATTERN_PERIOD_SECONDS);
   expect(LIVE_ACTIVE_STEP * (60 / LIVE_TEMPO / 4)).toBe(LIVE_ACTIVE_STEP_OFFSET_SECONDS);
@@ -1220,8 +1240,8 @@ test('every catalog instrument is non-silent at isolated track and masterGain ta
   const browserVersion = browser.version();
   let receiptBrowser: LiveQualityReport['browser'] | null = null;
 
-  for (const [batchIndex, batchSpecs] of chunk(specs, MAX_TRACKS).entries()) {
-    const tracks = batchSpecs.map((spec, i) => buildSequencerTrack(spec, batchIndex * MAX_TRACKS + i));
+  for (const [batchIndex, batchSpecs] of chunk(specs, LIVE_BATCH_SIZE).entries()) {
+    const tracks = batchSpecs.map((spec, i) => buildSequencerTrack(spec, batchIndex * LIVE_BATCH_SIZE + i));
     const { id: sessionId } = await createSessionWithRetry(request, {
       tracks,
       tempo: LIVE_TEMPO,
@@ -1241,6 +1261,7 @@ test('every catalog instrument is non-silent at isolated track and masterGain ta
     });
     try {
       const page = await context.newPage();
+      console.log(`Probing ${batchSpecs.map(s => s.sampleId).join(', ')} (${results.length}/${specs.length} complete)`);
       batchPage = page;
       await installDeterministicRandom(page);
       page.on('pageerror', error => pageErrors.push(`${diagnosticPrefix} ${error.message}`));
@@ -1263,6 +1284,20 @@ test('every catalog instrument is non-silent at isolated track and masterGain ta
 
       await page.goto(`${API_BASE}/s/${sessionId}`);
       await waitForAppReady(page);
+      // The live receipt measures the sequencer and real output taps. Avoid
+      // software compositing animated glow/blur in every grid cell while the
+      // scheduler posts events. Controls stay visible and receive real clicks.
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.addStyleTag({ content: `
+        *, *::before, *::after {
+          animation: none !important;
+          transition: none !important;
+          filter: none !important;
+          backdrop-filter: none !important;
+          box-shadow: none !important;
+          text-shadow: none !important;
+        }
+      ` });
       await expect(page.locator('.track-row')).toHaveCount(tracks.length, { timeout: 20_000 });
       // Codec support is checked inside every fresh context so no batch can
       // silently inherit a capability assumption from another document.
@@ -1320,6 +1355,7 @@ test('every catalog instrument is non-silent at isolated track and masterGain ta
           )).toBe(true);
           expect(probedEngineDispatches[0].controlDispatchAudioFrame).toBeGreaterThanOrEqual(0);
         } catch (error) {
+          if (error instanceof Error) error.message = `${spec.sampleId}: ${error.message}`;
           trialPrimaryError = error;
           throw error;
         } finally {

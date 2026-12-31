@@ -3,22 +3,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import {
   firstStableSampleQualityReceiptMismatch,
   stableSampleQualityReceiptsEqual,
   summarizeStableSampleQualityReceiptNumericMismatches,
 } from '../scripts/audit-instrument-quality';
-import {
-  LIVE_CAPTURE_ALIGNMENT,
-  LIVE_CAPTURE_METHOD,
-  LIVE_CAPTURE_TIMING_ORIGIN,
-  LIVE_MAX_RENDER_REFERENCE_TO_ONSET_SECONDS,
-  LIVE_MIN_RENDER_REFERENCE_TO_ONSET_SECONDS,
-  LIVE_RECEIPT_SCHEMA_VERSION,
-  expectedLiveEngineDispatchIdentity,
-  type LiveInstrumentSpec,
-} from '../scripts/instrument-quality-live-receipt';
+import { LIVE_RECEIPT_SCHEMA_VERSION } from '../scripts/instrument-quality-live-receipt';
+import { liveReceiptFixture } from './fixtures/live-receipt';
 import {
   sampleQualityEvaluatorBundleSha256,
   sha256File,
@@ -87,88 +79,22 @@ function currentSubjectCommit(): string {
   }).trim();
 }
 
-function currentLiveEvidenceFixturePath(): string {
-  return currentEvidenceArtifactPath('candidateLivePrimary');
-}
-
-function currentEvidenceSubjectCommit(): string {
-  return currentEvidenceIndex().subjectCommit;
-}
-
+// The evidence archive describes its original commit. Never relabel its
+// measurements for a new catalogue, evaluator or waiver set. Capture a fresh
+// report for the accept and tamper cases, then let the CLI decode independently.
 function currentCandidateSampleReport(): Record<string, unknown> {
-  const evidenceSubjectCommit = currentEvidenceSubjectCommit();
-  const report = JSON.parse(fs.readFileSync(
-    currentEvidenceArtifactPath('candidateSampleQuality'),
-    'utf8',
-  )) as Record<string, unknown>;
-  if (report.subjectCommit !== evidenceSubjectCommit) {
-    throw new Error('Current sample-quality evidence subject differs from its index');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'keyboardia-sample-capture-'));
+  try {
+    const report = path.join(root, 'metrics.json');
+    execFileSync(process.execPath, [
+      '--import', 'tsx', 'scripts/validate-sample-quality.ts',
+      '--strict', '--require-clean-subject', '--json', report,
+      '--markdown', path.join(root, 'report.md'),
+    ], { cwd: APP_ROOT, timeout: 120_000 });
+    return JSON.parse(fs.readFileSync(report, 'utf8')) as Record<string, unknown>;
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
   }
-  if (report.evaluatorBundleSha256 !== sampleQualityEvaluatorBundleSha256(APP_ROOT)
-    || report.baselineSha256 !== sha256File(
-      path.resolve(APP_ROOT, 'scripts/sample-quality-baseline.json'),
-    )) {
-    throw new Error('Current sample-quality evidence has stale evaluator or baseline identity');
-  }
-  report.subjectCommit = currentSubjectCommit();
-  report.evaluatorBundleSha256 = sampleQualityEvaluatorBundleSha256(APP_ROOT);
-  report.baselineSha256 = sha256File(
-    path.resolve(APP_ROOT, 'scripts/sample-quality-baseline.json'),
-  );
-  return report;
-}
-
-function currentLiveReportFixture(): Record<string, unknown> {
-  const report = JSON.parse(fs.readFileSync(
-    currentLiveEvidenceFixturePath(),
-    'utf8',
-  )) as Record<string, unknown>;
-  report.schemaVersion = LIVE_RECEIPT_SCHEMA_VERSION;
-  report.subjectCommit = currentSubjectCommit();
-  const capture = report.capture as Record<string, unknown>;
-  capture.method = LIVE_CAPTURE_METHOD;
-  capture.alignment = LIVE_CAPTURE_ALIGNMENT;
-  capture.timingOrigin = LIVE_CAPTURE_TIMING_ORIGIN;
-  capture.minRenderReferenceToOnsetSeconds = LIVE_MIN_RENDER_REFERENCE_TO_ONSET_SECONDS;
-  capture.maxRenderReferenceToOnsetSeconds = LIVE_MAX_RENDER_REFERENCE_TO_ONSET_SECONDS;
-  delete capture.minScheduledEventToOnsetSeconds;
-  delete capture.maxScheduledEventToOnsetSeconds;
-
-  const fixtureByInstrument = new Map<string, { position: number; sampleRate: number }>();
-  for (const session of report.sessions as Array<{ instruments: string[]; sampleRate: number }>) {
-    session.instruments.forEach((instrumentId, index) => {
-      fixtureByInstrument.set(instrumentId, { position: index, sampleRate: session.sampleRate });
-    });
-  }
-  for (const item of report.instruments as Array<LiveInstrumentSpec & {
-    trackId: string;
-    outputOnsetFrame: number;
-    scheduledEventToControlDispatchFrames: number;
-    scheduledEventToDispatchFrames: number;
-    scheduledEventToOnsetFrames: number;
-    renderReferenceToOnsetFrames: number;
-    observedEngineDispatches: unknown[];
-  }>) {
-    const fixture = fixtureByInstrument.get(item.sampleId);
-    if (fixture === undefined) throw new Error(`Live fixture session omits ${item.sampleId}`);
-    const eventTimeSeconds = fixture.position + 1;
-    const scheduledEventFrame = Math.round(eventTimeSeconds * fixture.sampleRate);
-    const dispatchAudioFrame = Math.max(0, scheduledEventFrame - 7_200);
-    item.scheduledEventToControlDispatchFrames = dispatchAudioFrame - scheduledEventFrame;
-    item.scheduledEventToDispatchFrames = dispatchAudioFrame - scheduledEventFrame;
-    item.scheduledEventToOnsetFrames = Math.round(0.01 * fixture.sampleRate);
-    item.outputOnsetFrame = scheduledEventFrame
-      + item.scheduledEventToOnsetFrames;
-    item.renderReferenceToOnsetFrames = item.outputOnsetFrame
-      - Math.max(scheduledEventFrame, dispatchAudioFrame);
-    item.observedEngineDispatches = [{
-      ...expectedLiveEngineDispatchIdentity(item, item.trackId),
-      eventTimeSeconds,
-      controlDispatchAudioFrame: dispatchAudioFrame,
-      dispatchAudioFrame,
-    }];
-  }
-  return report;
 }
 
 function filteredSampleReport(overrides: Record<string, unknown> = {}): Record<string, unknown> {
@@ -201,7 +127,7 @@ function filteredSampleReport(overrides: Record<string, unknown> = {}): Record<s
 
 function runRequiredAudit(
   report: Record<string, unknown>,
-  liveReport: Record<string, unknown> | null = null,
+  liveReport: ReturnType<typeof liveReceiptFixture> | null = null,
 ): ReturnType<typeof spawnSync> {
   const temporaryRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'keyboardia-sample-report-'));
   try {
@@ -447,35 +373,37 @@ describe('instrument quality audit evidence coverage', () => {
     }
   });
 
-  it('accepts a complete receipt after independent canonical decoded recomputation', () => {
-    const sampleReport = currentCandidateSampleReport();
-    const liveReport = currentLiveReportFixture();
-    expect(sampleReport.waivedIssues as unknown[]).toHaveLength(203);
+  describe('canonical decoded evidence', () => {
+    let captured: Record<string, unknown>;
+    beforeAll(() => {
+      captured = currentCandidateSampleReport();
+    }, 120_000);
 
-    const result = runRequiredAudit(sampleReport, liveReport);
-    const diagnostic = `${result.stdout}\n${result.stderr}`;
-    expect(diagnostic).toContain('JSON report:');
-    expect(result.status, diagnostic).toBe(0);
-  }, 120_000);
+    it('accepts a complete receipt after independent canonical decoded recomputation', () => {
+      const baseline = JSON.parse(fs.readFileSync(
+        path.join(APP_ROOT, 'scripts/sample-quality-baseline.json'), 'utf8',
+      )) as { waivers: unknown[] };
+      expect(captured.waivedIssues).toHaveLength(baseline.waivers.length);
+      const result = runRequiredAudit(captured, liveReceiptFixture(currentSubjectCommit()));
+      const diagnostic = `${result.stdout}\n${result.stderr}`;
+      expect(diagnostic).toContain('JSON report:');
+      expect(result.status, diagnostic).toBe(0);
+    }, 120_000);
 
-  it('rejects deleting all 203 decoded findings and rewriting the dependent totals', () => {
-    const sampleReport = currentCandidateSampleReport();
-    const liveReport = currentLiveReportFixture();
-    const waivedIssues = sampleReport.waivedIssues as unknown[];
-    expect(waivedIssues).toHaveLength(203);
-
-    sampleReport.waivedIssues = [];
-    sampleReport.totals = {
-      ...(sampleReport.totals as Record<string, unknown>),
-      waivedIssues: 0,
-    };
-    const result = runRequiredAudit(sampleReport, liveReport);
-    expect(result.status).not.toBe(0);
-    const diagnostic = `${result.stdout}\n${result.stderr}`;
-    expect(diagnostic).toMatch(/does not match canonical decoded recomputation/);
-    expect(diagnostic).toContain(
-      '$.totals.waivedIssues: count=1, maxAbsoluteDelta=203, tolerance=0, '
-      + 'representative=$.totals.waivedIssues, supplied=0, recomputed=203',
-    );
-  }, 120_000);
+    it('rejects deletion of decoded findings even when dependent totals match', () => {
+      const tampered = structuredClone(captured);
+      const count = (tampered.waivedIssues as unknown[]).length;
+      expect(count).toBeGreaterThan(0);
+      tampered.waivedIssues = [];
+      tampered.totals = { ...(tampered.totals as Record<string, unknown>), waivedIssues: 0 };
+      const result = runRequiredAudit(tampered, liveReceiptFixture(currentSubjectCommit()));
+      expect(result.status).not.toBe(0);
+      const diagnostic = `${result.stdout}\n${result.stderr}`;
+      expect(diagnostic).toMatch(/does not match canonical decoded recomputation/);
+      expect(diagnostic).toContain(
+        `$.totals.waivedIssues: count=1, maxAbsoluteDelta=${count}, tolerance=0, `
+        + `representative=$.totals.waivedIssues, supplied=0, recomputed=${count}`,
+      );
+    }, 120_000);
+  });
 });
