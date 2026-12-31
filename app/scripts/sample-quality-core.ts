@@ -189,9 +189,10 @@ export function foldCents(cents: number): number {
 
 export function mixToMono(decoded: DecodedAudioLike): Float32Array {
   const mono = new Float32Array(decoded.length);
-  for (let channel = 0; channel < decoded.numberOfChannels; channel++) {
+  const channels = decoded.numberOfChannels;
+  for (let channel = 0; channel < channels; channel++) {
     const data = decoded.getChannelData(channel);
-    for (let i = 0; i < data.length; i++) mono[i] += data[i] / decoded.numberOfChannels;
+    for (let i = 0; i < data.length; i++) mono[i] += data[i] / channels;
   }
   return mono;
 }

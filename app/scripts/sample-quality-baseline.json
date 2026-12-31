@@ -1,6 +1,6 @@
 {
   "version": 3,
-  "evaluatorBundleSha256": "3099c057144058482c69771b6a4ace7025ff93bef71d5f7dc2e76093b95e2ab2",
+  "evaluatorBundleSha256": "6f69e94c268e339f7b315203c5cbf192536d876729c6915246842b1708f41d01",
   "waivers": [
     {
       "code": "PITCH_DEVIATION",

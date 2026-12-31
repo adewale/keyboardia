@@ -29,9 +29,11 @@ export function measureDecodedLeadingSilenceSeconds(buffer: DecodedAudioBufferVi
   const cached = decodedOnsetCache.get(buffer);
   if (cached !== undefined) return cached;
 
+  // A native decoder may copy the entire channel per getChannelData call.
+  // Read each view once and reuse it for both the peak and attack scans.
+  const channels = Array.from({ length: buffer.numberOfChannels }, (_, c) => buffer.getChannelData(c));
   let peak = 0;
-  for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
-    const data = buffer.getChannelData(channel);
+  for (const data of channels) {
     for (let frame = 0; frame < data.length; frame++) {
       peak = Math.max(peak, Math.abs(data[frame]));
     }
@@ -46,11 +48,10 @@ export function measureDecodedLeadingSilenceSeconds(buffer: DecodedAudioBufferVi
 
   const threshold = Math.max(ONSET_ABSOLUTE_FLOOR, peak * ONSET_RELATIVE_TO_PEAK);
   let onsetFrame = buffer.length;
-  for (let frame = 0; frame < buffer.length; frame++) {
-    for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
-      if (Math.abs(buffer.getChannelData(channel)[frame] ?? 0) > threshold) {
+  for (const data of channels) {
+    for (let frame = 0; frame < onsetFrame; frame++) {
+      if (Math.abs(data[frame] ?? 0) > threshold) {
         onsetFrame = frame;
-        frame = buffer.length;
         break;
       }
     }
