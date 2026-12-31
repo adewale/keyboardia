@@ -27,12 +27,23 @@ export const TRACK_ENVELOPE_CAPABILITIES = [
 ] as const;
 
 /** Negotiated hash shape that covers effects and the loop region. */
+export const ORDERED_HASH_CAPABILITY = 'ordered-hash-v1';
+
+// One ordered stream per editor and kind. A grid PUT cannot credit a title.
+export function parseEditId(id: unknown): { stream: string; seq: number } | undefined {
+  if (typeof id !== 'string' || id.length > 42) return;
+  const parts = /^([GN][0-9a-f]{24})\.([1-9][0-9]*)$/.exec(id);
+  if (!parts || !Number.isSafeInteger(Number(parts[2]))) return;
+  return { stream: parts[1], seq: Number(parts[2]) };
+}
+
 export const STATE_HASH_V2_CAPABILITY = 'state-hash-v2';
 
 /** Capabilities advertised by the current browser and Worker. */
 export const SYNC_CAPABILITIES = [
   ...TRACK_ENVELOPE_CAPABILITIES,
   STATE_HASH_V2_CAPABILITY,
+  ORDERED_HASH_CAPABILITY,
 ] as const;
 
 // ============================================================================
@@ -45,6 +56,7 @@ export const SYNC_CAPABILITIES = [
  * - `ack`: Last server seq acknowledged (for detecting missed messages)
  */
 export interface MessageSequence {
+  editId?: string;
   seq?: number;    // Message sequence number (client-incremented)
   ack?: number;    // Last acknowledged server sequence
 }
@@ -55,6 +67,7 @@ export interface MessageSequence {
  * - `clientSeq`: Echo of client seq for request-response correlation
  */
 export interface ServerMessageSequence {
+  editId?: string;
   seq?: number;       // Server broadcast sequence number
   clientSeq?: number; // Client message seq being responded to (if applicable)
 }
@@ -136,7 +149,7 @@ export type ClientMessage = ClientMessageBase & MessageSequence;
  * Note: `track_added` uses SessionTrack for wire format compatibility.
  */
 export type ServerMessageBase =
-  | { type: 'snapshot'; state: SessionState; players: PlayerInfo[]; playerId: string; capabilities?: string[]; immutable?: boolean; snapshotTimestamp?: number; serverSeq?: number; playingPlayerIds?: string[] }
+  | { type: 'snapshot'; resolvedEditIds?: string[]; sessionName?: string | null; state: SessionState; players: PlayerInfo[]; playerId: string; capabilities?: string[]; immutable?: boolean; snapshotTimestamp?: number; serverSeq?: number; playingPlayerIds?: string[] }
   | { type: 'step_toggled'; trackId: string; step: number; value: boolean; playerId: string }
   | { type: 'tempo_changed'; tempo: number; playerId: string }
   | { type: 'swing_changed'; swing: number; playerId: string }

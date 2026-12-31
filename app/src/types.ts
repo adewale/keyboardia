@@ -189,6 +189,8 @@ export type GridAction =
   | ({ type: 'SET_SCALE'; scale: ScaleState } & BaseAction)
   | ({ type: 'RESET_STATE' } & BaseAction)
   // Phase 9: Remote-specific actions (for explicit state setting, not toggling)
+  | ({ type: 'REMOTE_BATCH_CLEAR'; trackId: string; steps: number[] } & BaseAction)
+  | ({ type: 'REMOTE_BATCH_LOCKS'; trackId: string; locks: {step: number; lock: ParameterLock}[] } & BaseAction)
   | ({ type: 'REMOTE_STEP_SET'; trackId: string; step: number; value: boolean } & BaseAction)
   | ({ type: 'REMOTE_MUTE_SET'; trackId: string; muted: boolean } & BaseAction)
   | ({ type: 'REMOTE_SOLO_SET'; trackId: string; soloed: boolean } & BaseAction)

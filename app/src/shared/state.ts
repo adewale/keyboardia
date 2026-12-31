@@ -58,6 +58,7 @@ export interface SessionTrack {
  * Used for session storage and API responses.
  */
 export interface Session {
+  serverSeq?: number;
   id: string;
   name: string | null;           // Optional session name for tab/display
   createdAt: number;

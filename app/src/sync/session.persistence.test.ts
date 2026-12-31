@@ -189,3 +189,99 @@ describe('session persistence destinations and complete state', () => {
     });
   });
 });
+
+describe('versioned HTTP editing', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn());
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('uses the revision committed by a conditional title change on the next edit', async () => {
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(Response.json({ id: sessionA, serverSeq: 4, state: state(120) }))
+      .mockResolvedValueOnce(Response.json({ serverSeq: 5 }))
+      .mockResolvedValueOnce(Response.json({ serverSeq: 6 }));
+    await loadSession(sessionA);
+    const { updateSessionNameViaApi } = await import('./session');
+    await updateSessionNameViaApi(sessionA, 'New');
+    expect(await saveSessionNow(sessionA, state(133))).toBe(true);
+    const bodies = vi
+      .mocked(fetch)
+      .mock.calls.slice(1)
+      .map(([, init]) => JSON.parse(String(init?.body)));
+    expect(bodies.map((b) => b.baseSeq)).toEqual([4, 5]);
+    expect(bodies[0].editId).toMatch(/^N[0-9a-f]{24}\.1$/);
+  });
+
+  it('holds an older capture at its own base even after an intervening snapshot', async () => {
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(Response.json({ id: sessionB, serverSeq: 2, state: state(120) }))
+      .mockResolvedValueOnce(Response.json({ serverSeq: 4 }, { status: 409 }))
+      .mockResolvedValueOnce(Response.json({ serverSeq: 5 }));
+    await loadSession(sessionB);
+    saveSession(state(127));
+    const { observeRoomRevision } = await import('./session');
+    observeRoomRevision(sessionB, 4, true);
+    expect(await flushPendingSessionSave(sessionB)).toBe(false);
+    expect(await saveSessionNow(sessionB, state(145))).toBe(true);
+    expect(
+      vi
+        .mocked(fetch)
+        .mock.calls.slice(1)
+        .map(([, init]) => JSON.parse(String(init?.body)).baseSeq),
+    ).toEqual([2, 4]);
+  });
+
+  it('does not let an acknowledged rename mask a failed grid save during flush', async () => {
+    const { updateSessionNameViaApi } = await import('./session');
+    await selectSession(sessionA);
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(new Response(null, { status: 409 }))
+      .mockResolvedValueOnce(Response.json({}))
+      .mockResolvedValueOnce(Response.json({}));
+    const grid = saveSessionNow(sessionA, state(141));
+    const name = updateSessionNameViaApi(sessionA, 'New');
+    const flush = flushPendingSessionSave(sessionA);
+    await expect(grid).resolves.toBe(false);
+    await expect(name).resolves.toBe(true);
+    await expect(flush).resolves.toBe(false);
+    await expect(flushPendingSessionSave(sessionA)).resolves.toBe(true);
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it('ignores a delayed creation when the user already selected another session', async () => {
+    const { createSession, getCurrentSessionId } = await import('./session');
+    let finish!: (response: Response) => void;
+    vi.mocked(fetch).mockReturnValueOnce(
+      new Promise((r) => {
+        finish = r;
+      }),
+    );
+    const old = createSession();
+    await selectSession(sessionB);
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ id: sessionA, state: state(90) }));
+    finish(Response.json({ id: sessionA }));
+    await expect(old).rejects.toThrow(/superseded/);
+    expect(getCurrentSessionId()).toBe(sessionB);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('does not give an old GET ownership after the next load finishes', async () => {
+    let finish!: (response: Response) => void;
+    vi.mocked(fetch)
+      .mockReturnValueOnce(
+        new Promise((r) => {
+          finish = r;
+        }),
+      )
+      .mockResolvedValueOnce(Response.json({ id: sessionB, state: state(140) }));
+    const old = loadSession(sessionA);
+    await loadSession(sessionB);
+    finish(Response.json({ id: sessionA, state: state(110) }));
+    const { getCurrentSessionId } = await import('./session');
+    await expect(old).resolves.toBeNull();
+    expect(getCurrentSessionId()).toBe(sessionB);
+  });
+});

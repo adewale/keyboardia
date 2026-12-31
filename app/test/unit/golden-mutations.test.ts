@@ -677,3 +677,18 @@ describe('Golden Mutations - Reorder Tracks', () => {
     });
   });
 });
+
+it.each(['track-1','gone'])('retains the move source when the destination is %s', toTrackId => {
+  const state = createGoldenGridState();
+  const result = gridReducer(state, {type:'MOVE_SEQUENCE',fromTrackId:'track-1',toTrackId});
+  expect(result.tracks[0]).toEqual(state.tracks[0]);
+});
+
+it('clears stale locks on both local and remote note removal', () => {
+  const state = createGoldenGridState();
+  state.tracks[0].parameterLocks[0] = {pitch:4};
+  const local = gridReducer(state,{type:'TOGGLE_STEP',trackId:'track-1',step:0});
+  const remote = gridReducer(state,{type:'REMOTE_STEP_SET',trackId:'track-1',step:0,value:false});
+  expect(local.tracks[0].parameterLocks[0]).toBeNull();
+  expect(remote.tracks[0]).toEqual(local.tracks[0]);
+});

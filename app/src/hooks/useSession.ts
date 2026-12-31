@@ -1,3 +1,4 @@
+import {stableJson} from '../shared/stable-json';
 /**
  * React hook for session persistence
  */
@@ -76,7 +77,7 @@ type PersistedGridState = Pick<
 >;
 
 function persistedStateSignature(state: PersistedGridState): string {
-  return JSON.stringify({
+  return stableJson({
     tracks: state.tracks,
     tempo: state.tempo,
     swing: state.swing,
@@ -163,7 +164,7 @@ export function useSession(
               const loadedEffects = gridState.effects;
               const loadedScale = gridState.scale;
               const loadedLoopRegion = gridState.loopRegion ?? null;
-              expectedStateHashRef.current = JSON.stringify({
+              expectedStateHashRef.current = stableJson({
                 tracks: gridState.tracks,
                 tempo: gridState.tempo,
                 swing: gridState.swing,
@@ -263,7 +264,7 @@ export function useSession(
   useEffect(() => {
     if (status !== 'ready') return;
 
-    const stateJson = JSON.stringify({
+    const stateJson = stableJson({
       tracks: state.tracks,
       tempo: state.tempo,
       swing: state.swing,
@@ -319,7 +320,8 @@ export function useSession(
     } else {
       // Fall back to REST API when disconnected (single-player mode)
       // This persists the name to KV storage without WebSocket sync
-      await updateSessionNameViaApi(sessionId, sanitizedName);
+      if (!await updateSessionNameViaApi(sessionId, sanitizedName)) throw new Error('Session name could not be saved');
+      if (getCurrentSessionId() !== sessionId) return;
     }
 
     // Update local state optimistically
@@ -338,7 +340,7 @@ export function useSession(
   }, []);
 
   const persistBeforeTransition = useCallback(async (sessionId: string | null): Promise<void> => {
-    const flushed = await flushPendingSessionSave();
+    const flushed = await flushPendingSessionSave(sessionId ?? undefined);
     if (!flushed) throw new Error('Could not flush the current session before continuing');
     // Missing and published sessions have no editable destination to save.
     if (!sessionId || isPublished) return;

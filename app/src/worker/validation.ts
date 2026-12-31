@@ -1,3 +1,4 @@
+import { stableJson } from '../shared/stable-json';
 /**
  * Phase 13A: Worker-level input validation
  *
@@ -209,8 +210,8 @@ function validateTrack(track: unknown, index: number): string[] {
       const input = lock as Record<string, unknown>;
       const keys = Object.keys(input);
       if (keys.some((key) => !allowed.has(key))
-          || keys.some((key) => JSON.stringify(input[key])
-            !== JSON.stringify((normalized as Record<string, unknown>)[key]))) {
+          || keys.some((key) => stableJson(input[key])
+            !== stableJson((normalized as Record<string, unknown>)[key]))) {
         errors.push(`${prefix}: parameterLocks[${step}] contains invalid or out-of-range fields`);
       }
     });

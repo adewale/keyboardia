@@ -178,6 +178,7 @@ describe('Parameter Lock State Management', () => {
 
   it('should handle batch parameter lock operations', () => {
     const state = createStateWithTracks(1);
+    state.tracks[0].steps.fill(true, 0, 4);
     const trackId = state.tracks[0].id;
 
     const newState = applyMutation(state, {
@@ -455,4 +456,15 @@ describe('Combined State Operations', () => {
     expect(state.tracks[0].parameterLocks[0]).toBeNull();
     expect(state.tracks[1].parameterLocks[0]).toBeNull();
   });
+});
+
+it('applies only selected fields to still active notes after a peer edit',()=>{
+  const state = createStateWithTracks(1);
+  const track = state.tracks[0];
+  track.steps[0]=true;
+  track.steps[1]=false;
+  track.parameterLocks[0]={pitch:3};
+  const edited=applyMutation(state,{type:'batch_set_parameter_locks',trackId:track.id,
+    locks:[{step:0,lock:{volume:0.3}},{step:1,lock:{volume:0.6}}]});
+  expect(edited.tracks[0].parameterLocks.slice(0,2)).toEqual([{pitch:3,volume:0.3},null]);
 });

@@ -378,11 +378,21 @@ export function gridReducer(state: GridState, action: GridAction): GridState {
     }
 
     // Phase 9: Remote-specific actions for multiplayer
+    case 'REMOTE_BATCH_LOCKS':
+      return delegateToApplyMutation(state, {type:'batch_set_parameter_locks',trackId:action.trackId,locks:action.locks});
+    case 'REMOTE_BATCH_CLEAR':
+      return delegateToApplyMutation(state, {type:'batch_clear_steps',trackId:action.trackId,steps:action.steps});
+
     case 'REMOTE_STEP_SET': {
       const tracks = state.tracks.map((track) => {
         if (track.id !== action.trackId) return track;
         const steps = [...track.steps];
         steps[action.step] = action.value;
+        if (!action.value && track.parameterLocks[action.step]) {
+          const parameterLocks = [...track.parameterLocks];
+          parameterLocks[action.step] = null;
+          return { ...track, steps, parameterLocks };
+        }
         return { ...track, steps };
       });
       return { ...state, tracks };

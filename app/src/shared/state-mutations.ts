@@ -148,6 +148,11 @@ export function applyMutation(
         const steps = [...track.steps];
         if (message.step >= 0 && message.step < steps.length) {
           steps[message.step] = !steps[message.step];
+          if (!steps[message.step] && track.parameterLocks[message.step]) {
+            const parameterLocks = [...track.parameterLocks];
+            parameterLocks[message.step] = null;
+            return { ...track, steps, parameterLocks };
+          }
         }
         return { ...track, steps };
       });
@@ -309,16 +314,13 @@ export function applyMutation(
     }
 
     case 'convert_track_envelope_units_v2': {
-      return updateTrackById(state, message.trackId, track => track.envelopeV2
-        ? {
-            ...track,
-            envelopeV2: convertTrackEnvelopeUnitsWithReportV2(
-              track.envelopeV2,
-              message.targetUnit,
-              state.tempo,
-            ).envelope,
-          }
-        : track);
+      return updateTrackById(state, message.trackId, track => {
+        const envelope = authoredEnvelope(track);
+        if (!envelope) return track;
+        return { ...track, envelopeV2: convertTrackEnvelopeUnitsWithReportV2(
+          envelope, message.targetUnit, state.tempo,
+        ).envelope };
+      });
     }
 
     case 'set_track_sample_playback_mode_v2': {
@@ -328,10 +330,7 @@ export function applyMutation(
           delete next.samplePlaybackMode;
           return next;
         }
-        const current = track.envelopeV2
-          ?? (track.envelope
-            ? legacyTrackEnvelopeToV2(track.envelope, track.envelopeTimeUnit ?? 'seconds')
-            : undefined);
+        const current = authoredEnvelope(track);
         return {
           ...track,
           samplePlaybackMode: message.mode,
@@ -375,7 +374,8 @@ export function applyMutation(
 
     case 'move_sequence': {
       const fromTrack = state.tracks.find((t) => t.id === message.fromTrackId);
-      if (!fromTrack) return state;
+      if (!fromTrack || message.toTrackId === message.fromTrackId ||
+          !state.tracks.some(track => track.id === message.toTrackId)) return state;
       const tracks = state.tracks.map((track) => {
         if (track.id === message.fromTrackId) {
           return {
@@ -458,8 +458,8 @@ export function applyMutation(
         if (track.id !== message.trackId) return track;
         const parameterLocks = [...track.parameterLocks];
         for (const { step, lock } of message.locks) {
-          if (step >= 0 && step < parameterLocks.length) {
-            parameterLocks[step] = lock;
+          if (track.steps[step]) {
+            parameterLocks[step] = { ...parameterLocks[step], ...lock };
           }
         }
         return { ...track, parameterLocks };
@@ -567,4 +567,10 @@ export function applyMutation(
       // Unknown message type - return unchanged
       return state;
   }
+}
+
+function authoredEnvelope(track: SessionTrack) {
+  return track.envelopeV2 ?? (track.envelope
+    ? legacyTrackEnvelopeToV2(track.envelope, track.envelopeTimeUnit ?? 'seconds')
+    : undefined);
 }

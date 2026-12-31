@@ -376,13 +376,12 @@ it('restores serverSeq from storage after a graceful disconnect + eviction', asy
   const inbox = listen(ws);
   await inbox.waitFor((m) => m.type === 'snapshot', 'snapshot');
 
-  // One mutation -> serverSeq becomes 1 in memory (not yet at the %100 checkpoint).
+  // One mutation advances both storage and memory to revision 1.
   ws.send(JSON.stringify({ type: 'set_tempo', tempo: 131, seq: 1 }));
   const echo = await inbox.waitFor((m) => m.type === 'tempo_changed', 'tempo_changed');
   expect(echo.seq).toBe(1);
 
-  // Graceful close: as the last player leaves, flushPendingKVSave() -> saveToKV()
-  // persists serverSeq to storage. Wait until that has actually landed.
+  // Graceful close must leave that revision intact.
   ws.close(1000, 'graceful');
   await pollStorage<number>(stub, 'serverSeq', (v) => v === 1, 'serverSeq persisted on disconnect');
 
@@ -396,11 +395,10 @@ it('restores serverSeq from storage after a graceful disconnect + eviction', asy
 });
 
 // ===========================================================================
-// Layer 3 — documented durability boundary (NOT a bug): an ungraceful
-// eviction before the next checkpoint resets serverSeq, while state survives.
+// Layer 3 — each mutation durably binds its state to the room sequence.
 // ===========================================================================
 
-it('documents that serverSeq below the persistence checkpoint resets on ungraceful eviction (state still survives)', async () => {
+it('preserves both revision and state across ungraceful eviction', async () => {
   const id = await createSession(110, 0);
   const stub = stubFor(id);
 
@@ -411,19 +409,10 @@ it('documents that serverSeq below the persistence checkpoint resets on ungracef
   ws.send(JSON.stringify({ type: 'set_tempo', tempo: 142, seq: 1 }));
   await inbox.waitFor((m) => m.type === 'tempo_changed', 'tempo_changed');
 
-  // serverSeq is 1 in memory but only persisted at multiples of 100, and we
-  // evict WITHOUT a graceful disconnect, so saveToKV() never runs.
   await evictDurableObject(stub);
-
-  // state survives (per-mutation persistence) ...
   expect((await debugInfo(stub, id)).tempo).toBe(142);
-
-  // ... but serverSeq is reset to 0. This is the accepted tradeoff behind the
-  // "persist every 100 messages" comment in broadcast(); clients recover via
-  // the ack-gap snapshot path. If this ever becomes 1, persistence cadence
-  // changed and the assumption above should be revisited.
   await runInDurableObject(stub, (instance) => {
-    expect((instance as unknown as Record<string, unknown>)['serverSeq']).toBe(0);
+    expect((instance as unknown as Record<string, unknown>)['serverSeq']).toBe(1);
   });
 
   ws.close(1000, 'test done');

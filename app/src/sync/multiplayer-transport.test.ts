@@ -102,6 +102,42 @@ describe('MultiplayerConnection with transport faults', () => {
     vi.useRealTimers();
   });
 
+  it('orders local and remote session names by the server decision', () => {
+    connection.connect('room', dispatch);
+    const socket = sockets[0];
+    socket.open();
+    socket.receive(snapshot());
+    connection.send({ type: 'set_session_name', name: 'mine' });
+    socket.receive({ type: 'session_name_changed', name: 'peer', playerId: 'player-b', seq: 1 });
+    socket.receive({ type: 'session_name_changed', name: 'mine', playerId: 'player-a', seq: 2 });
+    expect(connection.getState().sessionName).toBe('mine');
+  });
+
+  it('restores my volume when another client was ordered first', () => {
+    connection.connect('room', dispatch);
+    const socket = sockets[0];
+    socket.open();
+    socket.receive(snapshot());
+    connection.send({ type: 'set_track_volume', trackId: 't', volume: 0.7 });
+    socket.receive({ type: 'track_volume_set', trackId: 't', volume: 0.2, playerId: 'player-b', seq: 1 });
+    socket.receive({ type: 'track_volume_set', trackId: 't', volume: 0.7, playerId: 'player-a', seq: 2 });
+    expect(dispatch).toHaveBeenLastCalledWith({
+      type: 'SET_TRACK_VOLUME', trackId: 't', volume: 0.7, isRemote: true,
+    });
+  });
+
+  it('excludes expired offline edits from both the snapshot and its replay', () => {
+    connection.connect('room', dispatch);
+    const socket = sockets[0];
+    connection.send({ type: 'set_tempo', tempo: 144 });
+    vi.setSystemTime(Date.now() + 30_001);
+    socket.open();
+    socket.receive({ ...snapshot(120), resolvedEditIds: [] });
+    expect(dispatch).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'LOAD_STATE', tempo: 120 }));
+    expect(socket.sent.map(body => JSON.parse(body).type)).not.toContain('set_tempo');
+    expect(connection.getQueueSize()).toBe(0);
+  });
+
   it('queues an edit while connecting and replays it only after the authoritative snapshot', () => {
     connection.connect('00000000-0000-0000-0000-000000000001', dispatch);
     expect(new URL(sockets[0].url).searchParams.get('capabilities'))
@@ -379,5 +415,50 @@ describe('MultiplayerConnection with transport faults', () => {
     expect(sockets[0].sent.map((raw) => JSON.parse(raw))).toContainEqual(
       expect.objectContaining({ type: 'request_snapshot', ack: 5 }),
     );
+  });
+  it('survives a single missing echo and retires only edits proven by the grant', () => {
+    connection.connect('room', dispatch);
+    const socket = sockets[0];
+    socket.open();
+    socket.receive({ ...snapshot(), resolvedEditIds: [] });
+    connection.send({ type: 'set_tempo', tempo: 138 });
+    const first = JSON.parse(socket.sent.at(-1)!);
+    connection.send({ type: 'set_swing', swing: 30 });
+    socket.receive({ type: 'tempo_changed', tempo: 145, playerId: 'peer', seq: 2, clientSeq: 1 });
+    expect(socket.sent.map((m) => JSON.parse(m).type)).toContain('request_snapshot');
+    socket.receive({ ...snapshot(145), serverSeq: 2, resolvedEditIds: [first.editId] });
+    expect(dispatch).toHaveBeenLastCalledWith(
+      expect.objectContaining({ type: 'LOAD_STATE', tempo: 145, swing: 30 }),
+    );
+    expect(first.editId).toMatch(/^G[0-9a-f]{24}\.1$/);
+  });
+
+  it('ignores callbacks captured by the old socket after the editor switches rooms', () => {
+    connection.connect('room', dispatch);
+    sockets[0].open();
+    const old = sockets[0].onmessage!;
+    connection.disconnect();
+    connection.connect('other', dispatch);
+    sockets[1].open();
+    sockets[1].receive(snapshot(135));
+    old(new MessageEvent('message', { data: JSON.stringify(snapshot(90)) }));
+    expect(dispatch).toHaveBeenLastCalledWith(expect.objectContaining({ tempo: 135 }));
+  });
+
+  it('replays unconfirmed commands only on a new connection and reannounces playback once', async () => {
+    connection.connect('room', dispatch);
+    sockets[0].open();
+    sockets[0].receive({ ...snapshot(), resolvedEditIds: [] });
+    connection.send({ type: 'set_tempo', tempo: 128 });
+    const first = JSON.parse(sockets[0].sent.at(-1)!);
+    connection.send({ type: 'play' });
+    sockets[0].drop();
+    await vi.advanceTimersByTimeAsync(3000);
+    sockets[1].open();
+    sockets[1].receive({ ...snapshot(), resolvedEditIds: [] });
+    sockets[1].receive({ ...snapshot(), resolvedEditIds: [] });
+    const messages = sockets[1].sent.map((m) => JSON.parse(m));
+    expect(messages.filter((m) => m.type === 'set_tempo')).toEqual([first]);
+    expect(messages.filter((m) => m.type === 'play')).toHaveLength(1);
   });
 });

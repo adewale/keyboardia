@@ -142,6 +142,11 @@ export class SyncHealth {
    *
    * @returns Information about missed/out-of-order messages
    */
+  acceptSnapshot(seq: number): void {
+    this.lastServerSeq = Math.max(this.lastServerSeq,seq);
+    this.resetRecoveryFlags();
+  }
+
   recordServerSeq(seq: number): SequenceResult {
     // First message
     if (this.lastServerSeq === -1) {

@@ -194,6 +194,10 @@ function createMockAction(type: string): GridAction {
       return { type: 'LOAD_STATE', tracks: [mockTrack], tempo: 120, swing: 0 };
     case 'RESET_STATE':
       return { type: 'RESET_STATE' };
+    case 'REMOTE_BATCH_CLEAR':
+      return {type:'REMOTE_BATCH_CLEAR',trackId:'test-track-1',steps:[0]};
+    case 'REMOTE_BATCH_LOCKS':
+      return {type:'REMOTE_BATCH_LOCKS',trackId:'test-track-1',locks:[{step:0,lock:{pitch:1}}]};
     case 'REMOTE_STEP_SET':
       return { type: 'REMOTE_STEP_SET', trackId: 'test-track-1', step: 0, value: true };
     case 'REMOTE_MUTE_SET':
