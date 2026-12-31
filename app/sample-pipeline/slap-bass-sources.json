@@ -8,7 +8,7 @@
   "mappingSha256": "2fd01237f0816b3f1f5b68e1bce402c39d2c3b5f40c1705571c80d6fce86b693",
   "articulation": "Karoryfer Lecolds recorded these staccato takes on a Squier Jazz Bass. The Vicious mapping uses the staccato folder. Both takes retain their original sample rate and length.",
   "ffmpeg": "7.1.5-0+deb13u1",
-  "manifestSha256": "dae1ad3ea2f9e5538d866dea83ec7485064d9f36ad1995c927a46206095c0a29",
+  "manifestSha256": "633c1a2fdc2465a770b001e85fa0d0aa8ac77b363c654d5fecaea14effb14ffd",
   "samples": [
     {
       "source": "staccato/db2_staccato_rr3.wav",
@@ -30,5 +30,14 @@
       "volumeDb": -5.5,
       "outputSha256": "aca85d9fa6a95e803b029ca2c126adfe26fac111dc7cb602b02dea96f184d00d"
     }
-  ]
+  ],
+  "modalRoot": {
+    "note": 32,
+    "file": "slap-gs1.mp3",
+    "donorNote": 38,
+    "crossoverHz": 2200,
+    "volumeDb": -4,
+    "reason": "The lowest Growlybass take sounds at D1. For the lower G♯0 pitch (written G♯1), reconstruct the vibrating string from its measured mode envelopes, while preserving the recorded pick transient, high-frequency noise and original staccato duration. This is a synthesized extension of the D recording.",
+    "outputSha256": "1d36f77fddd8d6a3a7aba5935f7de66714c0a5f87c021c96f7e667d3ed2329f4"
+  }
 }

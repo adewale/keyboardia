@@ -4,10 +4,12 @@ import manifest from '../public/instruments/slap-bass/manifest.json';
 import recipe from '../sample-pipeline/slap-bass-sources.json';
 import { fft } from '../scripts/sample-analysis-fft';
 import { analyzeDecodedSample, classifySampleIssues } from '../scripts/sample-quality-core';
+import { renderCorrection } from '../scripts/sample-tuning-check';
 import { trackRoot } from '../scripts/sample-tuning-spectrum';
-import { verifySlapBassDelivery } from '../scripts/slap-bass-samples';
+import { synthesizeLowRoot, verifySlapBassDelivery } from '../scripts/slap-bass-samples';
 import { getInstrumentRange, getPitchShiftAmount, midiToFrequency } from '../src/audio/instrument-ranges';
 import { nearestSampleNote } from '../src/audio/sample-selection';
+import { hitCorrelation, spectralCentroidHz } from '../src/test/audio-measures';
 import { requireOfflineAudio } from '../src/test/session-render';
 
 const roots = manifest.samples.map(s => s.note);
@@ -49,15 +51,42 @@ function staccatoError(frame: Float32Array, rate: number, note: number) {
   return Math.abs(median);
 }
 
+// A second, pre-transposed copy of D2 could pass a pitch test but would
+// preserve the slow attack and decay of rate-shifted playback. Measure the
+// waveform in the first 8 ms, the decay time and the brightness separately.
+function articulation(samples: Float32Array, reference: Float32Array, rate: number) {
+  const onset = Math.ceil(rate * 0.008);
+  const total = samples.reduce((sum, value) => sum + value ** 2, 0);
+  let running = 0;
+  const end = samples.findIndex(v => (running += v ** 2) > 0.95 * total);
+  return {
+    transient: hitCorrelation(samples.subarray(0, onset), reference.subarray(0, onset)),
+    decayMs: 1000 * end / rate,
+    brightnessHz: spectralCentroidHz(samples.subarray(0, Math.floor(rate * 0.22)), rate),
+  };
+}
+
+async function decodeRootPair(rate: number) {
+  const { OfflineAudioContext } = await requireOfflineAudio();
+  const decoder = new OfflineAudioContext(1, 1, rate);
+  const decode = (file: string) => decoder.decodeAudioData(
+    Uint8Array.from(readFileSync('public/instruments/slap-bass/' + file)).buffer,
+  );
+  const root = recipe.modalRoot;
+  const donor = recipe.samples.find(s => s.note === root.donorNote)!;
+  return { root, donor, reference: await decode(donor.file), extension: await decode(root.file) };
+}
+
 describe('Growlybass staccato coverage', () => {
-  it('preserves 45 playable notes and reduces excessive shifts from twelve to four', () => {
+  it('covers all 45 playable notes within four semitones', () => {
     verifySlapBassDelivery();
     expect(recipe.samples.map(s => s.note)).toEqual([38, 69]);
-    expect(roots).toEqual([38, 40, 48, 57, 60, 69]);
+    expect(recipe.modalRoot.note).toBe(32);
+    expect(roots).toEqual([32, 38, 40, 48, 57, 60, 69]);
     const id = 'sampled:slap-bass';
     expect(manifest.playableRange).toEqual({ min: 28, max: 72 });
     expect(getInstrumentRange(id)).toMatchObject({ minMidi: 28, maxMidi: 72 });
-    const overextended: number[] = [];
+    const improvedByExtension: number[] = [];
     let improved = 0;
     for (let midi = 28; midi <= 72; midi++) {
       const prior = Math.abs(midi - nearestSampleNote([40, 48, 57, 60], midi)!);
@@ -65,16 +94,19 @@ describe('Growlybass staccato coverage', () => {
       expect(getPitchShiftAmount(midi, id)).toBe(now);
       expect(now).toBeLessThanOrEqual(prior);
       if (now < prior) improved++;
-      if (now > 6) overextended.push(midi);
+      expect(now).toBeLessThanOrEqual(4);
+      const recordedOnly = Math.abs(midi - nearestSampleNote(roots.slice(1), midi)!);
+      if (now < recordedOnly) improvedByExtension.push(midi);
     }
     expect(improved).toBe(19);
-    expect(overextended).toEqual([28, 29, 30, 31]);
+    expect(improvedByExtension).toEqual([28, 29, 30, 31, 32, 33, 34]);
   });
 
-  it.each([44_100, 48_000])('checks both added attacks and every affected pitch at %i Hz', async rate => {
+  it.each([44_100, 48_000])('checks all three added attacks and every affected pitch at %i Hz', async rate => {
     const { OfflineAudioContext } = await requireOfflineAudio();
     const decoder = new OfflineAudioContext(1, 1, rate);
-    for (const { note, file, sourceKey } of recipe.samples) {
+    for (const sample of [...recipe.samples, recipe.modalRoot]) {
+      const { note, file } = sample;
       const bytes = readFileSync('public/instruments/slap-bass/' + file);
       const decoded = await decoder.decodeAudioData(Uint8Array.from(bytes).buffer);
       const metrics = analyzeDecodedSample({
@@ -85,22 +117,16 @@ describe('Growlybass staccato coverage', () => {
       const energy = (x: Float32Array) => x.reduce((sum, value) => sum + value ** 2, 0);
       // Match the existing short articulation. A sustained sample would fail.
       expect(energy(pcm.subarray(0, Math.floor(0.33 * rate))) / energy(pcm)).toBeGreaterThan(0.95);
-      if (note !== sourceKey) {
+      if ('sourceKey' in sample && note !== sample.sourceKey) {
         // The original SFZ pitch_keycenter would put this take a semitone off.
-        expect(staccatoError(pcm.slice(0.035 * rate, 0.145 * rate), rate, sourceKey)).toBeGreaterThan(50);
+        expect(staccatoError(pcm.slice(0.035 * rate, 0.145 * rate), rate, sample.sourceKey)).toBeGreaterThan(50);
       }
       for (let midi = 28; midi <= 72; midi++) {
         if (nearestSampleNote(roots, midi) !== note) continue;
         const ratio = 2 ** ((midi - note) / 12);
-        const audio = new OfflineAudioContext(1, Math.ceil(decoded.length / ratio), rate);
-        const source = audio.createBufferSource();
-        source.buffer = decoded;
-        source.playbackRate.value = ratio;
-        source.connect(audio.destination);
-        source.start();
-        const rendered = (await audio.startRendering()).getChannelData(0);
+        const rendered = (await renderCorrection(decoded, (midi - note) * 100)).getChannelData(0);
         // The A4 is long enough for the independent three-window root check.
-        // D2 cannot resolve 22 fundamental cycles and relies on overtones.
+        // The lower notes cannot resolve 22 fundamental cycles and rely on overtones.
         if (note === 69) {
           const peaks = trackRoot(rendered, rate, midi - 12);
           expect(peaks).toHaveLength(3);
@@ -111,6 +137,44 @@ describe('Growlybass staccato coverage', () => {
           const frame = rendered.subarray(start * rate / ratio, (start + 0.11) * rate / ratio);
           expect(staccatoError(frame, rate, midi), file + ' @ ' + midi).toBeLessThan(10);
         }
+      }
+    }
+  });
+
+  it('reconstructs the published string modes from the delivered D2 even without the original WAV', async () => {
+    // Production uses the 24-bit recording. A fresh reconstruction using the
+    // lossy donor should still track the published waveform after the attack.
+    const { reference, extension } = await decodeRootPair(44_100);
+    const modeled = synthesizeLowRoot(reference.getChannelData(0));
+    const published = extension.getChannelData(0);
+    const body = (pcm: Float32Array) => pcm.subarray(44_100 * 0.04, 44_100 * 0.35);
+    expect(hitCorrelation(body(modeled), body(published))).toBeGreaterThan(0.99);
+  });
+
+  it.each([44_100, 48_000])('restores the D2 articulation across the low extension at %i Hz', async rate => {
+    const { root, donor, reference, extension } = await decodeRootPair(rate);
+    const attack = reference.getChannelData(0);
+    const target = articulation(attack, attack, rate);
+    expect(extension.length).toBe(reference.length);
+    for (let midi = 28; midi <= 34; midi++) {
+      const before = await renderCorrection(reference, (midi - donor.note) * 100);
+      const after = await renderCorrection(extension, (midi - root.note) * 100);
+      const context = { instrumentId: manifest.id, instrumentName: manifest.name, note: midi, pitched: true };
+      const oldMetrics = analyzeDecodedSample({ ...context, file: donor.file }, before);
+      const metrics = analyzeDecodedSample({ ...context, file: root.file }, after);
+      expect(classifySampleIssues(metrics)).toEqual([]);
+      expect(metrics.peakDb).toBeLessThan(-3);
+      expect(metrics.attackMs).toBeLessThan(0.25);
+      expect(Math.abs(metrics.activeRmsDb - oldMetrics.activeRmsDb)).toBeLessThan(0.1);
+      const old = articulation(before.getChannelData(0), attack, rate);
+      const now = articulation(after.getChannelData(0), attack, rate);
+      expect(now.transient).toBeGreaterThan(old.transient);
+      for (const key of ['decayMs', 'brightnessHz'] as const) {
+        expect(Math.abs(now[key] - target[key])).toBeLessThan(Math.abs(old[key] - target[key]));
+      }
+      if (midi === root.note) {
+        expect(now.transient).toBeGreaterThan(0.995);
+        expect(Math.abs(now.decayMs - target.decayMs)).toBeLessThan(3);
       }
     }
   });

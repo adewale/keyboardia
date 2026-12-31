@@ -258,7 +258,7 @@
         "sample-pipeline/slap-bass-sources.json",
         "specs/research/SAMPLE-SOURCE-SEARCH-2026-07-10.md"
       ],
-      "rationale": "Retain all four original staccato recordings and add two measured roots from the same CC0 Growlybass articulation. The four lowest playable notes still need more than six semitones of downward transposition."
+      "rationale": "Six Growlybass staccato recordings plus a G♯1 extension modeled from the recorded D2 string cover all 45 playable notes. Every playback shift is four semitones or less."
     },
     {
       "id": "steel-drums",

@@ -11,9 +11,15 @@
   "credits": {
     "source": "Karoryfer Growlybass",
     "url": "https://github.com/sfzinstruments/karoryfer.growlybass",
-    "license": "CC0 1.0"
+    "license": "CC0 1.0",
+    "changes": "The G♯1 extension uses the original D2 attack and measured string envelopes to synthesize a lower note."
   },
   "samples": [
+    {
+      "note": 32,
+      "file": "slap-gs1.mp3",
+      "gainDb": 1.505
+    },
     {
       "note": 38,
       "file": "slap-d2.mp3",

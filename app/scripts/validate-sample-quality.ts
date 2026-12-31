@@ -111,6 +111,7 @@ interface InstrumentSummary {
   worstNoteLevelStepDb: number;
   velocityInversions: number;
   rangeOverextensions: number;
+  rangeOverextensionSemitones: number | null;
   maxLoopDerivativeRatio: number | null;
   minStereoCorrelation: number | null;
 }
@@ -263,17 +264,17 @@ function printHelp(): void {
   console.log('  --markdown <path>     Markdown report path');
 }
 
-function readManifests(options: CliOptions): Manifest[] {
+function readManifests(options: CliOptions) {
   const root = path.join(process.cwd(), INSTRUMENTS_DIR);
-  const manifests = fs.readdirSync(root)
+  const available = fs.readdirSync(root)
     .filter(entry => fs.statSync(path.join(root, entry)).isDirectory())
     .sort()
     .flatMap(entry => {
       const manifestPath = path.join(root, entry, 'manifest.json');
       if (!fs.existsSync(manifestPath)) return [];
-      const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8')) as Manifest;
-      return options.instruments && !options.instruments.has(manifest.id) ? [] : [manifest];
+      return [JSON.parse(fs.readFileSync(manifestPath, 'utf-8')) as Manifest];
     });
+  const manifests = available.filter(manifest => !options.instruments || options.instruments.has(manifest.id));
 
   if (options.instruments) {
     const found = new Set(manifests.map(manifest => manifest.id));
@@ -281,7 +282,12 @@ function readManifests(options: CliOptions): Manifest[] {
     if (missing.length > 0) throw new Error(`Unknown instrument filter(s): ${missing.join(', ')}`);
   }
 
-  return manifests;
+  // A filtered audit still needs the same piano reference as a full audit.
+  // Decode only that mapping, keeping it out of the selected report.
+  const piano = available.find(manifest => manifest.id === 'piano');
+  const sample = piano && !manifests.includes(piano) && canonicalVelocityCandidate(piano.samples);
+  const referenceOnly = piano && sample ? { ...piano, samples: [sample] } : null;
+  return { manifests, referenceOnly };
 }
 
 function isBoundMeasurement(value: unknown): value is number | string | null {
@@ -366,13 +372,10 @@ function addGroupIssues(
   }
 }
 
-function canonicalVelocityCandidate(
-  entries: SampleMetricEntry[],
-  instrumentId: string,
-): SampleQualityMetrics | null {
-  const atCanonicalVelocity = entries
-    .map(entry => entry.metrics)
-    .filter(metrics => metrics.instrumentId === instrumentId)
+function canonicalVelocityCandidate<T extends Pick<ManifestSample, 'note' | 'file' | 'velocityMin' | 'velocityMax'>>(
+  samples: T[],
+): T | null {
+  const atCanonicalVelocity = samples
     .filter(metrics => (metrics.velocityMin ?? 0) <= 90 && (metrics.velocityMax ?? 127) >= 90)
     .sort((left, right) =>
       Math.abs(left.note - 60) - Math.abs(right.note - 60)
@@ -388,9 +391,12 @@ function addTonalLoudnessIssues(
   manifests: Manifest[],
   thresholds: QualityThresholds,
   issues: QualityIssue[],
+  referenceOnly: SampleQualityMetrics | null,
 ): void {
-  const reference = canonicalVelocityCandidate(entries, 'piano');
-  if (reference?.loudnessKMax === null || reference === null) {
+  const metrics = entries.map(entry => entry.metrics);
+  const candidateFor = (id: string) => canonicalVelocityCandidate(metrics.filter(row => row.instrumentId === id));
+  const reference = referenceOnly ?? candidateFor('piano');
+  if (!reference || reference.loudnessKMax === null || !Number.isFinite(reference.loudnessKMax + reference.playbackGainDb)) {
     issues.push({
       severity: 'error',
       code: 'LOUDNESS_REFERENCE_MISSING',
@@ -403,7 +409,7 @@ function addTonalLoudnessIssues(
   const referenceLoudness = reference.loudnessKMax + reference.playbackGainDb;
   for (const manifest of manifests) {
     if (manifest.playbackNote !== undefined || manifest.unpitched === true) continue;
-    const candidate = canonicalVelocityCandidate(entries, manifest.id);
+    const candidate = candidateFor(manifest.id);
     if (candidate?.loudnessKMax === null || candidate === null) {
       issues.push({
         severity: 'error',
@@ -490,7 +496,8 @@ function addLevelStepIssues(
   }
 }
 
-function addRangeIssues(manifests: Manifest[], thresholds: QualityThresholds, issues: QualityIssue[]): void {
+function addRangeIssues(manifests: Manifest[], thresholds: QualityThresholds, issues: QualityIssue[]): Map<string, number> {
+  const distances = new Map<string, number>();
   for (const manifest of manifests) {
     if (!manifest.playableRange || manifest.playbackNote !== undefined || manifest.unpitched === true) continue;
     const notes = [...new Set(manifest.samples.map(sample => sample.note))].sort((a, b) => a - b);
@@ -500,6 +507,7 @@ function addRangeIssues(manifests: Manifest[], thresholds: QualityThresholds, is
       manifest.playableRange.max - notes[notes.length - 1],
       0
     );
+    distances.set(manifest.id, overextension);
     if (overextension > thresholds.rangeOverextensionSemitones) {
       issues.push({
         severity: 'review',
@@ -512,6 +520,7 @@ function addRangeIssues(manifests: Manifest[], thresholds: QualityThresholds, is
       });
     }
   }
+  return distances;
 }
 
 function issueMatchesWaiver(issue: QualityIssue, waiver: SampleQualityWaiver): boolean {
@@ -558,7 +567,9 @@ function applyWaivers(issues: QualityIssue[], waivers: SampleQualityWaiver[]): {
   return { unwaivedIssues, waivedIssues };
 }
 
-function buildInstrumentSummaries(entries: SampleMetricEntry[], issues: QualityIssue[]): InstrumentSummary[] {
+function buildInstrumentSummaries(
+  entries: SampleMetricEntry[], issues: QualityIssue[], distances: ReadonlyMap<string, number>,
+): InstrumentSummary[] {
   const byInstrument = new Map<string, SampleMetricEntry[]>();
   for (const entry of entries) {
     const current = byInstrument.get(entry.metrics.instrumentId) ?? [];
@@ -595,6 +606,7 @@ function buildInstrumentSummaries(entries: SampleMetricEntry[], issues: QualityI
       worstNoteLevelStepDb: maxIssueValue(instrumentIssues, 'NOTE_LEVEL_STEP'),
       velocityInversions: instrumentIssues.filter(issue => issue.code === 'VELOCITY_RMS_INVERSION').length,
       rangeOverextensions: instrumentIssues.filter(issue => issue.code === 'RANGE_OVEREXTENSION').length,
+      rangeOverextensionSemitones: distances.get(id) ?? null,
       maxLoopDerivativeRatio: loopDerivativeRatios.length === 0 ? null : Math.max(...loopDerivativeRatios),
       minStereoCorrelation: stereoCorrelations.length === 0 ? null : Math.min(...stereoCorrelations),
     } satisfies InstrumentSummary;
@@ -705,18 +717,19 @@ async function main(): Promise<void> {
   const options = parseArgs(process.argv.slice(2));
   const startingSubject = subjectState();
   if (options.requireCleanSubject) assertCleanSubject(startingSubject, 'start');
-  const manifests = readManifests(options);
+  const { manifests, referenceOnly } = readManifests(options);
   const waivers = readBaseline(options.baselinePath, options.instruments);
   const thresholds = DEFAULT_QUALITY_THRESHOLDS;
   const entries: SampleMetricEntry[] = [];
   const rawIssues: QualityIssue[] = [];
+  let extraReference: SampleQualityMetrics | null = null;
 
   console.log(`\n${colors.bold}🎧 SAMPLE QUALITY AUDIT${colors.reset}\n`);
   console.log(`${colors.dim}Analyzing decoded sample metrics for ${manifests.length} instrument(s)${colors.reset}\n`);
 
   const audioContext = await createAudioContext();
   try {
-    for (const manifest of manifests) {
+    for (const manifest of referenceOnly ? [...manifests, referenceOnly] : manifests) {
       const instrumentDir = path.join(process.cwd(), INSTRUMENTS_DIR, manifest.id);
       const pitched = manifest.playbackNote === undefined && manifest.unpitched !== true;
       for (const sample of manifest.samples) {
@@ -749,6 +762,10 @@ async function main(): Promise<void> {
             playbackStartOffsetMs: (playbackStartOffset ?? 0) * 1000,
           };
           const { metrics } = analyzeDecodedSampleWithMono(context, decoded);
+          if (manifest === referenceOnly) {
+            extraReference = metrics;
+            continue;
+          }
           entries.push({ metrics });
           rawIssues.push(...classifySampleIssues(metrics, thresholds));
         } catch (error) {
@@ -761,7 +778,7 @@ async function main(): Promise<void> {
           });
         }
       }
-      process.stdout.write(`${colors.dim}.${colors.reset}`);
+      if (manifest !== referenceOnly) process.stdout.write(`${colors.dim}.${colors.reset}`);
     }
   } finally {
     await audioContext.close?.();
@@ -769,12 +786,12 @@ async function main(): Promise<void> {
   process.stdout.write('\n\n');
 
   addGroupIssues(entries, thresholds, rawIssues);
-  addRangeIssues(manifests, thresholds, rawIssues);
-  addTonalLoudnessIssues(entries, manifests, thresholds, rawIssues);
+  const distances = addRangeIssues(manifests, thresholds, rawIssues);
+  addTonalLoudnessIssues(entries, manifests, thresholds, rawIssues, extraReference);
 
   const { unwaivedIssues, waivedIssues } = applyWaivers(sortIssues(rawIssues), waivers);
   const sortedUnwaivedIssues = sortIssues(unwaivedIssues);
-  const instrumentSummaries = buildInstrumentSummaries(entries, sortedUnwaivedIssues);
+  const instrumentSummaries = buildInstrumentSummaries(entries, sortedUnwaivedIssues, distances);
   const evaluatorBundleSha256 = sampleQualityEvaluatorBundleSha256();
   const baselineSha256 = options.baselinePath === null
     ? null

@@ -63,7 +63,43 @@ function verifyDirectory(directory: string, expected: Map<string, string>, produ
   }
 }
 
-/** Validate both sides of every relocation without rewriting either historical receipt. */
+// A rebuild retains the original mapping and recording. Only its encoded
+// delivery changes. The old AAC must still match promotion and curation.
+function verifyPanRebuilds(
+  root: string, recipe: SampleRecipe, delivery: Map<string, string>,
+  exchanged: Set<string>, outputs: Recording[],
+): void {
+  const receipts = path.join(root, 'sample-pipeline/remediation-receipts');
+  const rebuilds = JSON.parse(fs.readFileSync(path.join(receipts, 'steel-pan-rebuilds.json'), 'utf8')) as {
+    version: number;
+    sourceCommit: string;
+    sourceRevision: string;
+    samples: {
+      file: string; source: string; sourceSha256: string; controlSha256: string; deliverySha256: string;
+    }[];
+  };
+  assert(rebuilds.version === 1 && rebuilds.sourceCommit === 'dfe42eb38b58e897be3f842280bcca6b0a03f29f'
+    && rebuilds.sourceRevision === recipe.sourceRevision && rebuilds.samples.length > 0,
+  'Invalid steel pan rebuild receipt');
+  const controls = new Map<string, string>();
+  const knownHashes = new Set(outputs.map(output => output.sha256));
+  for (const { file, source, sourceSha256, controlSha256, deliverySha256 } of rebuilds.samples) {
+    assert(delivery.has(file) && !exchanged.has(file) && !controls.has(file) && delivery.get(file) === controlSha256,
+      `${file}: invalid or repeated rebuild control`);
+    const master = recipe.sources.find(entry => entry.path === source);
+    const mappings = recipe.mapping.samples.filter(entry => entry.output === file);
+    assert(master && master.sha256 === sourceSha256 && mappings.length > 0 &&
+      mappings.every(row => row.sourceId === master.id), `${file}: rebuild does not match the recipe source`);
+    assert(/^[a-f0-9]{64}$/.test(deliverySha256) && !knownHashes.has(deliverySha256),
+      `${file}: invalid or reused rebuilt delivery`);
+    controls.set(file, controlSha256);
+    knownHashes.add(deliverySha256);
+    delivery.set(file, deliverySha256);
+  }
+  verifyDirectory(path.join(receipts, 'controls/steel-drums'), controls, false);
+}
+
+/** Validate every relocation and rebuild without rewriting either historical receipt. */
 export function verifyCuratedDelivery(
   curation: CuratedInstrument, samples: ManifestSamplePlan[], outputs: Recording[],
   root = process.cwd(), receipt = recordedExchanges,
@@ -107,6 +143,7 @@ export function verifyCuratedDelivery(
   if (tonalLibraries.has(id)) {
     const recipe = JSON.parse(fs.readFileSync(path.join(enrichment, 'recipes', `${id}.json`), 'utf8')) as SampleRecipe;
     verifyTonalGroups(id, samples, recipe, previousByReplacement);
+    if (id === 'steel-drums') verifyPanRebuilds(root, recipe, delivery, exchanged, outputs);
   }
   verifyDirectory(path.join(root, 'public/instruments', id), delivery, true);
   verifyDirectory(path.join(enrichment, 'unshipped-delivery', id), archive, false);

@@ -17,7 +17,7 @@ interface Report {
   waivedIssues: unknown[];
   issues: Pick<QualityIssue, 'instrumentId' | 'code' | 'file' | 'value' | 'threshold'>[];
   samples: Sample[];
-  instruments: { id: string; rangeOverextensions: number }[];
+  instruments: { id: string; rangeOverextensions: number; rangeOverextensionSemitones?: number | null }[];
 }
 
 function index(report: Report) {
@@ -100,8 +100,12 @@ export function findingDelta(before: Report, control: Report, after: Report) {
         if (name !== 'manifest.json' || summary?.rangeOverextensions !== Number(Boolean(flag)) || !notes.length ||
             (flag && (flag.threshold !== thresholds.rangeOverextensionSemitones ||
               !(Number(flag.value) > thresholds.rangeOverextensionSemitones)))) throw Error('Invalid range ' + key);
-        // The audit only records the exact semitone overhang when it exceeds the threshold.
-        return { value: flag?.value ?? null, method: 'manifest-range', sampledRange: [Math.min(...notes), Math.max(...notes)] };
+        // Older reports supplied a value only when the range exceeded the limit.
+        const value = summary.rangeOverextensionSemitones ?? flag?.value ?? null;
+        if (value !== null && (typeof value !== 'number' || !Number.isInteger(value) || value < 0 ||
+            (value > thresholds.rangeOverextensionSemitones) !== Boolean(flag) ||
+            (flag && flag.value !== value))) throw Error('Range disagrees with measurement ' + key);
+        return { value, method: 'manifest-range', sampledRange: [Math.min(...notes), Math.max(...notes)] };
       }
       const samples = report.samples.filter(s => s.instrumentId === instrumentId && s.file === name);
       if (!samples.length && i < 2 && !flags[0] && !flags[1]) return null; // entirely new asset

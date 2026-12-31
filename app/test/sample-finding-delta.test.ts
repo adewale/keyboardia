@@ -71,6 +71,13 @@ describe('three-way instrument findings', () => {
     expect(findingDelta(range(12), range(12), range(10)).findings[0]).toMatchObject({
       status: 'unresolved', before: { value: 12 }, after: { value: 10 },
     });
+    const fixed = audit(1);
+    fixed.instruments[0].rangeOverextensionSemitones = 4;
+    expect(findingDelta(range(10), range(10), fixed).findings[0]).toMatchObject({
+      status: 'audio-changed', after: { value: 4 },
+    });
+    fixed.instruments[0].rangeOverextensionSemitones = 7;
+    expect(() => findingDelta(range(10), range(10), fixed)).toThrow(/Range disagrees/);
   });
 
   it('rejects mismatched audits, missing mappings, suppressed flags and lost evidence', () => {

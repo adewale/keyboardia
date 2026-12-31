@@ -55,7 +55,7 @@ describe.each([44100, 48000])('delivered take exchanges at %i Hz', rate => {
   });
 });
 
-describe.each([44100, 48000])('remaining steel pan findings at %i Hz', rate => {
+describe.each([44100, 48000])('archived steel pan controls at %i Hz', rate => {
   it.each(['0019', '0020', '0022', '0023', '0025', '0028', '0268'])(
     'rejects a static correction of source-%s', async number => {
       const { OfflineAudioContext } = await requireOfflineAudio();
@@ -63,7 +63,7 @@ describe.each([44100, 48000])('remaining steel pan findings at %i Hz', rate => {
       const file = 'source-' + number + '.m4a';
       const id = 'steel-drums';
       const note = number === '0268' ? 76 : 61;
-      const bytes = readFileSync(join('public/instruments', id, file));
+      const bytes = readFileSync(join('sample-pipeline/remediation-receipts/controls', id, file));
       const original = await decoder.decodeAudioData(Uint8Array.from(bytes).buffer);
       const check = await checkTuning({ id, note, original }, 0, false);
       expect(check.rejection).toBe('native observations missing, divergent or out of range');

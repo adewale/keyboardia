@@ -11,7 +11,6 @@ import {
   measurementsExactlyEqual,
   SAMPLE_QUALITY_EVALUATOR_PATHS,
   sampleQualityEvaluatorBundleSha256,
-  sha256File,
   type SampleQualityBaseline,
 } from '../scripts/sample-quality-baseline-core';
 
@@ -46,47 +45,14 @@ describe('sample-quality baseline identity', () => {
     expect(measurementsEqual(0, null)).toBe(false);
   });
 
-  it('binds every disposition to evaluator, manifest, source, and canonical measurement evidence', () => {
+  it('requires a matching evaluator and no exceptions for the shipped catalogue', () => {
     const baseline = JSON.parse(
       fs.readFileSync(path.resolve(APP_ROOT, 'scripts/sample-quality-baseline.json'), 'utf8'),
     ) as SampleQualityBaseline;
 
     expect(baseline.version).toBe(3);
     expect(baseline.evaluatorBundleSha256).toBe(sampleQualityEvaluatorBundleSha256(APP_ROOT));
-    expect(baseline.waivers).toHaveLength(8);
-    expect(baseline.waivers.filter(w => w.code === 'PITCH_DEVIATION').map(w => w.instrumentId))
-      .toEqual(Array(7).fill('steel-drums'));
-    expect(baseline.waivers).not.toContainEqual(expect.objectContaining({
-      instrumentId: 'finger-bass', file: 'source-0044.m4a', code: 'PITCH_DEVIATION',
-    }));
-    expect(baseline.waivers).toContainEqual(expect.objectContaining({
-      instrumentId: 'steel-drums', file: 'source-0028.m4a', code: 'PITCH_DEVIATION',
-    }));
-    for (const waiver of baseline.waivers) {
-      const instrumentDir = path.resolve(APP_ROOT, 'public/instruments', waiver.instrumentId);
-      expect(waiver.sha256, `${waiver.instrumentId}/${waiver.file}`).toBe(
-        sha256File(path.resolve(instrumentDir, waiver.file)),
-      );
-      expect(waiver.manifestSha256, waiver.instrumentId).toBe(
-        sha256File(path.resolve(instrumentDir, 'manifest.json')),
-      );
-      expect(Object.prototype.hasOwnProperty.call(waiver, 'measuredValue')).toBe(true);
-      expect(Object.prototype.hasOwnProperty.call(waiver, 'threshold')).toBe(true);
-    }
-
-    expect(baseline.waivers).not.toContainEqual(expect.objectContaining({
-      instrumentId: 'acoustic-guitar',
-      code: 'HOT_PEAK',
-      file: expect.stringMatching(/^(E3|G2)\.wav$/),
-    }));
-    expect(baseline.waivers).toContainEqual(expect.objectContaining({
-      instrumentId: 'slap-bass',
-      code: 'RANGE_OVEREXTENSION',
-      file: 'manifest.json',
-      measuredValue: 10,
-      threshold: 6,
-      reason: expect.stringContaining('remove four playable notes'),
-    }));
+    expect(baseline.waivers).toEqual([]);
   });
 
   it('changes evaluator identity when any bound evaluator source changes', () => {
