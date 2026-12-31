@@ -3,6 +3,9 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
+import repairs from '../sample-pipeline/decode-repairs.json';
+import playback from '../sample-pipeline/remediation-receipts/playback-calibrations.json';
+import { beforePlaybackCalibration, originalRecordingHash } from '../scripts/playback-calibration';
 import { requireOfflineAudio } from '../src/test/session-render';
 
 interface ReceiptFile {
@@ -230,16 +233,43 @@ describe('lossless sample-remediation receipts', () => {
         historical.id,
         'manifest.json',
       );
-      const productionSha256 = sha256(readFileSync(productionPath));
-      if (productionSha256 === historical.manifestSha256) continue;
+      const calibrated = beforePlaybackCalibration(historical.id, sha256(readFileSync(productionPath)));
+      if (calibrated === historical.manifestSha256) continue;
       const calibration = remediation.instruments.find(entry => entry.id === historical.id);
       expect(calibration, `${historical.id} remediation receipt`).toBeDefined();
       expect(calibration).toMatchObject({
         previousManifestSha256: historical.manifestSha256,
-        manifestSha256: productionSha256,
+        manifestSha256: calibrated,
         audioBytesChanged: false,
       });
     }
+  });
+
+  it('binds every playback revision and traces each changed delivery back to its source bytes', () => {
+    expect(playback).toMatchObject({
+      version: 1,
+      sourceCommit: repairs.sourceCommit,
+      claim: 'objective-playback-calibration',
+      perceptualPreferenceClaimed: false,
+    });
+    const ids = [...new Set([...repairs.files.map(row => row.id), 'acoustic-guitar', 'finger-bass', 'steel-drums'])];
+    expect(playback.instruments.map(entry => entry.id).sort()).toEqual(ids.sort());
+    const expected = repairs.files.filter(row => row.headroom).map(row => `${row.id}/${row.file}`);
+    const actual: string[] = [];
+    for (const entry of playback.instruments) {
+      const filename = path.resolve('public/instruments', entry.id, 'manifest.json');
+      expect(sha256(readFileSync(filename)), entry.id).toBe(entry.manifestSha256);
+      expect(entry.previousManifestSha256).toMatch(/^[0-9a-f]{64}$/);
+      expect(entry.previousManifestSha256).not.toBe(entry.manifestSha256);
+      const { samples } = readJson<{ samples: SampleMapping[] }>(filename);
+      for (const { file } of entry.headroom) {
+        actual.push(`${entry.id}/${file}`);
+        expect(samples.map(sample => sample.file)).toContain(file);
+        const source = repairs.files.find(row => row.id === entry.id && row.file === file);
+        expect(originalRecordingHash(entry.id, file)).toBe(source?.sha256);
+      }
+    }
+    expect(actual.sort()).toEqual(expected.sort());
   });
 
   it('binds the French-horn post-calibration onset change to both manifest hashes', () => {
