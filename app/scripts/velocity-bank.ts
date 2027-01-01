@@ -143,7 +143,7 @@ export function checkVelocityBankReport(report: Report) {
   checkPlayback(report, false);
 }
 
-function checkPlayback(report: Report, compareFullVelocity: boolean) {
+export function checkPlayback(report: Report, compareFullVelocity: boolean) {
   const { instrumentId, sampleRate, summary } = report;
   // A missed source quantum can masquerade as a velocity reversal. Keep
   // the full report, but reject sweeps whose PCM path deviates by >= 0.05 rad.
@@ -202,7 +202,7 @@ export async function measureVelocityBank(args: string[]) {
     },
   });
   const { 'bank-root': root, browser, output, compare, 'full-velocity': fullVelocity } = values;
-  if (fullVelocity && !positionals.length) throw Error('Expected explicit single-layer instruments for --full-velocity');
+  if (fullVelocity && !positionals.length) throw Error('Expected explicit instrument IDs for --full-velocity');
   if (compare !== undefined && !compare.trim()) throw Error('Expected a comparison directory');
   if (browser !== undefined && browser !== 'chromium' && browser !== 'webkit') {
     throw new Error('Expected --browser chromium or --browser webkit');

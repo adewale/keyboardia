@@ -30,6 +30,10 @@ interface Strike {
   unityDb: number;
   unityPeakDbfs: number;
   centroidHz: number;
+  /** Energy-weighted means of t and t², in mono, stereo, attack and body
+   * order. These predict the exact power of a linear gain ramp without
+   * retaining the complete PCM of every note. */
+  moments?: (number | null)[];
 }
 
 interface Sweep {
@@ -62,13 +66,25 @@ function measure(l: Float32Array, r: Float32Array, velocity: number, rate: numbe
   const gainDb = 20 * Math.log10(resolveNoteDynamics(velocity / 127).noteGain);
   const pcm = new Float32Array(l.length);
   let total = 0, initial = 0, body = 0, stereo = 0, peak = 0;
+  let attackT = 0, attackT2 = 0, bodyT = 0, bodyT2 = 0, stereoT = 0, stereoT2 = 0;
   for (let i = 0; i < l.length; i++) {
     pcm[i] = (l[i] + r[i]) / 2;
     const power = pcm[i] ** 2;
+    const pairPower = (l[i] ** 2 + r[i] ** 2) / 2;
+    const t = Math.min(1, Math.max(0, (i - rate * .075) / (rate * .1)));
     total += power;
-    if (i < attack) initial += power;
-    else body += power;
-    stereo += (l[i] ** 2 + r[i] ** 2) / 2;
+    if (i < attack) {
+      initial += power;
+      attackT += t * power;
+      attackT2 += t * t * power;
+    } else {
+      body += power;
+      bodyT += t * power;
+      bodyT2 += t * t * power;
+    }
+    stereo += pairPower;
+    stereoT += t * pairPower;
+    stereoT2 += t * t * pairPower;
     peak = Math.max(peak, Math.abs(l[i]), Math.abs(r[i]));
   }
   const level = 10 * Math.log10(total / l.length);
@@ -88,6 +104,11 @@ function measure(l: Float32Array, r: Float32Array, velocity: number, rate: numbe
   if (!Object.values(point).every(v => v === null || Number.isFinite(v)) || point.centroidHz <= 0) {
     throw new Error('Missing or invalid signal at velocity ' + velocity);
   }
+  point.moments = [
+    (attackT + bodyT) / total, (attackT2 + bodyT2) / total,
+    stereoT / stereo, stereoT2 / stereo, attackT / initial, attackT2 / initial,
+    body ? bodyT / body : null, body ? bodyT2 / body : null,
+  ];
   return { pcm, point };
 }
 

@@ -65,7 +65,7 @@ it('keeps the full guitar crossfade continuous through the former 50 to 51 key j
     delete bank.keyBalanceDb;
     writeFileSync(path, JSON.stringify(bank));
     const control = await measureDynamicTransitions(id, 44100, root, undefined, true);
-    expect(adjacentNoteSteps(control).some(s => s.bodyDb! >= 3)).toBe(true);
+    expect(adjacentNoteSteps(control.rows).some(s => s.bodyDb! >= 3)).toBe(true);
     const damaged = structuredClone(delivered);
     damaged.rows[0].fade!.excessRadians = .1;
     expect(() => compareVelocityBankReports(delivered, damaged)).toThrow(/interrupted/);

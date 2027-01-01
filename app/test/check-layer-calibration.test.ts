@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { checkLayerCalibration } from '../scripts/check-layer-calibration';
+import { checkKeyBalance, checkLayerCalibration } from '../scripts/check-layer-calibration';
 import { planDynamicTransitions, summarizeDynamicTransitions } from '../scripts/render-dynamic-transition';
 
 type Report = Parameters<typeof checkLayerCalibration>[0];
@@ -105,4 +105,28 @@ it('rejects stale flute measurements even when their full plan, curve and summar
     summary: summarizeDynamicTransitions(rows), velocityBlend: {},
   };
   expect(() => checkLayerCalibration(stale, stale, flute)).toThrow(/Endpoint gain mismatch for flute/);
+});
+
+it('rejects an unchanged report even if no jump or peak got worse', () => {
+  const source = fixture('bodyDb', [0, 0, 0]);
+  const calibrated = { ...bank, keyBalanceDb: { 61: [-1, -1] as [number, number] } };
+  for (const row of source.rows) {
+    for (const point of row.points) point.moments = [.5, .5, .5, .5, 0, 0, 1, 1];
+  }
+  expect(() => checkKeyBalance(source, source, calibrated)).toThrow(/Key balance mismatch.*MIDI 61/);
+  source.rows[0].points[0].moments = [.1, .9];
+  expect(() => checkKeyBalance(source, source, calibrated)).toThrow(/Missing ramp measurements/);
+});
+
+it('predicts the ramp at both endpoints and rejects invalid energy moments', () => {
+  const before = fixture('bodyDb', [0, 1, 0]);
+  for (const row of before.rows) {
+    for (const point of row.points) point.moments = [0, 0, 0, 0, 0, 0, 1, 1];
+  }
+  const after = structuredClone(before);
+  for (const point of after.rows[1].points) point.bodyDb! -= 1;
+  const calibrated = { ...bank, keyBalanceDb: { 61: [0, -1] as [number, number] } };
+  expect(checkKeyBalance(before, after, calibrated).verified).toBe(6);
+  before.rows[1].points[0].moments![7] = .5;
+  expect(() => checkKeyBalance(before, after, calibrated)).toThrow(/Invalid ramp measurements/);
 });
