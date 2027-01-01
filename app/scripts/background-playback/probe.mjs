@@ -56,15 +56,17 @@ export async function measure(started, trace = {}) {
   }
   trace.start = audioMetrics.getSnapshot().implementation;
   mark('start');
-  scheduler.start(() => grid);
   const origin = events.at(-1).audio;
-  // Pre-scheduled reference bypasses both the sequencer and the audible path.
+  // Arm the silent reference before the first synchronous voice dispatch.
+  // If start() stalls past 102 ms, scheduling afterwards loses pulse zero
+  // even when the audio clock ran uninterrupted.
   for (let i = 0; i < 32; i++) {
     const at = origin + i / 2 + .09;
     pulses.gain.setValueAtTime(.5, at);
     pulses.gain.setValueAtTime(0, at + .012);
   }
   try {
+    scheduler.start(() => grid);
     await started();
     // Finish the final 170 ms measurement but stop before the next
     // downbeat enters the 150 ms lookahead at t=15.85.
