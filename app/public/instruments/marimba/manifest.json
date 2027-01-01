@@ -117,26 +117,29 @@
       "note": 65,
       "file": "F4-pp.mp3",
       "velocityMin": 0,
-      "velocityMax": 50
+      "velocityMax": 50,
+      "gainDb": -1.9
     },
     {
       "note": 65,
       "file": "F4-mf.mp3",
       "velocityMin": 51,
-      "velocityMax": 100
+      "velocityMax": 100,
+      "gainDb": -1.9
     },
     {
       "note": 65,
       "file": "F4-ff.mp3",
       "velocityMin": 101,
-      "velocityMax": 127
+      "velocityMax": 127,
+      "gainDb": -1.9
     },
     {
       "note": 72,
       "file": "C5-pp.mp3",
       "velocityMin": 0,
       "velocityMax": 50,
-      "gainDb": 4.215,
+      "gainDb": 3.265,
       "conditioning": {
         "sideGain": 0.57
       }
@@ -146,7 +149,7 @@
       "file": "C5-mf.mp3",
       "velocityMin": 51,
       "velocityMax": 100,
-      "gainDb": 4.171,
+      "gainDb": 3.221,
       "conditioning": {
         "sideGain": 0.574
       }
@@ -156,7 +159,7 @@
       "file": "C5-ff.mp3",
       "velocityMin": 101,
       "velocityMax": 127,
-      "gainDb": 3.091,
+      "gainDb": 2.141,
       "conditioning": {
         "sideGain": 0.661
       }
@@ -190,7 +193,7 @@
       "file": "B5-pp.mp3",
       "velocityMin": 0,
       "velocityMax": 50,
-      "gainDb": 7.498,
+      "gainDb": 5.298,
       "conditioning": {
         "sideGain": 0.465,
         "fadeTail": true
@@ -201,7 +204,7 @@
       "file": "B5-mf.mp3",
       "velocityMin": 51,
       "velocityMax": 100,
-      "gainDb": 7.631,
+      "gainDb": 5.431,
       "conditioning": {
         "sideGain": 0.453
       }
@@ -211,7 +214,7 @@
       "file": "B5-ff.mp3",
       "velocityMin": 101,
       "velocityMax": 127,
-      "gainDb": 7.496,
+      "gainDb": 5.296,
       "conditioning": {
         "sideGain": 0.461
       }

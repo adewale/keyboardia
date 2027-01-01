@@ -26,12 +26,28 @@ export function verifyExpressionCalibration(root = 'public/instruments', changes
   const ids = new Set(changes.instruments.map(item => item.id));
   assert.equal(ids.size, changes.instruments.length);
   assert(changes.tuning.every(entry => ids.has(entry.id)));
-  for (const { id, previousWidth, width, gains, manifestSha256, baseManifestSha256 } of changes.instruments) {
+  for (const { id, previousWidth, width, gains, rootTrims, manifestSha256, baseManifestSha256 } of changes.instruments) {
     assert(/^[a-z0-9-]+$/.test(id));
     const text = readFileSync(join(root, id, 'manifest.json'), 'utf8');
     assert.equal(hash(text), manifestSha256, id + ': delivered manifest mismatch');
     const bank: InstrumentManifest = JSON.parse(text);
     assert.equal(bank.id, id);
+    // Apply one scalar to every take and layer at each root. Rebuilding the
+    // previous manifest proves that no quieter layer or alternate was lost.
+    if (rootTrims) {
+      for (const [note, trim] of Object.entries(rootTrims.byNoteDb)) {
+        const matches = bank.samples.filter(s => String(s.note) === note);
+        assert(matches.length && Math.abs(trim) > 0 && Math.abs(trim) < 3, id + ': invalid root trim ' + note);
+        for (const sample of matches) {
+          assert(typeof sample.gainDb === 'number', id + ': missing root trim ' + note);
+          const previous = Number((sample.gainDb - trim).toFixed(3));
+          if (previous === 0) delete sample.gainDb;
+          else sample.gainDb = previous;
+        }
+      }
+      assert.equal(hash(JSON.stringify(bank, null, 2) + '\n'), rootTrims.baseManifestSha256,
+        id + ': manifest before root trims mismatch');
+    }
     if (width !== null) {
       assert.equal(bank.velocityBlend, 'paired');
       assert.equal(bank.velocityCrossfade, width);

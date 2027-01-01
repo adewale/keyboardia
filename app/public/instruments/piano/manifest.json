@@ -58,58 +58,64 @@
       "note": 41,
       "file": "F2-pp.mp3",
       "velocityMin": 0,
-      "velocityMax": 50
+      "velocityMax": 50,
+      "gainDb": 0.45
     },
     {
       "note": 41,
       "file": "F2-mf.mp3",
       "velocityMin": 51,
-      "velocityMax": 100
+      "velocityMax": 100,
+      "gainDb": 0.45
     },
     {
       "note": 41,
       "file": "F2-ff.mp3",
       "velocityMin": 101,
       "velocityMax": 127,
-      "gainDb": 1.505
+      "gainDb": 1.955
     },
     {
       "note": 48,
       "file": "C3-pp.mp3",
       "velocityMin": 0,
-      "velocityMax": 50
+      "velocityMax": 50,
+      "gainDb": -0.65
     },
     {
       "note": 48,
       "file": "C3-mf.mp3",
       "velocityMin": 51,
-      "velocityMax": 100
+      "velocityMax": 100,
+      "gainDb": -0.65
     },
     {
       "note": 48,
       "file": "C3-ff.mp3",
       "velocityMin": 101,
       "velocityMax": 127,
-      "gainDb": 1.505
+      "gainDb": 0.855
     },
     {
       "note": 53,
       "file": "F3-pp.mp3",
       "velocityMin": 0,
-      "velocityMax": 50
+      "velocityMax": 50,
+      "gainDb": -1.5
     },
     {
       "note": 53,
       "file": "F3-mf.mp3",
       "velocityMin": 51,
-      "velocityMax": 100
+      "velocityMax": 100,
+      "gainDb": -1.5
     },
     {
       "note": 53,
       "file": "F3-ff.mp3",
       "velocityMin": 101,
       "velocityMax": 127,
-      "gainDb": 1.505
+      "gainDb": 0.005
     },
     {
       "note": 60,

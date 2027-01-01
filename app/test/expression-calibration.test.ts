@@ -22,3 +22,14 @@ it('detects lost tuning entries and altered gain or velocity history even when t
   width.instruments.find(item => item.id === 'piano')!.previousWidth = 2;
   expect(() => verifyExpressionCalibration(undefined, width)).toThrow(/original manifest/);
 });
+
+it('reverses a common root trim across every velocity layer and take before checking earlier edits', () => {
+  const changes = structuredClone(receipt);
+  const bass = changes.instruments.find(item => item.id === 'finger-bass')!;
+  const trims = bass.rootTrims!.byNoteDb;
+  expect(Object.keys(trims)).toContain('36');
+  Object.assign(trims, { 36: -.5 });
+  expect(() => verifyExpressionCalibration(undefined, changes)).toThrow(/manifest before root trims/);
+  Object.assign(trims, { 36: -3 });
+  expect(() => verifyExpressionCalibration(undefined, changes)).toThrow(/invalid root trim/);
+});

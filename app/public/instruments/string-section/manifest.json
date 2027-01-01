@@ -20,14 +20,14 @@
       "file": "36-soft.m4a",
       "velocityMin": 0,
       "velocityMax": 75,
-      "gainDb": -5.987
+      "gainDb": -3.887
     },
     {
       "note": 36,
       "file": "C2.mp3",
       "velocityMin": 76,
       "velocityMax": 127,
-      "gainDb": 0.195
+      "gainDb": 2.295
     },
     {
       "note": 40,
@@ -62,14 +62,14 @@
       "file": "B2.mp3",
       "velocityMin": 0,
       "velocityMax": 75,
-      "gainDb": -0.283
+      "gainDb": -2.083
     },
     {
       "note": 47,
       "file": "47-loud.m4a",
       "velocityMin": 76,
       "velocityMax": 127,
-      "gainDb": -2.693
+      "gainDb": -4.493
     },
     {
       "note": 50,
@@ -90,28 +90,28 @@
       "file": "E3.mp3",
       "velocityMin": 0,
       "velocityMax": 75,
-      "gainDb": -0.233
+      "gainDb": 1.467
     },
     {
       "note": 52,
       "file": "52-loud.m4a",
       "velocityMin": 76,
       "velocityMax": 127,
-      "gainDb": -0.857
+      "gainDb": 0.843
     },
     {
       "note": 55,
       "file": "G3.mp3",
       "velocityMin": 0,
       "velocityMax": 75,
-      "gainDb": -1.735
+      "gainDb": -1.085
     },
     {
       "note": 55,
       "file": "55-loud.m4a",
       "velocityMin": 76,
       "velocityMax": 127,
-      "gainDb": -0.802
+      "gainDb": -0.152
     },
     {
       "note": 60,
@@ -131,28 +131,28 @@
       "file": "F4.mp3",
       "velocityMin": 0,
       "velocityMax": 75,
-      "gainDb": -1.492
+      "gainDb": -0.392
     },
     {
       "note": 65,
       "file": "65-loud.m4a",
       "velocityMin": 76,
       "velocityMax": 127,
-      "gainDb": -1.699
+      "gainDb": -0.599
     },
     {
       "note": 69,
       "file": "A4.mp3",
       "velocityMin": 0,
       "velocityMax": 75,
-      "gainDb": -1.263
+      "gainDb": -2.613
     },
     {
       "note": 69,
       "file": "69-loud.m4a",
       "velocityMin": 76,
       "velocityMax": 127,
-      "gainDb": -1.694
+      "gainDb": -3.044
     },
     {
       "note": 72,
@@ -215,14 +215,14 @@
       "file": "86-soft.m4a",
       "velocityMin": 0,
       "velocityMax": 75,
-      "gainDb": -6.577
+      "gainDb": -4.077
     },
     {
       "note": 86,
       "file": "D6.mp3",
       "velocityMin": 76,
       "velocityMax": 127,
-      "gainDb": 0.966
+      "gainDb": 3.466
     }
   ],
   "velocityCrossfade": 26,

@@ -48,14 +48,14 @@
       "file": "40-soft.mp3",
       "velocityMin": 0,
       "velocityMax": 60,
-      "gainDb": -3.226
+      "gainDb": -3.576
     },
     {
       "note": 40,
       "file": "slap-e2.mp3",
       "velocityMin": 61,
       "velocityMax": 127,
-      "gainDb": 1.505,
+      "gainDb": 1.155,
       "tuneCents": -57
     },
     {
