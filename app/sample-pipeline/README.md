@@ -510,3 +510,21 @@ The rebuild checks all 16 deliveries. The tests check the historical
 mapping, compare aligned power and correlation at both sample rates and
 check pitch and energy distribution at the modeled root. Neither a new
 filename nor a second encode counts as another performance.
+
+## Upper wind sustains
+
+From `app/`, check French horn D5 and F5 and flute C6 at velocity 100 before
+replacing their single sustained takes. The optional directory contains
+both instrument subdirectories and defaults to `public/instruments`.
+
+```sh
+node --import tsx scripts/check-wind-sustain.ts
+node --import tsx scripts/check-wind-sustain.ts /path/to/candidate-banks
+```
+
+An alternate take can sound through the entire 650 ms velocity check and
+fall silent halfway through a held note. This check loads the bank into the
+production sampler and holds each note for 3.75 seconds at 44.1 and 48 kHz.
+It requires stereo RMS above −70 dBFS in the early window (100–650 ms) and
+in every 100 ms window from 2.8 to 3.6 seconds. JSON `null` denotes digital
+silence. Run the velocity and pitch checks separately.
