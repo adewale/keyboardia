@@ -2,6 +2,7 @@ import { audioEngine as engine } from '../../src/audio/engine.ts';
 import { SCHEDULE_AHEAD_SEC } from '../../src/audio/scheduler-types.ts';
 import { scheduler } from '../../src/audio/scheduler.ts';
 import { audioMetrics } from '../../src/audio/metrics/audio-metrics.ts';
+import { captureBlocks } from './assess.mjs';
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -99,10 +100,11 @@ export async function measure(started, trace = {}) {
     scheduler.stop();
   }
   mark('stop');
-  const blocks = await new Promise(resolve => {
+  const raw = await new Promise(resolve => {
     meter.port.onmessage = event => resolve(event.data);
     meter.port.postMessage('read');
   });
+  const { blocks, setupBlocks } = captureBlocks(raw, trace.clockStart);
   const beats = Array.from({ length: 32 }, (_, index) => {
     const when = origin + index / 2;
     const rows = blocks.filter(([frame]) => frame / rate >= when && frame / rate < when + .17);
@@ -113,5 +115,5 @@ export async function measure(started, trace = {}) {
   meter.disconnect();
   marker.stop();
   clock.stop();
-  return Object.assign(trace, { implementation, beats, metrics, blocks });
+  return Object.assign(trace, { implementation, beats, metrics, setupBlocks, blocks });
 }

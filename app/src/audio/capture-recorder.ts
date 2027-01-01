@@ -38,7 +38,7 @@ interface CaptureChunkMessage {
 
 interface CaptureDoneMessage {
   type: 'done';
-  reason: 'complete' | 'stopped';
+  reason: 'complete' | 'stopped' | 'discontinuity';
   startFrame: number;
   frameCount: number;
   capturedFrames: number;

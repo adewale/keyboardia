@@ -5,7 +5,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { webkit } from '@playwright/test';
 import { createServer } from 'vite';
-import { assessPlayback } from './assess.mjs';
+import { assessPlayback, recoverTimestamps } from './assess.mjs';
 
 const mode = process.argv[2] ?? 'regular';
 assert(['regular', 'module-error', 'processor-error'].includes(mode), 'Unknown background test mode');
@@ -21,14 +21,40 @@ function verify(trace) {
   // A repeated timestamp can describe two different, contiguous audio blocks.
   // A repeated source block can arrive with perfectly continuous timestamps.
   const repeat = structuredClone(trace);
-  repeat.blocks[2048][0] = repeat.blocks[2047][0];
+  const i = repeat.blocks.findIndex((_, index, rows) => index >= 2048
+    && rows.slice(index - 2, index + 3).every(row => row.length === 8));
+  assert(i >= 2048 && i + 2 < repeat.blocks.length);
+  repeat.blocks[i][0] = repeat.blocks[i - 1][0];
   const timestamp = assessPlayback(repeat);
   assert.deepEqual(timestamp.faults, ['Incomplete audio clock capture']);
   assert.equal(timestamp.clock.wrongTimestamps, 1);
   assert.equal(timestamp.clock.badBlocks, 0);
+  const recovered = { ...repeat, blocks: recoverTimestamps(repeat.blocks, repeat.clockStart) };
+  assert.deepEqual(recovered.blocks[i], [...trace.blocks[i], trace.blocks[i - 1][0]]);
+  assert.deepEqual(assessPlayback(recovered).faults, []);
+  assert.equal(assessPlayback(recovered).clock.recoveredTimestamps, assessment.clock.recoveredTimestamps + 1);
+  recovered.blocks[i][8]++;
+  assert.deepEqual(assessPlayback(recovered).faults, ['Incomplete audio clock capture']);
+  const setup = { ...trace, setupBlocks: [3, 2, 1].map(n => [trace.clockStart - n * 128, 128, 0, 0, 0, 0, 0, 0]) };
+  setup.setupBlocks[1][0] = setup.setupBlocks[0][0];
+  assert.equal(assessPlayback(setup).clock.setupRepeats, 1);
+  assert.deepEqual(assessPlayback(setup).faults, []);
+  setup.setupBlocks.splice(1, 1);
+  assert.deepEqual(assessPlayback(setup).faults, ['Incomplete audio clock capture']);
+  for (const change of [
+    rows => { rows[i][7] = 1; },                           // Silence inside the reference
+    rows => { rows[i][6] = rows[i - 1][6]; },              // Repeated source block
+    rows => { rows[i + 1][0] = rows[i][0]; },              // No clock recovery
+    rows => { rows.splice(i, 1); },                        // Missing callback
+  ]) {
+    const broken = structuredClone(repeat);
+    change(broken.blocks);
+    broken.blocks = recoverTimestamps(broken.blocks, broken.clockStart);
+    assert(assessPlayback(broken).faults.includes('Incomplete audio clock capture'));
+  }
   const slip = structuredClone(trace);
-  slip.blocks[2048][6] = slip.blocks[2047][6];
-  slip.blocks[2049][7] = 1;
+  slip.blocks[i][6] = slip.blocks[i - 1][6];
+  slip.blocks[i + 1][7] = 1;
   const audio = assessPlayback(slip);
   assert.deepEqual(audio.faults, ['Discontinuous reference audio']);
   assert.equal(audio.clock.wrongTimestamps, 0);

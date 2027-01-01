@@ -88,21 +88,15 @@ switching apps and locking the phone. Save a separate trace from each run.
 If the page stalls, a partial trace remains downloadable after it returns.
 
 The trace includes both clocks, context and page events, transport position,
-lookahead, lateness and drop counters, renderer calls and four block peaks
-in kick, snare, mix, reference order. The last two values per block are
+lookahead, lateness and drop counters and renderer calls. Each block
+contains the frame, length, four peaks (kick, snare, mix, reference),
 the first ramp sample's one-based position and the count of incorrect
-increments within the block. The ramp uses about 3 MiB at 44.1 kHz for
+increments within the block. Recovered rows preserve the original worklet
+timestamp in a ninth field. The ramp uses about 3 MiB at 44.1 kHz for
 this diagnostic only.
 
-The checker compares consecutive sample positions with the number of
-frames captured since the ramp began. It separately compares worklet
-timestamps with that count and the scheduled ramp start. Both checks
-must pass. A Chromium 143 foreground trace repeated two frame numbers
-even though all 701,056 ramp samples were contiguous. A timestamp
-failure alone cannot establish missing sound.
-
-Compare the wall-clock interval with
-audio time. A running clock with missing dispatches suggests a scheduling
+Compare the wall-clock interval with audio time. A running clock with
+missing dispatches suggests a scheduling
 gap. A stopped clock suggests suspension. A healthy mix tap cannot prove
 that audio reached an external output. Retain device output evidence
 separately from Silent Mode, output latency and interruption recovery.
@@ -110,3 +104,30 @@ separately from Silent Mode, output latency and interruption recovery.
 The [offline WebKit reproduction](webkit-offline/README.md) demonstrates
 a separate source cursor stall in a fully pre-scheduled, visible context.
 It needs no timer, hidden window, sampler, audio decoder or Keyboardia code.
+
+## Why Chromium can repeat a frame number
+
+In Chromium 143 the [destination advances the sample cursor](https://github.com/chromium/chromium/blob/143.0.7499.4/third_party/blink/renderer/modules/webaudio/realtime_audio_destination_handler.cc#L273-L276)
+at every render quantum. [Publishing that frame to worklets](https://github.com/chromium/chromium/blob/143.0.7499.4/third_party/blink/renderer/modules/webaudio/base_audio_context.cc#L978-L994)
+depends on taking the graph lock without waiting. The worklet's
+[`currentTime` uses the same frame](https://github.com/chromium/chromium/blob/143.0.7499.4/third_party/blink/renderer/modules/webaudio/audio_worklet_global_scope.cc#L295-L298).
+One foreground recording had two repeated timestamps while the fifth
+tap delivered all 701,056 samples. The trace cannot identify a lock holder.
+
+Before assigning peaks to beats, the probe recovers a repeated timestamp
+only when the preceding and following raw timestamps locate one 128-frame
+block and every ramp sample in all three blocks is exact. The checker
+validates that evidence again, checks the entire counter against the
+scheduled start and requires uninterrupted frame coverage. Missing
+callbacks, repeated samples, unconfirmed timestamps and damaged reference
+audio still fail. The separate `setupBlocks` list retains the raw silent
+callbacks before the ramp. Their duration must lead exactly to the ramp
+start. The page counts isolated setup repeats separately.
+
+The development master recorder also tracks the callback immediately
+before its first requested frame. A repeated timestamp there used to
+lose the first 128 samples. A single repeat requires the next callback
+to return to the expected frame, even at the end of a capture. The
+recorder preserves raw drift and rejects discontinuities. Unlike the
+diagnostic page, the recorder has no reference ramp and cannot establish
+the content of a tap from its timestamps alone.
