@@ -339,10 +339,14 @@ npm run --silent audit:velocity-bank -- --compare /tmp/before --output /tmp/afte
 runs, the same browser version. Rates, keys, roots, splits, takes and
 velocities must match. Both runs must contain valid velocity arcs.
 It rejects any new neighboring step of at least 3 dB in mono or stereo,
-a larger worst step, or less peak
-headroom at played or unity gain. Peak and worst-step comparisons allow
+a larger worst step, or less peak headroom at played or unity gain. Peak and worst-step comparisons allow
 0.001 dB of rounding error. The comparison covers the measured velocities
 and dry voices. It does not measure the master mix.
+
+Read the attack and body sections separately. These diagnostics list every
+new 3 dB crossing by key, take and velocity even when the total falls.
+A short percussion strike can finish before the body window. The comparison
+excludes pairs silent in both body measurements and rejects changed coverage.
 
 The catalog check requires each increment in note strength to raise both
 stereo and mono RMS by less than 3 dB over the first 650 ms. Neither channel

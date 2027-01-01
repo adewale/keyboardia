@@ -298,6 +298,8 @@ export function adjacentNoteSteps(rows: readonly Row[]) {
           velocity: p.velocity, split: row.split, lowerVariant: row.lowerVariant, upperVariant: row.upperVariant,
           monoDb: Math.abs(p.rmsDb - neighbor.rmsDb),
           stereoDb: Math.abs(p.stereoRmsDb - neighbor.stereoRmsDb),
+          attackDb: Math.abs(p.attackDb - neighbor.attackDb),
+          bodyDb: p.bodyDb === null || neighbor.bodyDb === null ? null : Math.abs(p.bodyDb - neighbor.bodyDb),
         });
       }
     }

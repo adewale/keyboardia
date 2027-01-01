@@ -44,7 +44,8 @@ export function compareVelocityBankReports(before: Report, after: Report) {
       throw Error('Missing or interrupted velocity arc in comparison for ' + label);
     }
     const points = rows.flatMap(row => row.points);
-    if (!points.length || points.some(p => ![p.rmsDb, p.stereoRmsDb, p.peakDbfs, p.unityPeakDbfs].every(Number.isFinite))) {
+    if (!points.length || points.some(p => ![p.rmsDb, p.stereoRmsDb, p.peakDbfs, p.unityPeakDbfs, p.attackDb].every(Number.isFinite)
+        || (p.bodyDb !== null && !Number.isFinite(p.bodyDb)))) {
       throw Error('Invalid comparison levels for ' + label);
     }
     return {
@@ -60,17 +61,35 @@ export function compareVelocityBankReports(before: Report, after: Report) {
   if (current.peak > prior.peak + tolerance || current.unityPeak > prior.unityPeak + tolerance) {
     throw Error('Reduced peak headroom for ' + label);
   }
-  const compareSteps = (channel: 'monoDb' | 'stereoDb') => {
-    const old = prior.steps.map(s => s[channel]);
-    const next = current.steps.map(s => s[channel]);
-    const introduced = current.steps.find((s, i) => old[i] < 3 && s[channel] >= 3);
-    if (introduced) {
-      throw Error('New ' + channel + ' step of at least 3 dB for ' + label + ': ' + JSON.stringify(introduced));
+  // Preserve the individual crossings, even when the overall number falls.
+  // A short strike may end before the body window. Track these separately.
+  const compareSteps = (channel: 'monoDb' | 'stereoDb' | 'attackDb' | 'bodyDb') => {
+    const old: number[] = [], next: number[] = [];
+    const introduced = [];
+    let removed = 0;
+    for (const [i, step] of current.steps.entries()) {
+      const left = prior.steps[i][channel], right = step[channel];
+      if ((left === null) !== (right === null)) throw Error('Different body coverage for ' + label);
+      if (left === null || right === null) continue;
+      old.push(left);
+      next.push(right);
+      if (left >= 3 && right < 3) removed++;
+      if (left < 3 && right >= 3) introduced.push({ ...step, previousDb: left });
     }
-    if (Math.max(...next) > Math.max(...old) + tolerance) throw Error('Larger worst ' + channel + ' step for ' + label);
+    if (channel === 'monoDb' || channel === 'stereoDb') {
+      if (introduced.length) {
+        throw Error('New ' + channel + ' step of at least 3 dB for ' + label + ': ' + JSON.stringify(introduced[0]));
+      }
+      if (Math.max(...next) > Math.max(...old) + tolerance) throw Error('Larger worst ' + channel + ' step for ' + label);
+    }
     return {
+      comparisons: old.length,
       previousMaxDb: old.length ? Math.max(...old) : null,
-      removedStepsAtLeast3Db: old.filter((db, i) => db >= 3 && next[i] < 3).length,
+      currentMaxDb: next.length ? Math.max(...next) : null,
+      previousStepsAtLeast3Db: old.filter(db => db >= 3).length,
+      currentStepsAtLeast3Db: next.filter(db => db >= 3).length,
+      removedStepsAtLeast3Db: removed,
+      introduced,
     };
   };
   return {
@@ -78,6 +97,8 @@ export function compareVelocityBankReports(before: Report, after: Report) {
     unityHeadroomChangeDb: prior.unityPeak - current.unityPeak,
     mono: compareSteps('monoDb'),
     stereo: compareSteps('stereoDb'),
+    attack: compareSteps('attackDb'),
+    body: compareSteps('bodyDb'),
   };
 }
 

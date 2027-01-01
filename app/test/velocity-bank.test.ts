@@ -81,6 +81,21 @@ it('compares matched steps and headroom without trusting totals, ordinal take nu
       louder.rows[0].points[0][field] = 1 + Math.max(...report.rows.flatMap(r => r.points.map(p => p[field])));
       expect(() => compareVelocityBankReports(report, louder)).toThrow(/headroom/);
     }
+    for (const [channel, field] of [['attack', 'attackDb'], ['body', 'bodyDb']] as const) {
+      const left = structuredClone(report);
+      const right = structuredClone(report);
+      // One flag moves to a different key. Identical totals obscure the trade.
+      for (const row of [...left.rows, ...right.rows]) row.points[0][field] = -20;
+      left.rows[0].points[0][field] = -24;
+      right.rows[2].points[0][field] = -24;
+      const comparison = compareVelocityBankReports(left, right)[channel];
+      expect(comparison.previousStepsAtLeast3Db).toEqual(comparison.currentStepsAtLeast3Db);
+      expect(comparison.removedStepsAtLeast3Db).toBe(1);
+      expect(comparison.introduced).toMatchObject([{ fromMidi: 60, toMidi: 61, previousDb: 0 }]);
+    }
+    const missingBody = structuredClone(report);
+    missingBody.rows[0].points[0].bodyDb = null;
+    expect(() => compareVelocityBankReports(report, missingBody)).toThrow(/body coverage/);
     for (const [channel, field] of [['mono', 'rmsDb'], ['stereo', 'stereoRmsDb']] as const) {
       const left = structuredClone(report);
       left.rows[0].points[0][field] += 8;
