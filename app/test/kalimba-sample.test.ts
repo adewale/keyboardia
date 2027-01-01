@@ -19,7 +19,7 @@ function deviations(pcm: Float32Array, rate: number, note: number) {
 describe('VCSL Kenya kalimba D♯4', () => {
   it('binds both deliveries and limits the rate change to the transient', () => {
     verifyKalimbaDelivery();
-    expect(manifest.samples.find(s => s.note === recipe.note)).toEqual({ note: 63, file: 'Ds4.mp3' });
+    expect(manifest.samples.find(s => s.note === recipe.note)).toEqual({ note: 63, file: 'Ds4.mp3', gainDb: -2.65 });
     expect(kalimbaOffset(0.005)).toBe(recipe.sustainCents);
     expect(kalimbaOffset(0.680)).toBe(recipe.sustainCents);
     let largestStep = 0;
