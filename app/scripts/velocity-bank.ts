@@ -1,14 +1,17 @@
 /**
- * npm run audit:velocity-bank -- [--check] [--bank-root DIR] [--output DIR] [--browser chromium|webkit] [ID ...]
+ * npm run audit:velocity-bank -- [--check] [--bank-root DIR] [--output DIR] [--compare DIR] [--browser chromium|webkit] [ID ...]
+ * Use --compare with an earlier output directory to guard matched key steps
+ * and peak headroom. Comparison includes --check and requires the same engine.
  * Use --midi N with one explicit ID to isolate a key and all its layer pairs.
  * Measure all local banks by default. Use one output directory per run.
  * Check the actual note gain and stereo pair. The stricter saxophone gate also
  * tests the attack and sustained body independently of sequencer volume.
  */
-import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { parseArgs } from 'node:util';
+import { isDeepStrictEqual, parseArgs } from 'node:util';
+import { adjacentNoteSteps } from './render-dynamic-transition';
 import { measureDynamicTransitions, verifyVelocitySweep } from './sample-dynamic-transition';
 
 async function* nativeVelocityReports(banks: readonly { id: string; directory: string }[], midi?: number) {
@@ -17,7 +20,66 @@ async function* nativeVelocityReports(banks: readonly { id: string; directory: s
   }
 }
 
-type Report = Awaited<ReturnType<typeof measureDynamicTransitions>>;
+type Report = Awaited<ReturnType<typeof measureDynamicTransitions>> & { browser?: string; version?: string };
+const ARC_LIMIT_RADIANS = .05;
+
+/** Compare actual strikes. A lower total can hide a new step elsewhere or a
+ * missing round-robin take. Old summary fields are never used as evidence. */
+export function compareVelocityBankReports(before: Report, after: Report) {
+  const label = after.instrumentId + ' at ' + after.sampleRate + ' Hz';
+  if (before.instrumentId !== after.instrumentId || before.sampleRate !== after.sampleRate ||
+      before.browser !== after.browser || before.version !== after.version) {
+    throw Error('Different instrument, rate or engine for ' + label);
+  }
+  const coverage = (report: Report) => report.rows.map(row => [
+    row.midi, row.root, row.split, row.neighborReference, row.variant, row.lowerVariant, row.upperVariant,
+    row.points.map(p => p.velocity),
+  ]);
+  if (!isDeepStrictEqual(coverage(before), coverage(after))) {
+    throw Error('Different key, layer, take or velocity coverage for ' + label);
+  }
+  const measure = ({ rows }: Report) => {
+    if (rows.some(r => !Number.isFinite(r.angularExcessRadians) ||
+        r.angularExcessRadians < 0 || r.angularExcessRadians >= ARC_LIMIT_RADIANS)) {
+      throw Error('Missing or interrupted velocity arc in comparison for ' + label);
+    }
+    const points = rows.flatMap(row => row.points);
+    if (!points.length || points.some(p => ![p.rmsDb, p.stereoRmsDb, p.peakDbfs, p.unityPeakDbfs].every(Number.isFinite))) {
+      throw Error('Invalid comparison levels for ' + label);
+    }
+    return {
+      peak: Math.max(...points.map(p => p.peakDbfs)),
+      unityPeak: Math.max(...points.map(p => p.unityPeakDbfs)),
+      steps: adjacentNoteSteps(rows),
+    };
+  };
+  const prior = measure(before);
+  const current = measure(after);
+  // Allow one thousandth of a dB for differences in floating-point rendering.
+  const tolerance = .001;
+  if (current.peak > prior.peak + tolerance || current.unityPeak > prior.unityPeak + tolerance) {
+    throw Error('Reduced peak headroom for ' + label);
+  }
+  const compareSteps = (channel: 'monoDb' | 'stereoDb') => {
+    const old = prior.steps.map(s => s[channel]);
+    const next = current.steps.map(s => s[channel]);
+    const introduced = current.steps.find((s, i) => old[i] < 3 && s[channel] >= 3);
+    if (introduced) {
+      throw Error('New ' + channel + ' step of at least 3 dB for ' + label + ': ' + JSON.stringify(introduced));
+    }
+    if (Math.max(...next) > Math.max(...old) + tolerance) throw Error('Larger worst ' + channel + ' step for ' + label);
+    return {
+      previousMaxDb: old.length ? Math.max(...old) : null,
+      removedStepsAtLeast3Db: old.filter((db, i) => db >= 3 && next[i] < 3).length,
+    };
+  };
+  return {
+    peakHeadroomChangeDb: prior.peak - current.peak,
+    unityHeadroomChangeDb: prior.unityPeak - current.unityPeak,
+    mono: compareSteps('monoDb'),
+    stereo: compareSteps('stereoDb'),
+  };
+}
 
 /** A three dB step doubles power in a single MIDI increment. Require both
  * the mono fold and the unfurled stereo RMS to rise at every boundary.
@@ -26,8 +88,8 @@ export function checkVelocityBankReport(report: Report) {
   const { instrumentId, sampleRate, summary } = report;
   // A missed source quantum can masquerade as a velocity reversal. Keep
   // the full report, but reject sweeps whose PCM path deviates by >= 0.05 rad.
-  if (!(summary.maxAngularExcessRadians < .05)) {
-    const affected = report.rows.filter(row => !(row.angularExcessRadians < .05));
+  if (!(summary.maxAngularExcessRadians < ARC_LIMIT_RADIANS)) {
+    const affected = report.rows.filter(row => !(row.angularExcessRadians < ARC_LIMIT_RADIANS));
     const locations = affected.slice(0, 5).map(row =>
       'MIDI ' + row.midi + ', split ' + row.split + ', takes ' + row.lowerVariant + '/' + row.upperVariant);
     throw new Error('Excess velocity arc for ' + instrumentId + ' at ' + sampleRate +
@@ -35,6 +97,9 @@ export function checkVelocityBankReport(report: Report) {
       affected.length + ' sweeps. ' + locations.join(' | '));
   }
   if (instrumentId === 'alto-sax') verifyVelocitySweep(report);
+  if (summary.adjacentKeyPairs !== summary.notes - 1) {
+    throw new Error('Missing adjacent-key comparison for ' + instrumentId + ' at ' + sampleRate + ' Hz');
+  }
   // On a single-layer bank, the same bypass velocities are available
   // on every key. Check the change between neighboring keys as well.
   if (summary.bypassSweeps === summary.sweeps && summary.notes > 1 &&
@@ -59,12 +124,14 @@ export async function measureVelocityBank(args: string[]) {
     args, allowPositionals: true, options: {
       'bank-root': { type: 'string', default: 'public/instruments' },
       output: { type: 'string' },
+      compare: { type: 'string' },
       browser: { type: 'string' },
       midi: { type: 'string' },
       check: { type: 'boolean' },
     },
   });
-  const { 'bank-root': root, browser, output } = values;
+  const { 'bank-root': root, browser, output, compare } = values;
+  if (compare !== undefined && !compare.trim()) throw Error('Expected a comparison directory');
   if (browser !== undefined && browser !== 'chromium' && browser !== 'webkit') {
     throw new Error('Expected --browser chromium or --browser webkit');
   }
@@ -79,6 +146,7 @@ export async function measureVelocityBank(args: string[]) {
   }
   const banks = ids.map(id => ({ id, directory: join(root, id) }));
   if (output) mkdirSync(output, { recursive: true });
+  if (compare && output && realpathSync(compare) === realpathSync(output)) throw Error('Use separate comparison and output directories');
   const stream = browser
     ? (await import('./browser-dynamic-transition')).browserVelocityReports(browser, banks, midi)
     : nativeVelocityReports(banks, midi);
@@ -88,15 +156,21 @@ export async function measureVelocityBank(args: string[]) {
   const failures: string[] = [];
   for await (const report of stream) {
     const { instrumentId, sampleRate, summary } = report;
-    reports.push({ instrumentId, sampleRate, summary });
-    if (values.check) {
+    const filename = instrumentId + suffix + '-' + sampleRate + '.json';
+    let comparison;
+    if (values.check || compare) {
       try {
         checkVelocityBankReport(report);
+        if (compare) {
+          const before: Report = JSON.parse(readFileSync(join(compare, filename), 'utf8'));
+          comparison = compareVelocityBankReports(before, report);
+        }
       } catch (error) {
         failures.push(String(error));
       }
     }
-    if (output) writeFileSync(join(output, instrumentId + suffix + '-' + sampleRate + '.json'), JSON.stringify(report));
+    reports.push({ instrumentId, sampleRate, summary, ...(comparison && { comparison }) });
+    if (output) writeFileSync(join(output, filename), JSON.stringify(report));
   }
   const result = { engine: browser ?? 'node', reports };
   if (output) writeFileSync(join(output, midi === undefined ? 'summary.json' : ids[0] + suffix + '-summary.json'), JSON.stringify(result, null, 2) + '\n');

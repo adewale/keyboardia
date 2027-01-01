@@ -322,6 +322,28 @@ takes reachable by the sequencer's deterministic voice IDs. Holding the takes
 constant across a sweep separates changes in playing strength from a change
 of recording. Keys with one layer exercise the filter bypass at 89 and 90.
 
+Every adjacent key pair must have matched strikes. At a change from two
+layers to one, the audit also plays the single-layer key across its neighbor's
+velocity range. These `neighborReference` rows add 20 strikes for French
+horn (MIDI 70–71) and 26 for flute (94–95) per rate. They count toward
+level and peak checks and stay out of blend estimates.
+
+To check a gain change, run the same audit version against both banks.
+
+```sh
+npm run --silent audit:velocity-bank -- --bank-root /path/to/previous/instruments --output /tmp/before flute french-horn
+npm run --silent audit:velocity-bank -- --compare /tmp/before --output /tmp/after flute french-horn
+```
+
+`--compare` includes `--check`. It requires the same engine and, for browser
+runs, the same browser version. Rates, keys, roots, splits, takes and
+velocities must match. Both runs must contain valid velocity arcs.
+It rejects any new neighboring step of at least 3 dB in mono or stereo,
+a larger worst step, or less peak
+headroom at played or unity gain. Peak and worst-step comparisons allow
+0.001 dB of rounding error. The comparison covers the measured velocities
+and dry voices. It does not measure the master mix.
+
 The catalog check requires each increment in note strength to raise both
 stereo and mono RMS by less than 3 dB over the first 650 ms. Neither channel
 may reach full scale at the played velocity. A 3 dB jump would nearly double

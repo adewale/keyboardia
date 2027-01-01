@@ -29,6 +29,69 @@ it('keeps a single-layer bypass separate from the band around each velocity boun
   expect(new Set(kick.map(s => s.lowerVariant))).toEqual(new Set([0, 1, 2, 3]));
 });
 
+it.each([
+  ['french-horn', 70, 80, 71, 20],
+  ['flute', 94, 76, 64, 26],
+] as const)('covers %s at the transition from layered to single-layer keys', (id, midi, split, first, count) => {
+  const manifest = bank(id);
+  const sweeps = planDynamicTransitions(manifest);
+  const extra = sweeps.filter(s => s.neighborReference);
+  expect(extra).toHaveLength(1);
+  expect(extra[0]).toMatchObject({ midi: midi + 1, split, first });
+  expect(extra[0].ids).toHaveLength(count);
+  const ids = sweeps.flatMap(s => s.ids);
+  expect(new Set(ids).size).toBe(ids.length);
+  expect(planDynamicTransitions(manifest, midi + 1)).toEqual(sweeps.filter(s => s.midi === midi + 1 && s.split === null));
+});
+
+it.each([
+  ['french-horn', 70, 67, 74, 20, 7.6, -2.8],
+  ['flute', 94, 93, 96, 26, 3.7, -0.65],
+] as const)('measures the %s change of register at matched velocities, apart from the bypass', async (
+  id, midi, fromRoot, toRoot, count, limit, trim,
+) => {
+  const manifest = bank(id);
+  manifest.playableRange = { min: midi, max: midi + 1 };
+  manifest.samples = manifest.samples.filter(s => s.note === fromRoot || s.note === toRoot);
+  const directory = mkdtempSync(join(tmpdir(), 'register-step-'));
+  try {
+    for (const sample of manifest.samples) {
+      copyFileSync(join('public/instruments', id, sample.file!), join(directory, sample.file!));
+    }
+    const render = async (rate: number) => {
+      writeFileSync(join(directory, 'manifest.json'), JSON.stringify(manifest));
+      return measureDynamicTransitions(id, rate, directory);
+    };
+    const high = manifest.samples.find(s => s.note === toRoot)!;
+    const calibrated = high.gainDb!;
+    for (const rate of [44100, 48000]) {
+      high.gainDb = calibrated;
+      const report = await render(rate);
+      const { rows, summary, velocityBlend } = report;
+      checkVelocityBankReport(report);
+      expect(summary).toMatchObject({
+        notes: 2, sweeps: 3, referenceSweeps: 1, bypassSweeps: 1, renders: count * 2 + 2,
+        adjacentKeyPairs: 1, adjacentNoteComparisons: count,
+        worstAdjacentNote: { fromMidi: midi, toMidi: midi + 1, fromRoot, toRoot },
+      });
+      expect(summary.maxAdjacentNoteStepDb).toBeLessThan(limit);
+      expect(summary.maxAdjacentStereoStepDb).toBeLessThan(limit);
+      expect(Object.keys(velocityBlend)).toEqual([String(fromRoot)]);
+      const partial = rows.filter(row => !row.neighborReference);
+      expect(() => checkVelocityBankReport({
+        ...report, rows: partial, summary: summarizeDynamicTransitions(partial),
+      })).toThrow(/Missing adjacent-key/);
+
+      high.gainDb = calibrated - trim;
+      const control = await render(rate);
+      expect(control.summary.maxAdjacentNoteStepDb).toBeCloseTo(summary.maxAdjacentNoteStepDb! - trim, 3);
+      expect(control.summary.maxAdjacentStereoStepDb).toBeCloseTo(summary.maxAdjacentStereoStepDb! - trim, 3);
+    }
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 it('rejects a velocity gap or overlapping blends instead of comparing contaminated endpoints', () => {
   const manifest = bank('clarinet');
   const middle = manifest.samples.find(s => s.velocityMin === 56)!;

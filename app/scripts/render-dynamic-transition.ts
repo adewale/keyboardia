@@ -36,6 +36,8 @@ interface Sweep {
   midi: number;
   root: number;
   split: number | null;
+  /** A single-layer key measured at its neighbor's split, not a blend. */
+  neighborReference?: true;
   variant: number;
   lowerVariant: number;
   upperVariant: number;
@@ -154,14 +156,14 @@ interface Layer {
  * powers of two, FNV's low bits are permuted by each suffix, so only the
  * larger variant count is reachable. Otherwise require the full product.
  */
-function variantPairs(midi: number, lower: Layer, upper: Layer, length: number) {
+function variantPairs(midi: number, lower: Layer, upper: Layer, length: number, prefix = 'sweep-') {
   const a = lower.variants, b = upper.variants;
   const required = lower === upper || ((a & (a - 1)) === 0 && (b & (b - 1)) === 0)
     ? Math.max(a, b) : a * b;
   const pairs = new Map<number, { lowerVariant: number; upperVariant: number; ids: string[] }>();
   let full = 0;
   for (let seed = 0; seed < 100_000 && full < required; seed++) {
-    const id = 'sweep-' + midi + '-' + lower.max + '-' + seed;
+    const id = prefix + midi + '-' + lower.max + '-' + seed;
     const lowerVariant = stableSelectionIndex(id + ':' + lower.key, a);
     const upperVariant = stableSelectionIndex(id + ':' + upper.key, b);
     const key = lowerVariant * b + upperVariant;
@@ -187,6 +189,7 @@ export function planDynamicTransitions(manifest: InstrumentManifest, onlyMidi?: 
   }
   const roots = [...new Set(samples.map(s => s.note))];
   const plan: Sweep[] = [];
+  const singleLayers = new Map<number, { root: number; layer: Layer }>();
   for (let midi = onlyMidi ?? playableRange.min; midi <= (onlyMidi ?? playableRange.max); midi++) {
     const root = nearestSampleNote(roots, midi);
     if (root === undefined) throw Error('Missing root at MIDI ' + midi);
@@ -203,6 +206,7 @@ export function planDynamicTransitions(manifest: InstrumentManifest, onlyMidi?: 
     }
     const zones = [...layers.values()].sort((a, b) => a.min - b.min);
     if (zones[0].min > 1 || zones.at(-1)!.max !== 127) throw Error('Incomplete velocity map at MIDI ' + midi);
+    if (zones.length === 1) singleLayers.set(midi, { root, layer: zones[0] });
     for (let i = 0; i < Math.max(1, zones.length - 1); i++) {
       const lower = zones[i], upper = zones[i + 1] ?? lower;
       const split = upper === lower ? null : lower.max;
@@ -220,7 +224,26 @@ export function planDynamicTransitions(manifest: InstrumentManifest, onlyMidi?: 
       });
     }
   }
-  return plan;
+  // A bypass-only sweep cannot show how loud the first single-layer note
+  // is against the last layered note at soft velocities. Render a matched
+  // reference on either side without replacing the independent bypass test.
+  const references: Sweep[] = [];
+  const seen = new Set<string>();
+  for (const sweep of plan) {
+    if (sweep.split === null || sweep.variant !== 0) continue;
+    for (const midi of [sweep.midi - 1, sweep.midi + 1]) {
+      const single = singleLayers.get(midi);
+      const key = midi + '/' + sweep.split;
+      if (!single || seen.has(key)) continue;
+      seen.add(key);
+      const { root, layer } = single;
+      const prefix = 'reference-' + sweep.split + '-';
+      variantPairs(midi, layer, layer, sweep.ids.length, prefix).forEach((pair, variant) => {
+        references.push({ midi, root, split: sweep.split, first: sweep.first, neighborReference: true, variant, ...pair });
+      });
+    }
+  }
+  return plan.concat(references).sort((a, b) => a.midi - b.midi);
 }
 
 /** Keep each split and take pairing separate on multilevel banks. */
@@ -229,10 +252,10 @@ function describeVelocityBlend(rows: readonly Row[]) {
     values.sort((a, b) => a - b);
     return Number(((values[Math.floor((values.length - 1) / 2)] + values[Math.floor(values.length / 2)]) / 2).toFixed(3));
   };
-  const simple = new Set(rows.filter(r => r.split !== null).map(r => r.split)).size === 1 && rows.every(r => r.variant === 0);
+  const blends = rows.filter(r => r.split !== null && !r.neighborReference);
+  const simple = new Set(blends.map(r => r.split)).size === 1 && blends.every(r => r.variant === 0);
   const groups = new Map<string, Row[]>();
-  for (const r of rows) {
-    if (r.split === null) continue;
+  for (const r of blends) {
     const key = simple ? String(r.root) : [r.root, r.split, r.lowerVariant, r.upperVariant].join('/');
     const group = groups.get(key) ?? [];
     group.push(r);
@@ -244,11 +267,12 @@ function describeVelocityBlend(rows: readonly Row[]) {
   }]));
 }
 
-export function summarizeDynamicTransitions(rows: readonly Row[]) {
+/** Match pitches by split, take and velocity, independently of report totals. */
+export function adjacentNoteSteps(rows: readonly Row[]) {
   if (!rows.length) throw new Error('No velocity measurements');
   const neighbors = new Map<string, Row>();
   const signatures = new Map<string, number>();
-  const noteSteps: number[] = [];
+  const noteSteps = [];
   for (const row of rows) {
     // A shared endpoint can legitimately repeat at the same pitch. The
     // same exact PCM statistics at a different pitch indicate a stale
@@ -265,14 +289,25 @@ export function summarizeDynamicTransitions(rows: readonly Row[]) {
     // An ordinal position need not refer to the same lower/upper pair.
     const key = [row.split, row.lowerVariant, row.upperVariant].join('/');
     const previous = neighbors.get(key);
-    if (previous && previous.midi === row.midi - 1) {
+    if (previous && previous.midi === row.midi - 1 && !(previous.neighborReference && row.neighborReference)) {
       for (const p of row.points) {
         const neighbor = previous.points.find(n => n.velocity === p.velocity);
-        if (neighbor) noteSteps.push(Math.abs(p.rmsDb - neighbor.rmsDb));
+        if (!neighbor) continue;
+        noteSteps.push({
+          fromMidi: previous.midi, toMidi: row.midi, fromRoot: previous.root, toRoot: row.root,
+          velocity: p.velocity, split: row.split, lowerVariant: row.lowerVariant, upperVariant: row.upperVariant,
+          monoDb: Math.abs(p.rmsDb - neighbor.rmsDb),
+          stereoDb: Math.abs(p.stereoRmsDb - neighbor.stereoRmsDb),
+        });
       }
     }
     neighbors.set(key, row);
   }
+  return noteSteps;
+}
+
+export function summarizeDynamicTransitions(rows: readonly Row[]) {
+  const noteSteps = adjacentNoteSteps(rows);
   const steps = rows.flatMap(({ midi, points }) => points.slice(1).map((next, i) => {
     const prev = points[i];
     return {
@@ -288,10 +323,13 @@ export function summarizeDynamicTransitions(rows: readonly Row[]) {
   const bodies = steps.flatMap(s => s.body === null ? [] : [s.body]);
   const peaks = rows.flatMap(r => r.points.map(p => p.peakDbfs));
   const inversions = steps.filter(s => s.rms < 0);
+  const worstMono = noteSteps.length ? noteSteps.reduce((a, b) => a.monoDb >= b.monoDb ? a : b) : null;
+  const worstStereo = noteSteps.length ? noteSteps.reduce((a, b) => a.stereoDb >= b.stereoDb ? a : b) : null;
   return {
     notes: new Set(rows.map(r => r.midi)).size,
     sweeps: rows.length,
     bypassSweeps: rows.filter(row => row.split === null).length,
+    referenceSweeps: rows.filter(row => row.neighborReference).length,
     renders: rows.length + steps.length,
     invertedNotes: new Set(inversions.map(s => s.midi)).size,
     inversions: inversions.length,
@@ -302,7 +340,14 @@ export function summarizeDynamicTransitions(rows: readonly Row[]) {
     minStereoStepDb: Math.min(...steps.map(s => s.stereo)),
     maxStepDb: Math.max(...steps.map(s => s.rms)),
     maxStereoStepDb: Math.max(...steps.map(s => s.stereo)),
-    maxAdjacentNoteStepDb: noteSteps.length ? Math.max(...noteSteps) : null,
+    adjacentKeyPairs: new Set(noteSteps.map(s => s.toMidi)).size,
+    adjacentNoteComparisons: noteSteps.length,
+    adjacentNoteStepsAtLeast3Db: noteSteps.filter(s => s.monoDb >= 3).length,
+    adjacentStereoStepsAtLeast3Db: noteSteps.filter(s => s.stereoDb >= 3).length,
+    maxAdjacentNoteStepDb: worstMono?.monoDb ?? null,
+    maxAdjacentStereoStepDb: worstStereo?.stereoDb ?? null,
+    worstAdjacentNote: worstMono,
+    worstAdjacentStereo: worstStereo,
     maxDipDb: Math.max(...rows.map(({ points }) =>
       Math.min(points[0].rmsDb, points.at(-1)!.rmsDb) - Math.min(...points.map(p => p.rmsDb)))),
     minAttackStepDb: Math.min(...steps.map(s => s.attack)),
@@ -379,6 +424,7 @@ export async function renderDynamicTransitions(
         if (points.length === sweep.ids.length) {
           rows.push({
             midi: sweep.midi, root: sweep.root, split: sweep.split, variant: sweep.variant,
+            ...(sweep.neighborReference ? { neighborReference: true as const } : {}),
             lowerVariant: sweep.lowerVariant, upperVariant: sweep.upperVariant,
             points, ...arc.metrics(),
             levelRatio: 10 ** ((point.unityDb - points[0].unityDb) / 20),
