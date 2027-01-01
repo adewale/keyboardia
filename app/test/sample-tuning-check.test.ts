@@ -13,6 +13,7 @@ interface Mapping {
   note: number;
   file: string;
   gainDb?: number;
+  velocityMin?: number;
   tuneCents?: number;
 }
 
@@ -24,7 +25,7 @@ describe.each([44100, 48000])('delivered take exchanges at %i Hz', rate => {
     const decoder = new OfflineAudioContext(1, 1, rate);
     const folder = join('public/instruments', id);
     const text = readFileSync(join(folder, 'manifest.json'), 'utf8');
-    const { bank, byNoteDb } = beforeRootTrims(id, text);
+    const { bank, trimFor } = beforeRootTrims(id, text);
     const { samples } = JSON.parse(text) as { samples: Mapping[] };
     const selected = samples.filter(s => s.file === replacement);
     expect(selected).toHaveLength(1);
@@ -47,7 +48,7 @@ describe.each([44100, 48000])('delivered take exchanges at %i Hz', rate => {
       { instrumentId: id, instrumentName: id, file: replacement, pitched: false, note },
       await renderSampleGain(delivered.rendered, gainDb),
     );
-    expect(played.activeRmsDb - delivered.level).toBeCloseTo(byNoteDb[note] ?? 0, 3);
+    expect(played.activeRmsDb - delivered.level).toBeCloseTo(trimFor(selected[0]), 3);
     expect(delivered.pitch.confidence).toBeGreaterThanOrEqual(0.65);
     expect(Math.abs(delivered.pitch.rawCents ?? Infinity)).toBeLessThanOrEqual(10);
     for (const [i, { cents }] of delivered.windows.entries()) {

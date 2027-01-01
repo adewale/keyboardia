@@ -38,6 +38,47 @@ stays at one. The Martin HD28 in Discord-SFZ-GM-Bank at `7a9c478` has
 the same vl3_rr2 dynamic. The other regional sets use different instruments.
 No listening preference is inferred from these measurements.
 
+## Single-layer dynamics
+
+Use `npm run analyze:velocity` to distinguish recorded dynamics from
+round-robin takes. For example, the acoustic snare has four velocity
+layers with four takes each. At steel pan roots 72–83, two bands share the
+same recordings, leaving four distinct sets of takes at those roots.
+
+The Martin guitar and Kenyan kalimba recordings have different balances
+between the initial pluck and the decay. Comparing only velocities 89 and
+90 missed jumps at softer strikes. The full sweep renders all 127 nonzero
+MIDI velocities at every playable pitch at 44.1 and 48 kHz. To compare
+the current banks with a previous checkout, run these commands in `app/`.
+
+```sh
+npm run audit:velocity-bank -- --full-velocity --bank-root /path/to/previous/app/public/instruments --output /tmp/single-before acoustic-guitar kalimba
+npm run audit:velocity-bank -- --full-velocity --compare /tmp/single-before --output /tmp/single-after acoustic-guitar kalimba
+```
+
+Add the same `--browser chromium` or `--browser webkit` to both commands,
+using separate output directories per engine. A single key can be isolated
+with `--midi` and one bank ID. Filenames contain `-full-velocity`. Only
+single-layer keys qualify. Their moving low-pass filter changes waveform
+continuously, so each adjacent velocity must stay within 0.05 radians of
+its predecessor. The ordinary two-take crossfade test measures deviation
+from the shortest arc between the two endpoint recordings.
+
+Full sweeps compare peak headroom and every adjacent-key pair in mono
+and stereo. The dry voices precede track gain and limiting. Some hard
+strikes already exceed 0 dBFS there. A matched comparison rejects new
+full-scale crossings and still requires absolute headroom at 89 and 90.
+Adding `--check` requires every dry strike below full scale, which exposes
+those existing peaks. Use the master-output tests to assess the final mix.
+
+The expression receipt records gain corrections on 11 guitar roots and
+seven kalimba roots. Some neighboring notes still differ by 3 dB in the
+125 ms attack or the remaining body. For example, guitar MIDI 50 to 51
+has a roughly 3 dB louder attack and a 3.3 dB quieter body. The two
+differences span more than 6 dB. A shared gain cannot put both below
+3 dB. The same constraint applies at kalimba root pairs 63–66, 66–68,
+73–75 and 75–78. The original takes and envelopes are unchanged.
+
 ## Reproduce the measurements
 
 From `app/`, with locked dependencies, FFmpeg and Playwright browsers installed,

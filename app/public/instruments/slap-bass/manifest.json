@@ -20,42 +20,42 @@
       "file": "32-soft.mp3",
       "velocityMin": 0,
       "velocityMax": 60,
-      "gainDb": -1.014
+      "gainDb": -0.558
     },
     {
       "note": 32,
       "file": "slap-gs1.mp3",
       "velocityMin": 61,
       "velocityMax": 127,
-      "gainDb": 1.505
+      "gainDb": 1.961
     },
     {
       "note": 38,
       "file": "38-soft.mp3",
       "velocityMin": 0,
       "velocityMax": 60,
-      "gainDb": -0.929
+      "gainDb": -1.631
     },
     {
       "note": 38,
       "file": "slap-d2.mp3",
       "velocityMin": 61,
       "velocityMax": 127,
-      "gainDb": 1.505
+      "gainDb": 2.186
     },
     {
       "note": 40,
       "file": "40-soft.mp3",
       "velocityMin": 0,
       "velocityMax": 60,
-      "gainDb": -3.576
+      "gainDb": -2.972
     },
     {
       "note": 40,
       "file": "slap-e2.mp3",
       "velocityMin": 61,
       "velocityMax": 127,
-      "gainDb": 1.155,
+      "gainDb": 0.468,
       "tuneCents": -57
     },
     {
@@ -106,14 +106,14 @@
       "file": "69-soft.mp3",
       "velocityMin": 0,
       "velocityMax": 60,
-      "gainDb": -6.439
+      "gainDb": -8.02
     },
     {
       "note": 69,
       "file": "slap-a4.mp3",
       "velocityMin": 61,
       "velocityMax": 127,
-      "gainDb": 1.505
+      "gainDb": 1.07
     }
   ],
   "velocityCrossfade": 24,

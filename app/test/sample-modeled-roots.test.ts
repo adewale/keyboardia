@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
+import { beforeRootTrims } from '../scripts/expression-calibration';
 import receipt from '../sample-pipeline/remediation-receipts/modeled-roots.json';
 import { verifyModeledRoots } from '../scripts/sample-modeled-roots';
 import { sha256File } from '../scripts/sample-quality-baseline-core';
@@ -91,11 +92,16 @@ describe.each([44100, 48000])('spectral extensions at %i Hz', rate => {
 
     const donor = samples.find(s => s.file === source && s.note === row.sourceNote)!;
     const { metrics: old, mono: original } = await measure(donor);
-    const { metrics: m, mono } = await measure(samples.find(s => s.file === file && s.note === note)!);
+    const target = samples.find(s => s.file === file && s.note === note)!;
+    const { metrics: m, mono } = await measure(target);
     expect(classifySampleIssues(m)).toEqual([]);
     expect(m.channels).toBe(old.channels);
     expect(m.channels).toBe(row.channels);
-    expect(Math.abs(m.rmsDb + m.playbackGainDb - old.rmsDb - old.playbackGainDb)).toBeLessThan(0.1);
+    // The modeled strike must still match its donor within 0.1 dB before
+    // any independently verified key and velocity adjustments are applied.
+    const { trimFor } = beforeRootTrims(id, readFileSync(path.join('public/instruments', id, 'manifest.json'), 'utf8'));
+    const deliveredDelta = m.rmsDb + m.playbackGainDb - old.rmsDb - old.playbackGainDb;
+    expect(Math.abs(deliveredDelta - (trimFor(target) - trimFor(donor)))).toBeLessThan(0.1);
     if (old.channels === 2) {
       expect(Math.abs(m.stereo!.correlation - old.stereo!.correlation)).toBeLessThan(0.05);
     }

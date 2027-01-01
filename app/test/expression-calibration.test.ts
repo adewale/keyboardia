@@ -33,3 +33,14 @@ it('reverses a common root trim across every velocity layer and take before chec
   Object.assign(trims, { 36: -3 });
   expect(() => verifyExpressionCalibration(undefined, changes)).toThrow(/invalid root trim/);
 });
+
+it('reverses the same correction on all takes of a velocity layer without touching neighboring layers', () => {
+  const changes = structuredClone(receipt);
+  const bass = changes.instruments.find(item => item.id === 'finger-bass')!;
+  const corrections = bass.layerTrims!.byNoteAndVelocityDb;
+  expect(corrections['21:0']).not.toBe(corrections['21:33']);
+  Object.assign(corrections, { '21:0': -.5 });
+  expect(() => verifyExpressionCalibration(undefined, changes)).toThrow(/manifest before layer trims/);
+  Object.assign(corrections, { '21:0': -3 });
+  expect(() => verifyExpressionCalibration(undefined, changes)).toThrow(/invalid layer trim/);
+});

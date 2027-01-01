@@ -266,3 +266,45 @@ it('requires a single explicit instrument and a playable integer MIDI key', asyn
   await expect(measureVelocityBank(['--midi', '60.5', 'flute'])).rejects.toThrow(/--midi/);
   await expect(measureVelocityBank(['--midi', '22', 'acoustic-snare'])).rejects.toThrow(/outside playable range/);
 });
+
+it('renders every playable velocity for single-layer keys and keeps the normal bypass reports intact', async () => {
+  const output = mkdtempSync(join(tmpdir(), 'velocity-dense-'));
+  try {
+    const args = ['--full-velocity', '--midi', '56', 'kalimba'];
+    const results = await measureVelocityBank([...args, '--output', output]);
+    expect(readdirSync(output).sort()).toEqual([
+      'kalimba-full-velocity-midi-56-44100.json', 'kalimba-full-velocity-midi-56-48000.json',
+      'kalimba-full-velocity-midi-56-summary.json',
+    ]);
+    for (const { sampleRate, summary } of results.reports) {
+      expect(summary).toMatchObject({ fullVelocity: true, notes: 1, renders: 127 });
+      expect(summary.minStepDb).toBeGreaterThan(0);
+      const report: Parameters<typeof compareVelocityBankReports>[0] =
+        JSON.parse(readFileSync(join(output, 'kalimba-full-velocity-midi-56-' + sampleRate + '.json'), 'utf8'));
+      expect(report.rows[0].points.map(p => p.velocity)).toEqual(Array.from({ length: 127 }, (_, i) => i + 1));
+      // The dry voice can exceed full scale before track and master gain.
+      // Standalone checks must still expose this. A matched comparison
+      // rejects any *new* crossing, even below the old worst peak.
+      const overloaded = structuredClone(report);
+      overloaded.rows[0].points[126].peakDbfs = 1;
+      overloaded.summary.maxPeakDbfs = 1;
+      expect(() => checkVelocityBankReport(overloaded)).toThrow(/peak outside limits/);
+      expect(compareVelocityBankReports(report, report).peakHeadroomChangeDb).toEqual(0);
+      const clipped = structuredClone(overloaded);
+      clipped.rows[0].points[0].peakDbfs = .1;
+      expect(() => compareVelocityBankReports(overloaded, clipped)).toThrow(/New full-scale/);
+      const interrupted = structuredClone(report);
+      interrupted.rows[0].minAdjacentCorrelation = .9;
+      expect(() => compareVelocityBankReports(report, interrupted)).toThrow(/interrupted/);
+      const missing = structuredClone(report);
+      missing.rows[0].points.pop();
+      expect(() => compareVelocityBankReports(missing, missing)).toThrow(/interrupted/);
+    }
+    const matched = await measureVelocityBank([...args, '--compare', output]);
+    expect(matched.reports.map(r => r.comparison?.peakHeadroomChangeDb)).toEqual([0, 0]);
+    await expect(measureVelocityBank(['--full-velocity'])).rejects.toThrow(/explicit/);
+    await expect(measureVelocityBank(['--full-velocity', 'alto-sax'])).rejects.toThrow(/single layer/);
+  } finally {
+    rmSync(output, { recursive: true, force: true });
+  }
+}, 60_000);

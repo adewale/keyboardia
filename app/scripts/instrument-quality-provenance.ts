@@ -13,6 +13,7 @@ const EVALUATOR_SOURCE_RELATIVE_PATHS = [
   'scripts/audit-instrument-quality.ts',
   'scripts/instrument-quality-provenance.ts',
   'scripts/instrument-quality-rubric.ts',
+  'scripts/instrument-velocity-coverage.ts',
   'scripts/instrument-quality-profiles.ts',
   'scripts/instrument-quality-matrix.ts',
   'scripts/instrument-quality-matrix-cli.ts',

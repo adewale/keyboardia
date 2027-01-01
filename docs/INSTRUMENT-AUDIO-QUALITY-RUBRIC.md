@@ -92,17 +92,28 @@ because it exposes more source material:
 | 1 | hot peak, residual leading silence |
 | 2 | unknown future review code (fail-visible default) |
 
-The current role targets are deliberately small and attainable:
+Run `npm run analyze:velocity` from `app/` to see layer counts for the same
+default articulation the player selects. Each velocity band selects one or
+more takes. Alternate takes within a band contribute to the round-robin
+count. Two bands that select identical sets of recording bytes contribute
+one layer, even when filenames or take order differ. For instance, the
+steel pan reuses the same takes at velocities 65–88 and 89–112 on roots
+72–83. File hashes catch byte-identical aliases. Only source records can
+establish whether distinct files capture different playing strengths.
 
-- three velocity layers and two same-layer takes for acoustic kick, snare,
-  hats, ride, and crash;
-- two layers for piano, mallets, guitars, basses, sax, horn, and strings;
-- two same-layer takes for finger bass and steel drums;
-- no variation penalty for deliberate fixed 808/electronic one-shots,
-  sustained Hammond, vinyl texture, or synthesized voices.
+The ranking uses median layers per root. Both reports also list individual
+roots below the role target, including flute 96 and French horn 74 and 77.
+These isolated shortfalls leave the instrument's median score unchanged.
 
-Adding samples is not automatically an improvement. Targets identify a
-measurable expressive-coverage gap; a candidate still needs blinded A/B review.
+- Acoustic kick, snare, hats, ride and crash target three velocity layers
+  and two takes per band. Brushes snare and clarinet target three layers.
+- Piano, mallets, guitars, basses, sax, flute, horn and strings target two
+  layers. Finger bass and steel drums also target two takes per band.
+- Fixed 808 one-shots, Hammond, harp, vinyl and synthesized voices have no
+  velocity-layer penalty.
+
+Targets identify measurable coverage gaps. Judging whether a listener
+prefers a new performance still requires blinded A/B review.
 
 Priority bands are: critical `>=40`, high `>=25`, medium `>=12`, low `>0`, and
 baseline `0`. Sorting is score descending, weaker evidence first, then stable

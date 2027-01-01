@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import manifest from '../public/instruments/kalimba/manifest.json';
 import recipe from '../sample-pipeline/kalimba-source.json';
+import { beforeRootTrims } from '../scripts/expression-calibration';
 import { kalimbaOffset, verifyKalimbaDelivery } from '../scripts/kalimba-sample';
 import { estimateModalEvidence } from '../scripts/modal-pitch-evidence';
 import { analyzeDecodedSampleWithMono, classifySampleIssues, estimateModalPitch, mixToMono } from '../scripts/sample-quality-core';
@@ -19,7 +20,12 @@ function deviations(pcm: Float32Array, rate: number, note: number) {
 describe('VCSL Kenya kalimba D♯4', () => {
   it('binds both deliveries and limits the rate change to the transient', () => {
     verifyKalimbaDelivery();
-    expect(manifest.samples.find(s => s.note === recipe.note)).toEqual({ note: 63, file: 'Ds4.mp3', gainDb: -2.65 });
+    const text = readFileSync('public/instruments/kalimba/manifest.json', 'utf8');
+    const { bank, trimFor } = beforeRootTrims(manifest.id, text);
+    const original = bank.samples.find(s => s.note === recipe.note)!;
+    expect(original).toEqual({ note: 63, file: 'Ds4.mp3', gainDb: -2.65 });
+    expect(trimFor(original)).toBe(-.35);
+    expect(manifest.samples.find(s => s.note === recipe.note)).toEqual({ ...original, gainDb: -3 });
     expect(kalimbaOffset(0.005)).toBe(recipe.sustainCents);
     expect(kalimbaOffset(0.680)).toBe(recipe.sustainCents);
     let largestStep = 0;

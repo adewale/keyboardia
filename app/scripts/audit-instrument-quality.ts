@@ -16,6 +16,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { median, measureVelocityCoverage, VELOCITY_LAYER_TARGETS } from './instrument-velocity-coverage';
 import { INSTRUMENT_GROUPS } from '../src/shared/instrument-catalog';
 import { getSourceCalibration } from '../src/audio/source-calibration';
 import {
@@ -128,6 +129,7 @@ interface ManifestSample {
   file: string;
   velocityMin?: number;
   velocityMax?: number;
+  articulation?: string;
   roundRobinGroup?: string;
   roundRobinIndex?: number;
 }
@@ -146,6 +148,8 @@ interface ManifestCoverage {
   maxRootDistanceSemitones: number | null;
   medianVelocityLayers: number;
   medianRoundRobins: number;
+  underTargetRoots: number[];
+  reusedVelocityBands: number;
 }
 
 interface RankedInstrument {
@@ -171,6 +175,8 @@ interface RankedInstrument {
     maxRootDistanceSemitones: number | null;
     medianVelocityLayers: number | null;
     medianRoundRobins: number | null;
+    underTargetRoots: number[];
+    reusedVelocityBands: number;
     issueCount: number;
     issueCodes: Record<string, number>;
   } | null;
@@ -201,30 +207,6 @@ interface AuditProvenance {
   browser: BrowserIdentity | null;
   sampleRates: number[];
 }
-
-const VELOCITY_LAYER_TARGETS: Readonly<Record<string, number>> = Object.freeze({
-  'acoustic-kick': 3,
-  'acoustic-snare': 3,
-  'acoustic-hihat-closed': 3,
-  'acoustic-hihat-open': 3,
-  'acoustic-ride': 3,
-  'acoustic-crash': 3,
-  'brushes-snare': 3,
-  piano: 2,
-  vibraphone: 2,
-  marimba: 2,
-  kalimba: 2,
-  'steel-drums': 2,
-  'acoustic-guitar': 2,
-  'clean-guitar': 2,
-  'finger-bass': 2,
-  'slap-bass': 2,
-  'alto-sax': 2,
-  flute: 2,
-  clarinet: 3,
-  'french-horn': 2,
-  'string-section': 2,
-});
 
 const ROUND_ROBIN_TARGETS: Readonly<Record<string, number>> = Object.freeze({
   'acoustic-kick': 2,
@@ -895,33 +877,15 @@ function finiteRound(value: number | null, digits = 1): number | null {
   return value !== null && Number.isFinite(value) ? Number(value.toFixed(digits)) : null;
 }
 
-function median(values: readonly number[]): number {
-  if (values.length === 0) return 0;
-  const sorted = [...values].sort((left, right) => left - right);
-  const middle = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 0
-    ? (sorted[middle - 1] + sorted[middle]) / 2
-    : sorted[middle];
-}
-
 function manifestFor(instrumentId: string): InstrumentManifest | null {
   const pathname = path.join(MANIFEST_ROOT, instrumentId, 'manifest.json');
   return readJson<InstrumentManifest>(pathname);
 }
 
 function manifestCoverage(manifest: InstrumentManifest): ManifestCoverage {
-  const roots = [...new Set(manifest.samples.map(sample => sample.note))].sort((left, right) => left - right);
   const files = new Set(manifest.samples.map(sample => sample.file));
-  const velocityLayersByRoot = new Map<number, Set<string>>();
-  const takesByLayer = new Map<string, number>();
-  for (const sample of manifest.samples) {
-    const layer = `${sample.velocityMin ?? 0}-${sample.velocityMax ?? 127}`;
-    const layers = velocityLayersByRoot.get(sample.note) ?? new Set<string>();
-    layers.add(layer);
-    velocityLayersByRoot.set(sample.note, layers);
-    const layerKey = `${sample.note}:${layer}`;
-    takesByLayer.set(layerKey, (takesByLayer.get(layerKey) ?? 0) + 1);
-  }
+  const velocity = measureVelocityCoverage(manifest, MANIFEST_ROOT);
+  const { roots } = velocity;
 
   let maxRootDistanceSemitones: number | null = null;
   if (
@@ -941,8 +905,10 @@ function manifestCoverage(manifest: InstrumentManifest): ManifestCoverage {
     fileCount: files.size,
     rootCount: roots.length,
     maxRootDistanceSemitones,
-    medianVelocityLayers: median([...velocityLayersByRoot.values()].map(layers => layers.size)),
-    medianRoundRobins: median([...takesByLayer.values()]),
+    medianVelocityLayers: velocity.medianVelocityLayers,
+    medianRoundRobins: velocity.medianRoundRobins,
+    underTargetRoots: velocity.underTargetRoots,
+    reusedVelocityBands: velocity.reusedVelocityBands,
   };
 }
 
@@ -1012,8 +978,8 @@ function improvementsFor(
   if (coverage && coverage.maxRootDistanceSemitones !== null && coverage.maxRootDistanceSemitones > 4) {
     improvements.push(`add roots or narrow the range so repitching stays within 4 semitones (now ${coverage.maxRootDistanceSemitones})`);
   }
-  if (coverage && coverage.medianVelocityLayers < targetVelocityLayers) {
-    improvements.push(`record/map genuine dynamics to reach ${targetVelocityLayers} velocity layers (median now ${coverage.medianVelocityLayers})`);
+  if (coverage?.underTargetRoots.length) {
+    improvements.push(`record/map genuine dynamics to reach ${targetVelocityLayers} velocity layers (median now ${coverage.medianVelocityLayers}) at MIDI roots ${coverage.underTargetRoots.join(', ')}`);
   }
   if (coverage && coverage.medianRoundRobins < targetRoundRobins) {
     improvements.push(`add alternate takes to reach ${targetRoundRobins} round robins per mapped layer (median now ${coverage.medianRoundRobins})`);
@@ -1324,6 +1290,8 @@ function main(): void {
         maxRootDistanceSemitones: coverage.maxRootDistanceSemitones,
         medianVelocityLayers: coverage.medianVelocityLayers,
         medianRoundRobins: coverage.medianRoundRobins,
+        underTargetRoots: coverage.underTargetRoots,
+        reusedVelocityBands: coverage.reusedVelocityBands,
         issueCount: sampleIssues.length,
         issueCodes: codeCounts,
       } : null,

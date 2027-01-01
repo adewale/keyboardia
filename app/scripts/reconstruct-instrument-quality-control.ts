@@ -35,6 +35,7 @@ export const CONTROL_EVALUATOR_OVERLAY_PATHS = Object.freeze([
   'app/scripts/audit-instrument-quality.ts',
   'app/scripts/instrument-quality-provenance.ts',
   'app/scripts/instrument-quality-rubric.ts',
+  'app/scripts/instrument-velocity-coverage.ts',
   'app/scripts/instrument-quality-profiles.ts',
   'app/scripts/instrument-quality-matrix.ts',
   'app/scripts/instrument-quality-matrix-cli.ts',

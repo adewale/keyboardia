@@ -21,27 +21,28 @@
       "file": "modeled-38-F2-pp.mp3",
       "velocityMin": 0,
       "velocityMax": 50,
-      "gainDb": 0.45
+      "gainDb": 0.252
     },
     {
       "note": 38,
       "file": "modeled-38-F2-mf.mp3",
       "velocityMin": 51,
       "velocityMax": 100,
-      "gainDb": 0.45
+      "gainDb": -0.021
     },
     {
       "note": 38,
       "file": "modeled-38-F2-ff.mp3",
       "velocityMin": 101,
       "velocityMax": 127,
-      "gainDb": 1.88
+      "gainDb": 1.682
     },
     {
       "note": 41,
       "file": "F2-pp.mp3",
       "velocityMin": 0,
-      "velocityMax": 50
+      "velocityMax": 50,
+      "gainDb": 1.284
     },
     {
       "note": 41,
@@ -81,19 +82,21 @@
       "file": "G3-pp.mp3",
       "velocityMin": 0,
       "velocityMax": 50,
-      "gainDb": -1.8
+      "gainDb": -2.473
     },
     {
       "note": 55,
       "file": "G3-mf.mp3",
       "velocityMin": 51,
-      "velocityMax": 100
+      "velocityMax": 100,
+      "gainDb": 0.71
     },
     {
       "note": 55,
       "file": "G3-ff.mp3",
       "velocityMin": 101,
-      "velocityMax": 127
+      "velocityMax": 127,
+      "gainDb": -0.352
     },
     {
       "note": 59,
@@ -118,14 +121,14 @@
       "file": "F4-pp.mp3",
       "velocityMin": 0,
       "velocityMax": 50,
-      "gainDb": -1.9
+      "gainDb": -2.937
     },
     {
       "note": 65,
       "file": "F4-mf.mp3",
       "velocityMin": 51,
       "velocityMax": 100,
-      "gainDb": -1.9
+      "gainDb": -2.937
     },
     {
       "note": 65,
@@ -139,7 +142,7 @@
       "file": "C5-pp.mp3",
       "velocityMin": 0,
       "velocityMax": 50,
-      "gainDb": 3.265,
+      "gainDb": 3.067,
       "conditioning": {
         "sideGain": 0.57
       }
@@ -149,7 +152,7 @@
       "file": "C5-mf.mp3",
       "velocityMin": 51,
       "velocityMax": 100,
-      "gainDb": 3.221,
+      "gainDb": 1.641,
       "conditioning": {
         "sideGain": 0.574
       }
@@ -159,7 +162,7 @@
       "file": "C5-ff.mp3",
       "velocityMin": 101,
       "velocityMax": 127,
-      "gainDb": 2.141,
+      "gainDb": 1.42,
       "conditioning": {
         "sideGain": 0.661
       }
@@ -169,7 +172,7 @@
       "file": "G5-pp.mp3",
       "velocityMin": 0,
       "velocityMax": 50,
-      "gainDb": -0.026,
+      "gainDb": 0.417,
       "conditioning": {
         "fadeTail": true
       }
@@ -179,21 +182,21 @@
       "file": "G5-mf.mp3",
       "velocityMin": 51,
       "velocityMax": 100,
-      "gainDb": -0.026
+      "gainDb": -0.966
     },
     {
       "note": 79,
       "file": "G5-ff.mp3",
       "velocityMin": 101,
       "velocityMax": 127,
-      "gainDb": -0.026
+      "gainDb": -1.465
     },
     {
       "note": 83,
       "file": "B5-pp.mp3",
       "velocityMin": 0,
       "velocityMax": 50,
-      "gainDb": 5.298,
+      "gainDb": 4.557,
       "conditioning": {
         "sideGain": 0.465,
         "fadeTail": true
@@ -204,7 +207,7 @@
       "file": "B5-mf.mp3",
       "velocityMin": 51,
       "velocityMax": 100,
-      "gainDb": 5.431,
+      "gainDb": 4.69,
       "conditioning": {
         "sideGain": 0.453
       }
@@ -214,7 +217,7 @@
       "file": "B5-ff.mp3",
       "velocityMin": 101,
       "velocityMax": 127,
-      "gainDb": 5.296,
+      "gainDb": 4.78,
       "conditioning": {
         "sideGain": 0.461
       }
@@ -223,7 +226,8 @@
       "note": 89,
       "file": "F6-pp.mp3",
       "velocityMin": 0,
-      "velocityMax": 50
+      "velocityMax": 50,
+      "gainDb": 0.158
     },
     {
       "note": 89,
@@ -232,34 +236,36 @@
       "velocityMax": 100,
       "conditioning": {
         "fadeTail": true
-      }
+      },
+      "gainDb": 0.053
     },
     {
       "note": 89,
       "file": "F6-ff.mp3",
       "velocityMin": 101,
-      "velocityMax": 127
+      "velocityMax": 127,
+      "gainDb": -1.33
     },
     {
       "note": 96,
       "file": "C7-pp.mp3",
       "velocityMin": 0,
       "velocityMax": 50,
-      "gainDb": -0.724
+      "gainDb": -0.603
     },
     {
       "note": 96,
       "file": "C7-mf.mp3",
       "velocityMin": 51,
       "velocityMax": 100,
-      "gainDb": 1.046
+      "gainDb": 1.167
     },
     {
       "note": 96,
       "file": "C7-ff.mp3",
       "velocityMin": 101,
       "velocityMax": 127,
-      "gainDb": 0.161
+      "gainDb": 0.282
     },
     {
       "note": 99,

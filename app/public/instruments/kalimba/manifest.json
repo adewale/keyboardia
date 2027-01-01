@@ -27,20 +27,22 @@
     {
       "note": 61,
       "file": "Cs4.mp3",
-      "gainDb": -0.305
+      "gainDb": -0.505
     },
     {
       "note": 63,
       "file": "Ds4.mp3",
-      "gainDb": -2.65
+      "gainDb": -3
     },
     {
       "note": 66,
-      "file": "Fs4.mp3"
+      "file": "Fs4.mp3",
+      "gainDb": -0.15
     },
     {
       "note": 68,
-      "file": "Gs4.mp3"
+      "file": "Gs4.mp3",
+      "gainDb": -1.6
     },
     {
       "note": 71,
@@ -49,7 +51,7 @@
     {
       "note": 73,
       "file": "Cs5.mp3",
-      "gainDb": -0.22
+      "gainDb": -1.82
     },
     {
       "note": 75,
@@ -58,7 +60,7 @@
     {
       "note": 78,
       "file": "Fs5.mp3",
-      "gainDb": -1.45
+      "gainDb": -3.05
     },
     {
       "note": 81,
@@ -68,7 +70,7 @@
     {
       "note": 84,
       "file": "modeled-84-A5.mp3",
-      "gainDb": 1.631
+      "gainDb": 1.131
     }
   ]
 }

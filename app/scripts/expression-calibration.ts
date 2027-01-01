@@ -17,32 +17,45 @@ export function beforeExpression(id: string, delivered: string): string {
   return revision.baseManifestSha256;
 }
 
+type Layer = { note: number; velocityMin?: number };
+
+function layerKey(sample: Layer) {
+  return sample.note + ':' + (sample.velocityMin ?? 0);
+}
+
 /** Recover the exact gains used by the earlier codec and take-exchange
- * controls, independently of any subsequent whole-root adjustment. */
+ * controls. Replay each calibration in reverse chronological order. */
 export function beforeRootTrims(id: string, text: string, changes = receipt) {
   const revision = changes.instruments.find(entry => entry.id === id);
   if (revision) assert.equal(hash(text), revision.manifestSha256, id + ': delivered manifest mismatch');
   const rootTrims = revision?.rootTrims;
+  const layerTrims = revision?.layerTrims;
+  const byNoteDb: Partial<Record<number, number>> = rootTrims?.byNoteDb ?? {};
+  const byLayerDb: Partial<Record<string, number>> = layerTrims?.byNoteAndVelocityDb ?? {};
+  const trimFor = (sample: Layer) => (byNoteDb[sample.note] ?? 0) + (byLayerDb[layerKey(sample)] ?? 0);
   const bank: InstrumentManifest = JSON.parse(text);
   assert.equal(bank.id, id);
-  // Apply one scalar to every take and layer at each root. Rebuilding the
-  // previous manifest proves that no quieter layer or alternate was lost.
-  if (rootTrims) {
-    for (const [note, trim] of Object.entries(rootTrims.byNoteDb)) {
-      const matches = bank.samples.filter(s => String(s.note) === note);
-      assert(matches.length && Math.abs(trim) > 0 && Math.abs(trim) < 3, id + ': invalid root trim ' + note);
+  // A layer correction is shared by every alternate take at the same root
+  // and velocity. The two hashes also protect the complete take and layer map.
+  function reverse(kind: 'layer' | 'root', trims: Partial<Record<string, number>>,
+    key: (sample: Layer) => string, expected: string) {
+    for (const [name, trim] of Object.entries(trims)) {
+      const matches = bank.samples.filter(s => key(s) === name);
+      assert(typeof trim === 'number' && matches.length && Math.abs(trim) > 0 && Math.abs(trim) < 3,
+        id + ': invalid ' + kind + ' trim ' + name);
       for (const sample of matches) {
-        assert(typeof sample.gainDb === 'number', id + ': missing root trim ' + note);
+        assert(typeof sample.gainDb === 'number', id + ': missing ' + kind + ' trim ' + name);
         const previous = Number((sample.gainDb - trim).toFixed(3));
         if (previous === 0) delete sample.gainDb;
         else sample.gainDb = previous;
       }
     }
-    assert.equal(hash(JSON.stringify(bank, null, 2) + '\n'), rootTrims.baseManifestSha256,
-      id + ': manifest before root trims mismatch');
+    assert.equal(hash(JSON.stringify(bank, null, 2) + '\n'), expected, id + ': manifest before ' + kind + ' trims mismatch');
   }
-  const byNoteDb: Partial<Record<number, number>> = rootTrims?.byNoteDb ?? {};
-  return { bank, byNoteDb };
+  if (layerTrims) reverse('layer', byLayerDb, layerKey, layerTrims.baseManifestSha256);
+  if (rootTrims) reverse('root', byNoteDb, s => String(s.note), rootTrims.baseManifestSha256);
+  assert(bank.samples.every(s => Math.abs(trimFor(s)) < 3), id + ': excessive cumulative gain correction');
+  return { bank, trimFor };
 }
 
 /** Replay the changes backwards. A matching final digest alone cannot prove
