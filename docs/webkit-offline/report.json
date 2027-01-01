@@ -1,0 +1,42 @@
+{
+  "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
+  "visibility": [
+    "visible"
+  ],
+  "rate": 48000,
+  "frames": 31200,
+  "channels": 32,
+  "batches": 320,
+  "results": [
+    {
+      "mode": "Held",
+      "mismatches": [
+        {
+          "batch": 120,
+          "ch": 30,
+          "first": 1536,
+          "gaps": [
+            {
+              "start": 1536,
+              "length": 128,
+              "previousSource": 1535,
+              "resumeFrame": 1664,
+              "resumedSource": 1536
+            }
+          ],
+          "silent": 128,
+          "other": 0
+        }
+      ]
+    },
+    {
+      "mode": "Released",
+      "mismatches": []
+    }
+  ],
+  "capture": {
+    "mode": "Held",
+    "batch": 120,
+    "ch": 30
+  }
+}

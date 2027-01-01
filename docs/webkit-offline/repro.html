@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OfflineAudioContext · Source cursor check</title>
+<style>
+  :root { color-scheme: light dark; font: 17px/1.5 system-ui, sans-serif; }
+  main { max-width: 44rem; margin: 4rem auto; padding: 0 1rem; }
+  h1 { line-height: 1.1; }
+  button { font: inherit; padding: .4rem 1rem; margin-right: 1rem; }
+  progress { width: 100%; margin-top: 1rem; }
+  pre { white-space: pre-wrap; }
+  a { margin-right: 1rem; }
+</style>
+<main>
+  <h1>Does an offline source fall behind?</h1>
+  <p>Render 320 contexts per condition with 32 mono sources each at 48 kHz.
+    Check all 31,200 frames per source. The expected ramp has zero silent frames.
+    Keep this page visible. No sound will play.</p>
+  <button id="run">Run both conditions</button>
+  <label><input id="reverse" type="checkbox">Release references first</label>
+  <progress value="0" max="640"></progress>
+  <pre id="status" role="status">Ready</pre>
+  <div id="files"></div>
+  <p>The raw file contains mono Float32LE frame markers for analysis only.
+    All indices start at zero. A clean run does not exclude intermittent interruptions.</p>
+</main>
+<script>
+'use strict';
+const rate = 48000, frames = 31200, channels = 32, batches = 320;
+const ramp = Float32Array.from({length: frames}, (_, i) => (i + 1) / 65536);
+const button = document.querySelector('#run'), reverse = document.querySelector('#reverse');
+const progress = document.querySelector('progress'), output = document.querySelector('#status');
+const files = document.querySelector('#files');
+
+function sourceBuffer() {
+  const buffer = new AudioBuffer({numberOfChannels: 1, length: frames, sampleRate: rate});
+  buffer.copyToChannel(ramp, 0);
+  return buffer;
+}
+
+async function render(pool, retain) {
+  const context = new OfflineAudioContext(channels, frames, rate);
+  const merger = context.createChannelMerger(channels);
+  merger.connect(context.destination);
+  const refs = [];
+  for (let ch = 0; ch < channels; ch++) {
+    const source = context.createBufferSource();
+    source.buffer = pool[ch];
+    const gain = context.createGain();
+    gain.gain.setValueAtTime(1, 0);
+    source.playbackRate.setValueAtTime(1, 0);
+    source.connect(gain);
+    gain.connect(merger, 0, ch);
+    source.start(0);
+    source.stop(frames / rate);
+    if (retain) refs.push(source);
+  }
+  const result = await context.startRendering();
+  // Keep the JS wrappers reachable, without touching a source during rendering.
+  if (refs.some((source, ch) => source.buffer !== pool[ch])) throw Error('Buffer changed');
+  return result;
+}
+
+function inspect(row) {
+  let i = 0;
+  while (i < frames && row[i] === ramp[i]) i++;
+  if (i === frames) return null;
+  const first = i, gaps = [];
+  let silent = 0, other = 0;
+  while (i < frames) {
+    if (row[i] === 0) {
+      const start = i;
+      while (i < frames && row[i] === 0) i++;
+      gaps.push({
+        start, length: i - start,
+        previousSource: start ? row[start - 1] * 65536 - 1 : null,
+        resumeFrame: i < frames ? i : null,
+        resumedSource: i < frames ? row[i] * 65536 - 1 : null
+      });
+      silent += i - start;
+    } else {
+      if (row[i] !== ramp[i - silent]) other++;
+      i++;
+    }
+  }
+  return {first, gaps, silent, other};
+}
+
+function download(filename, data, type) {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([data], {type}));
+  link.download = filename;
+  link.textContent = 'Download ' + filename;
+  files.append(link);
+}
+
+function waveform(row) {
+  const bytes = new DataView(new ArrayBuffer(4 * frames));
+  row.forEach((x, i) => bytes.setFloat32(4 * i, x, true));
+  return bytes;
+}
+
+async function run() {
+  const report = {userAgent: navigator.userAgent, visibility: [document.visibilityState],
+    rate, frames, channels, batches, results: [], capture: null};
+  const record = () => report.visibility.push(document.visibilityState);
+  document.addEventListener('visibilitychange', record);
+  const summary = [];
+  let raw;
+  try {
+    for (const retain of (reverse.checked ? [false, true] : [true, false])) {
+      const mode = retain ? 'Held' : 'Released';
+      const pool = Array.from({length: channels}, sourceBuffer);
+      const row = new Float32Array(frames), mismatches = [];
+      for (let batch = 0; batch < batches; batch++) {
+        if (batch % 16 === 0) output.textContent = summary.join('') + mode + ' · rendering ' + (batch + 1) + ' of ' + batches;
+        const result = await render(pool, retain);
+        for (let ch = 0; ch < channels; ch++) {
+          result.copyFromChannel(row, ch);
+          const event = inspect(row);
+          if (!event) continue;
+          mismatches.push({batch, ch, ...event});
+          if (!raw && event.gaps.length) {
+            raw = waveform(row);
+            report.capture = {mode, batch, ch};
+          }
+        }
+        if ((batch + 1) % 16 === 0) progress.value += 16;
+      }
+      report.results.push({mode, mismatches});
+      const contexts = new Set(mismatches.map(e => e.batch)).size;
+      summary.push(mode + ' · ' + mismatches.length + ' of ' + batches * channels +
+        ' channels differ in ' + contexts + ' of ' + batches + ' contexts.\n');
+      const example = mismatches.find(e => e.gaps.length);
+      if (example) {
+        const gap = example.gaps[0];
+        summary.push('Batch ' + example.batch + ', channel ' + example.ch + ' · expected 0 silent frames, found ' +
+          gap.length + ' starting at ' + gap.start + '.\n' + (gap.resumeFrame === null ?
+            'Still silent at the end.' : 'At output frame ' + gap.resumeFrame + ', expected source ' +
+            gap.resumeFrame + ', found source ' + gap.resumedSource + '.') + '\n');
+      }
+    }
+  } finally {
+    document.removeEventListener('visibilitychange', record);
+  }
+  download('report.json', JSON.stringify(report, null, 2), 'application/json');
+  if (raw) download('interrupted.f32', raw, 'application/octet-stream');
+  output.textContent = summary.join('') + 'Visibility · ' + report.visibility.join(' → ');
+}
+
+button.onclick = async () => {
+  button.disabled = reverse.disabled = true;
+  progress.value = 0;
+  for (const link of files.children) URL.revokeObjectURL(link.href);
+  files.replaceChildren();
+  try {
+    await run();
+  } catch (error) {
+    output.textContent = 'Render failed. ' + error;
+  } finally {
+    button.disabled = reverse.disabled = false;
+  }
+};
+</script>
+</html>
