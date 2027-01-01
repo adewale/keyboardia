@@ -185,7 +185,7 @@ export class SchedulerWindow {
         ...dynamics,
         // As in the timer, any authored lock pins the sample variation.
         // Only volume locks pin gain and velocity.
-        hasExplicitLock: pLock !== null,
+        hasExplicitLock: pLock != null,
         loopIteration: this.loopIteration,
       });
     }

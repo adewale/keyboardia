@@ -5,6 +5,7 @@
  * directions separate lets a real worklet message outlive a stop/start pair.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { onStartFailure } from './playback-start';
 import { SchedulerWorkletHost } from './scheduler-worklet-host';
 import { Scheduler } from './scheduler';
 import { prepareFirstStep } from './scheduler-first-step';
@@ -113,6 +114,36 @@ describe.each(['timer', 'worklet'] as const)('%s transport', mode => {
     tick(0);
   }
   const times = () => synth.mock.calls.map(args => args[3]);
+
+  it.each([false, true])('can restart after a partial chord fails (prepared %s)', prepared => {
+    state = aState({ tracks: [
+      aTrackWithSteps({ id: 'one', sampleId: 'synth:lead', activeSteps: [0] }),
+      aTrackWithSteps({ id: 'two', sampleId: 'synth:lead', activeSteps: [0] }),
+    ] });
+    if (prepared) prepareFirstStep(state.tracks, state.tempo);
+    const undo = vi.fn();
+    synth.mockImplementationOnce(() => onStartFailure?.(undo))
+      .mockImplementationOnce(() => { throw new Error('renderer failed'); });
+    expect(() => start()).toThrow('renderer failed');
+    expect(undo).toHaveBeenCalledTimes(1);
+    expect(onStartFailure).toBeUndefined();
+    expect(scheduler.isPlaying()).toBe(false);
+    synth.mockClear();
+    start();
+    expect(times()).toEqual([.04, .04]);
+  });
+
+  it.each([false, true])('varies a sample with a missing parameter lock (prepared %s)', prepared => {
+    state = aState({ tracks: [aTrackWithSteps({ id: 'kick', sampleId: 'kick', activeSteps: [0] })] });
+    const track = state.tracks[0];
+    track.parameterLocks = Array(16);
+    if (prepared) {
+      prepareFirstStep(state.tracks, state.tempo);
+      track.parameterLocks.fill(null);
+    }
+    start();
+    expect(dispatch.mock.calls[0][8]).toBe('kick:voice:1:0-loop-0');
+  });
 
   it('resolves a cold chord during preparation and samples the clock for every renderer', () => {
     state = aState({ tracks: [

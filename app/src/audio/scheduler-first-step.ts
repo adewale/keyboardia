@@ -32,7 +32,7 @@ export function rendererNote(
     authoredEnvelope: event.authoredEnvelope,
     envelopeLock: event.envelopeLock,
     ...resolveHumanizedNoteDynamics(lock?.volume, event.sampleId, track.id, event.globalStep, loopIteration),
-    hasExplicitLock: lock !== null,
+    hasExplicitLock: lock != null,
     loopIteration,
   };
 }

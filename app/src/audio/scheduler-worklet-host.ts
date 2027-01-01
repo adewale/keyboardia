@@ -18,6 +18,7 @@ import { loadWorkletModule } from './worklet-support';
 import { audioMetrics } from './metrics/audio-metrics';
 import { computeJoinOffset } from './scheduler-multiplayer-sync';
 import { logger } from '../utils/logger';
+import { startScheduling } from './playback-start';
 import { DEFAULT_TRACK_GATE } from '../shared/envelope';
 import schedulerWorkletUrl from './worklets/scheduler.worklet.ts?worker&url';
 import {
@@ -164,7 +165,8 @@ export class SchedulerWorkletHost implements IScheduler {
       loopIteration, playbackEpoch: this.playbackEpoch, lastBeat: -1,
     };
     this.isRunning = true;
-    try {
+    const node = this.node;
+    startScheduling(this, () => {
       const sent = serverStartTime === undefined
         ? dispatchFirstStep(state, this.playbackEpoch, startTime, () => this.audioContext!.currentTime)
         : undefined;
@@ -172,7 +174,7 @@ export class SchedulerWorkletHost implements IScheduler {
       const first = new SchedulerWindow(event => this.handleEvent(event));
       first.start(workletState, startTime, initialStep, initialNextStepTime, this.playbackEpoch, loopIteration);
       first.schedule(startTime, sent);
-      this.node.port.postMessage({
+      node.port.postMessage({
         type: 'start',
         state: workletState,
         startTime,
@@ -183,11 +185,8 @@ export class SchedulerWorkletHost implements IScheduler {
         multiplayer: this.multiplayerConfig.enabled,
         playbackEpoch: this.playbackEpoch,
       });
-    } catch (error) {
-      this.stop();
-      throw error;
-    }
-    setMediaSessionPlaybackState('playing');
+      setMediaSessionPlaybackState('playing');
+    });
     logger.audio.log('SchedulerWorkletHost started');
   }
 
@@ -197,9 +196,8 @@ export class SchedulerWorkletHost implements IScheduler {
     this.checkpoint = null;
     this.getState = null;
     if (!continuePlayback) setMediaSessionPlaybackState('paused');
-    this.node?.port.postMessage({ type: 'stop' });
-
     this.presentationClock.clear();
+    this.node?.port.postMessage({ type: 'stop' });
 
     logger.audio.log('SchedulerWorkletHost stopped');
   }

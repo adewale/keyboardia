@@ -24,6 +24,7 @@
  * verify correctness; they are meant to detect change.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { startScheduling } from './playback-start';
 
 const synthPlayNote = vi.fn<(...args: unknown[]) => void>();
 const sampledRegistryGet = vi.fn<(id: string) => unknown>();
@@ -34,6 +35,7 @@ vi.mock('./synth', async () => {
     ...actual,
     synthEngine: {
       playNote: (...args: unknown[]) => synthPlayNote(...args),
+      stopNote: vi.fn(),
       stopAll: vi.fn(),
       getVoiceCount: () => 0,
       initialize: vi.fn(),
@@ -59,7 +61,7 @@ vi.mock('./sampled-instrument', async () => {
 });
 
 import { AudioEngine } from './engine';
-import { SYNTH_PRESETS } from './synth';
+import { SYNTH_PRESETS, synthEngine } from './synth';
 
 interface FakeBusInput { connect: ReturnType<typeof vi.fn<(...a: unknown[]) => void>>; }
 
@@ -82,6 +84,20 @@ function setupEngine(): { engine: AudioEngine; busInputs: Map<string, FakeBusInp
 describe('characterization: playSynthNote', () => {
   beforeEach(() => {
     synthPlayNote.mockClear();
+  });
+
+  it('cancels just the failed start’s native synth and sample voices', () => {
+    const { engine } = setupEngine();
+    const stopVoice = vi.fn();
+    sampledRegistryGet.mockReturnValueOnce({ isReady: () => true, playVoice: vi.fn(), stopVoice });
+    startScheduling({ stop: vi.fn() }, () => engine.playSynthNote('previous', 'lead', 0, 1));
+    expect(() => startScheduling({ stop: vi.fn() }, () => {
+      engine.playSynthNote('native', 'lead', 0, 2);
+      engine.playSampledInstrument('piano', 'sample', 60, 2);
+      throw new Error('renderer failed');
+    })).toThrow('renderer failed');
+    expect(synthEngine.stopNote).toHaveBeenCalledExactlyOnceWith('native');
+    expect(stopVoice).toHaveBeenCalledExactlyOnceWith('sample', 2);
   });
 
   it('keeps published presets on the native renderer until the PCM gate passes', () => {

@@ -11,6 +11,7 @@ import {
   type SynthParams,
 } from './synth';
 import { logger } from '../utils/logger';
+import { onStartFailure } from './playback-start';
 import { ToneEffectsChain, type EffectsState, DEFAULT_EFFECTS_STATE } from './toneEffects';
 import { ToneSynthManager, isToneSynth, getToneSynthPreset, type ToneSynthType } from './toneSynths';
 import {
@@ -1066,6 +1067,7 @@ export class AudioEngine {
       && useAuthoredEnvelope
       ? resolvedEnvelope
       : undefined;
+    onStartFailure?.(() => synthEngine.stopNote(noteId));
     if (canonicalEnvelope) {
       synthEngine.playNote(
         noteId,
@@ -1552,6 +1554,10 @@ export class AudioEngine {
     }
 
     source.start(actualStartTime);
+    onStartFailure?.(() => {
+      envGain.disconnect();
+      source.stop();
+    });
 
     if (playbackMode === 'trigger'
       && resolvedEnvelope
@@ -1962,6 +1968,8 @@ export class AudioEngine {
       }
     }
 
+    // These synths queue notes per track without individual cancellation.
+    if (trackId) onStartFailure?.(() => this.toneSynthRegistry.remove(trackId));
     const noteName = synth.semitoneToNoteName(semitone);
     const useAuthoredEnvelope = authoredEnvelope
       || noteEnvelopeLock !== undefined
@@ -2076,6 +2084,7 @@ export class AudioEngine {
       return;
     }
 
+    if (trackId) onStartFailure?.(() => this.advancedSynthRegistry.remove(trackId));
     synth.setPreset(presetName);
     const sampleId = presetName.startsWith('native:')
       ? `synth:${presetName.slice('native:'.length)}`
@@ -2348,6 +2357,7 @@ export class AudioEngine {
     // Preserve test/third-party legacy adapters while production instruments
     // consume the explicit managed-voice contract.
     if (typeof instrument.playVoice === 'function') {
+      onStartFailure?.(() => instrument.stopVoice(noteId, this.audioContext?.currentTime ?? time));
       instrument.playVoice({
         id: noteId,
         midiNote,

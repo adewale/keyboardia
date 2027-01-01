@@ -3,6 +3,7 @@ import type { GridState } from '../types';
 import { MAX_STEPS, DEFAULT_STEP_COUNT } from '../types';
 import { audioEngine } from './engine';
 import { logger } from '../utils/logger';
+import { startScheduling } from './playback-start';
 import { registerHmrDispose } from '../utils/hmr';
 import { SCHEDULE_AHEAD_SEC, type IScheduler } from './scheduler-types';
 import { features } from '../config/features';
@@ -171,6 +172,10 @@ export class Scheduler implements IScheduler {
       return;
     }
 
+    startScheduling(this, () => this.beginPlayback(getState, serverStartTime));
+  }
+
+  private beginPlayback(getState: () => GridState, serverStartTime?: number): void {
     this.isRunning = true;
     this.playbackEpoch += 1;
     this.lastNotifiedStep = -1;

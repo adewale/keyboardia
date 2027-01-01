@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { describe, expect, it, vi } from 'vitest';
+import { startScheduling } from './playback-start';
 
 import type { Sample } from '../types';
 import { AudioEngine } from './engine';
@@ -64,6 +65,17 @@ describe('procedural sample envelope', () => {
 
     return { engine, context, automationOrder, source, gainParam, envelopeGain };
   }
+
+  it('silences an already scheduled source when the next renderer fails', () => {
+    const { engine, source, envelopeGain } = fixture(1);
+    expect(() => startScheduling({ stop: vi.fn() }, () => {
+      engine.playSample('snare', 'track-1', 2, 0.12);
+      throw new Error('renderer failed');
+    })).toThrow('renderer failed');
+    expect(source.start).toHaveBeenCalledWith(2);
+    expect(envelopeGain.disconnect).toHaveBeenCalledOnce();
+    expect(source.stop).toHaveBeenCalledWith();
+  });
 
   it.each([
     { state: 'running', offline: false, resumes: 0 },
