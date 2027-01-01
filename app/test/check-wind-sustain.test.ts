@@ -7,7 +7,8 @@ import type { InstrumentManifest } from '../src/audio/sampled-instrument';
 
 for (const root of windRoots) {
   it.each([44_100, 48_000])('sustains ' + root.instrument + ' ' + root.note + ' at %i Hz', async rate => {
-    checkWindSustain(await measureWindSustain(root, rate));
+    const row = await measureWindSustain(root, rate);
+    expect(() => checkWindSustain(row)).not.toThrow();
   });
 }
 

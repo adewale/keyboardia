@@ -215,7 +215,15 @@ describe('velocity filter on shipped samples', () => {
     expect(new Uint8Array(calibrated.buffer)).toEqual(new Uint8Array(explicitBypass.buffer));
   }, 120_000);
 
-  it('keeps velocity-layered instruments out of the filter path entirely', () => {
+  // The additional soft guitar layer ends just before the calibrated v40
+  // probe. At v1–39 compare the same strike with its own unfiltered render.
+  it.each([7, 23, 39])('filters the soft guitar take and blend at velocity %i', async velocity => {
+    const wet = await renderNote('acoustic-guitar', 60, velocity);
+    const dry = await renderNote('acoustic-guitar', 60, velocity, { disableCalibration: true });
+    expect(postOnsetCentroid(wet)).toBeLessThan(postOnsetCentroid(dry));
+  });
+
+  it('uses no layered anchors outside the verified acoustic guitar bank', () => {
     for (const id of readdirSync(INSTRUMENTS_DIR, { withFileTypes: true })
       .filter(entry => entry.isDirectory()).map(entry => entry.name)) {
       const manifest = JSON.parse(
@@ -225,9 +233,12 @@ describe('velocity filter on shipped samples', () => {
         `${sample.velocityMin ?? 0}-${sample.velocityMax ?? 127}`
       )));
       if (zones.size > 1) {
-        const note = manifest.playableRange?.min ?? manifest.playbackNote ?? 60;
-        expect(velocityFilterAnchorHz(id, note, 44_100), `${id}@44.1k`).toBeUndefined();
-        expect(velocityFilterAnchorHz(id, note, 48_000), `${id}@48k`).toBeUndefined();
+        for (const rate of [44_100, 48_000]) {
+          const anchored = Array.from({ length: 128 }, (_, midi) => midi)
+            .filter(midi => velocityFilterAnchorHz(id, midi, rate) !== undefined);
+          const expected = id === 'acoustic-guitar' ? Array.from({ length: 50 }, (_, i) => 34 + i) : [];
+          expect(anchored, `${id}@${rate}`).toEqual(expected);
+        }
       }
     }
   });
