@@ -73,6 +73,10 @@ export const PitchOverview = memo(function PitchOverview({
     anySoloed ? track.soloed : !track.muted
   ).length;
 
+  // Short tracks can enter each pass of the longest track at a new phase.
+  // Recompute the dots only at the start of a pass, not on every tick.
+  const cycleStart = isPlaying && currentStep >= 0 ? currentStep - currentStep % maxStepCount : 0;
+
   // Build per-step pitch data
   const stepData = useMemo((): StepPitchData[] => {
     const data: StepPitchData[] = [];
@@ -84,7 +88,7 @@ export const PitchOverview = memo(function PitchOverview({
       // Collect pitches from all melodic tracks on this step
       for (const track of melodicTracks) {
         const trackStepCount = track.stepCount ?? STEPS_PER_PAGE;
-        const stepInTrack = step % trackStepCount;
+        const stepInTrack = (cycleStart + step) % trackStepCount;
 
         const shouldShow = anySoloed ? track.soloed : !track.muted;
         if (track.steps[stepInTrack] && shouldShow) {
@@ -110,7 +114,7 @@ export const PitchOverview = memo(function PitchOverview({
     }
 
     return data;
-  }, [melodicTracks, maxStepCount, scale, anySoloed]);
+  }, [melodicTracks, maxStepCount, scale, anySoloed, cycleStart]);
 
   // Calculate pitch range for visualization
   const pitchRange = useMemo(() => {

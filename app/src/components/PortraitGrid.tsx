@@ -71,6 +71,8 @@ export const PortraitGrid = memo(function PortraitGrid({
   const displayStep = isPlaying && currentStep >= 0
     ? currentStep % maxStepCount
     : -1;
+  // A new pass of the longest track can start partway through a shorter one.
+  const cycleStart = displayStep >= 0 ? currentStep - displayStep : 0;
   // Playback derives its visible page from the normalized pattern-local step.
   // Manual page selection remains stateful only while stopped.
   const visiblePage = displayStep >= 0
@@ -140,10 +142,10 @@ export const PortraitGrid = memo(function PortraitGrid({
                 // are already looping audibly. Render the local step that the
                 // global column triggers instead of blanking the row once the
                 // visible page exceeds that track's length.
-                const trackStepIndex = isPlaying ? stepIndex % trackStepCount : stepIndex;
+                const trackStepIndex = isPlaying ? (cycleStart + stepIndex) % trackStepCount : stepIndex;
                 const isActive = trackStepIndex < trackStepCount && track.steps[trackStepIndex];
-                const trackPlayingStep = currentStep >= 0 ? currentStep % trackStepCount : -1;
-                const isTrackPlaying = isAudible && trackPlayingStep === trackStepIndex;
+                // Several columns can represent the same short-track step.
+                const isTrackPlaying = isAudible && stepIndex === displayStep;
                 const isBeatStart = trackStepIndex % 4 === 0;
 
                 return (

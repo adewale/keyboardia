@@ -10,7 +10,7 @@ import { dispatchFirstStep } from './scheduler-first-step';
 import { SchedulerWindow } from './scheduler-window';
 import type { GridState } from '../types';
 import type { IScheduler, WorkletCheckpoint, WorkletEvent, WorkletNoteEvent, WorkletSchedulerState, WorkletTrack } from './scheduler-types';
-import { MAX_STEPS, DEFAULT_STEP_COUNT } from '../shared/constants';
+import { DEFAULT_STEP_COUNT } from '../shared/constants';
 import { audioEngine } from './engine';
 import { setMediaSessionPlaybackState } from './media-session';
 import { parseInstrumentId, type InstrumentType } from './instrument-types';
@@ -146,9 +146,7 @@ export class SchedulerWorkletHost implements IScheduler {
         serverStartTime: serverTimeMs(serverStartTime),
         currentServerTime: serverTimeMs(this.multiplayerConfig.getServerTime()),
         tempo: state.tempo,
-        maxSteps: MAX_STEPS,
-        loopStart: state.loopRegion?.start ?? 0,
-        loopEnd: state.loopRegion?.end,
+        loopRegion: state.loopRegion,
       });
       initialStep = offset.currentStep;
       initialNextStepTime = offset.nextStepTime;
@@ -290,6 +288,7 @@ export class SchedulerWorkletHost implements IScheduler {
       midiVelocity: event.midiVelocity,
       noteGain: event.noteGain,
       hasExplicitLock: event.hasExplicitLock,
+      globalStep: event.globalStep,
       loopIteration: event.loopIteration,
       playbackMode: event.playbackMode,
       resolvedEnvelope: event.resolvedEnvelope,
@@ -313,7 +312,6 @@ export class SchedulerWorkletHost implements IScheduler {
       tempo: state.tempo,
       swing: state.swing,
       loopRegion: state.loopRegion ?? null,
-      maxSteps: MAX_STEPS,
       defaultStepCount: DEFAULT_STEP_COUNT,
       tracks: state.tracks.map((t): WorkletTrack => ({
         id: t.id,

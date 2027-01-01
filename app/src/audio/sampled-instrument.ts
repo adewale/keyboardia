@@ -378,6 +378,8 @@ export type SampleEnvelopeInput = TrackEnvelope | TrackEnvelopeV2 | ResolvedEnve
 
 export interface PlaySampleVoiceOptions {
   id: string;
+  /** Shared round-robin seed for attack and release. Direct callers default to id. */
+  selectionKey?: string;
   midiNote: number;
   time: number;
   /** Scheduler note-off duration. Ignored by trigger playback. */
@@ -1113,11 +1115,12 @@ export class SampledInstrument {
     }
 
     const velocity = options.velocity ?? DEFAULT_MIDI_VELOCITY;
+    const selectionKey = options.selectionKey ?? options.id;
     const sampleInfos = this.findNearestSamples(
       adjustedMidiNote,
       velocity,
       options.articulation ?? 'default',
-      options.legacyRoundRobin ? undefined : options.id,
+      options.legacyRoundRobin ? undefined : selectionKey,
     );
     if (sampleInfos.length === 0) return null;
     const loopCapable = sampleInfos.every(info =>
@@ -1223,7 +1226,7 @@ export class SampledInstrument {
         voiceDestination,
         when,
         heldSeconds,
-        options.id,
+        selectionKey,
       ),
       onComplete: () => {
         velocityFilter?.disconnect();

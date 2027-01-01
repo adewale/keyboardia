@@ -487,6 +487,22 @@ describe('velocity crossfades and deterministic round robins (pipeline stage 7)'
     expect(attackValues.every(value => value > 0 && value < 1)).toBe(true);
   });
 
+  it('selects takes by room position even for voices with different local IDs', async () => {
+    const { ctx, instrument } = await loadInstrument({ manifest: {
+      samples: [0, 1].map(roundRobinIndex => ({
+        note: 60, file: `take-${roundRobinIndex}.mp3`, roundRobinGroup: 'pair', roundRobinIndex,
+      })),
+    } });
+    const render = (id: string, selectionKey: string) => {
+      instrument.playVoice({ id, selectionKey, time: 0, midiNote: 60, mode: 'gate' });
+      return ctx.lastSource.buffer?.label;
+    };
+    const first = render('peer-1', 'step-128');
+    expect(render('peer-2', 'step-128')).toBe(first);
+    expect(render('peer-3', 'step-129')).not.toBe(first);
+    expect(instrument.getActiveVoiceCount()).toBe(3);
+  });
+
   it('cycles round robins before repeating', async () => {
     const { ctx, instrument } = await loadInstrument({
       manifest: {

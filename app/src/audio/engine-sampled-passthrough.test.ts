@@ -85,9 +85,12 @@ describe('playSampledInstrument pass-through', () => {
       90,
       undefined,
       'loop',
+      undefined,
+      'same-room-position',
     );
     expect(playVoice).toHaveBeenCalledWith(expect.objectContaining({
       id: 'voice-1',
+      selectionKey: 'same-room-position',
       midiNote: 60,
       time: 3.25,
       duration: 0.5,

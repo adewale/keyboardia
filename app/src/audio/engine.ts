@@ -2352,6 +2352,7 @@ export class AudioEngine {
     noteEnvelopeLock?: EnvelopeNoteLock,
     playbackMode: SamplePlaybackMode = 'gate',
     resolvedEnvelope?: ResolvedEnvelopeV2,
+    selectionKey?: string,
   ): void {
     const quarantine = getSampledInstrumentQuarantine(instrumentId);
     if (quarantine) {
@@ -2383,6 +2384,7 @@ export class AudioEngine {
     if (typeof instrument.playVoice === 'function') {
       instrument.playVoice({
         id: noteId,
+        selectionKey,
         midiNote,
         time,
         duration,

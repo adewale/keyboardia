@@ -2,8 +2,7 @@
  * Playhead Index Utilities
  *
  * Provides safe step index calculations for UI components that display
- * playhead position. Handles the boundary wrapping issue where currentStep
- * (0-127) must map to a component's local step range (0 to stepCount-1).
+ * playhead position. Maps the running step to a component's local range.
  *
  * @see bug-patterns.ts#step-index-boundary-wrapping
  */
@@ -13,11 +12,7 @@ import { MAX_STEPS } from '../types';
 /**
  * Calculate the playhead index for a UI component.
  *
- * The global scheduler's currentStep cycles through 0-127 (MAX_STEPS).
- * When a component displays fewer steps (e.g., 16), we need to wrap
- * currentStep to the component's range.
- *
- * @param currentStep - The global scheduler step (0 to MAX_STEPS-1)
+ * @param currentStep - The global scheduler step, which can exceed MAX_STEPS
  * @param maxStepCount - The component's step count (1 to MAX_STEPS)
  * @returns The wrapped index in range [0, maxStepCount)
  *

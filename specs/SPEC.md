@@ -149,10 +149,13 @@ Lead (128 steps):   [1][2][3]...[128] → loops 1× (full verse/chorus)
 ```
 
 **How it works:**
-- Global step counter runs from 0-127 (MAX_STEPS = 128)
+- The global step counter runs continuously unless a loop region sets inclusive start and end steps. An explicit loop from 0 through 127 still repeats every 128 steps.
 - Each track uses modulo to find its current position: `globalStep % trackStepCount`
 - A 16-step track plays its full pattern 8 times while a 128-step track plays once
-- The playhead on each track shows its own position, not the global position
+- Each track shows its local playhead position. Portrait Grid and Pitch Overview account for the phase of shorter tracks on every pass of the longest track.
+- A late joiner computes its next step from the room start time, tempo and loop region. Sample selection and gain use the track, step and loop iteration so peers can agree even when their local voice IDs differ.
+
+**Upgrading a running room.** Saved sessions and sync messages retain their format. Older clients reset their counter at step 128. If a track length does not divide 128, old and updated clients can play different positions from that point onward. Reload older clients before restarting playback together.
 
 **Research insight:** This matches how hardware like the Elektron Digitakt and OP-Z handle polyrhythms — per-track length creates evolving patterns without complex UI.
 

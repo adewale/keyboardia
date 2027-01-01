@@ -40,7 +40,6 @@ function input(
     globalSwing: 0,
     anySoloed: false,
     loopRegion: null,
-    maxSteps: 128,
     defaultStepCount: 16,
     ...overrides,
   };
@@ -90,6 +89,23 @@ describe('ResolvedNoteEvent v2 production resolver', () => {
     expect(resolution.event.pitchSemitones).toBe(3);
     expect(resolution.event.volumeMultiplier).toBe(0.5);
     expect(resolution.event.authoredEnvelope).toBe(true);
+  });
+
+  it.each([127, 131])('holds a tied voice through global step %i on a 12-step track', globalStep => {
+    // 127 -> 128 crosses the old grid limit, 131 -> 132 crosses the track boundary.
+    const start = globalStep % 12;
+    const next = (start + 1) % 12;
+    const steps = Array(12).fill(false);
+    const parameterLocks = Array(12).fill(null);
+    steps[start] = steps[next] = true;
+    parameterLocks[next] = { tie: true };
+    const t = track({ steps, parameterLocks, stepCount: 12, gate: 100 });
+    const onset = resolveNoteEventV2(input(t, { globalStep }));
+    expect(onset).toMatchObject({ kind: 'note', event: { tiedSteps: 2, durationSeconds: 0.25 } });
+    if (onset.kind !== 'note') return;
+    expect(resolveNoteEventV2(input(t, {
+      globalStep: globalStep + 1, scheduleOrdinal: 1, activeNote: onset.activeNote,
+    }))).toMatchObject({ kind: 'tie-continuation', activeNote: { voiceId: onset.event.voiceId } });
   });
 
   it('treats a custom-loop wrap tie as one voice and ignores continuation locks', () => {
@@ -275,7 +291,6 @@ describe('ResolvedNoteEvent v2 production resolver', () => {
       globalSwing: 0.2,
       anySoloed: false,
       loopRegion: null,
-      maxSteps: 128,
       defaultStepCount: 16,
     } as const;
 

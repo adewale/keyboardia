@@ -42,6 +42,13 @@ function unavailable(event: ResolvedNoteEvent): RendererScheduleResult {
   };
 }
 
+// Playback epochs and scheduling ordinals identify live voices locally.
+// A late joiner can have different values for both at the same room step.
+function selectionKey(event: ResolvedNoteEvent): string {
+  const position = event.globalStep === undefined ? event.noteId : `${event.trackId}:step:${event.globalStep}`;
+  return `${position}-loop-${event.loopIteration}`;
+}
+
 export function createInstrumentRendererRegistry(
   engine: AudioEngineRendererPort,
 ): InstrumentRendererRegistry {
@@ -79,6 +86,7 @@ export function createInstrumentRendererRegistry(
           event.envelopeLock,
           event.playbackMode,
           event.resolvedEnvelope,
+          selectionKey(event),
         );
         return SCHEDULED;
       },
@@ -132,7 +140,7 @@ export function createInstrumentRendererRegistry(
         ] as const;
         const variationKey = event.hasExplicitLock
           ? undefined
-          : `${event.noteId}-loop-${event.loopIteration}`;
+          : selectionKey(event);
         if (event.envelopeLock !== undefined
             || event.resolvedEnvelope !== undefined
             || event.playbackMode !== undefined) {

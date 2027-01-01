@@ -1,5 +1,5 @@
 import type { GridState, Track } from '../types';
-import { DEFAULT_STEP_COUNT, MAX_STEPS } from '../shared/constants';
+import { DEFAULT_STEP_COUNT } from '../shared/constants';
 import { audioTime, seconds } from './audio-time';
 import type { PlaybackTrack } from './audio-runtime-readiness';
 import { parseInstrumentId } from './instrument-types';
@@ -33,6 +33,7 @@ export function rendererNote(
     envelopeLock: event.envelopeLock,
     ...resolveHumanizedNoteDynamics(lock?.volume, event.sampleId, track.id, event.globalStep, loopIteration),
     hasExplicitLock: lock != null,
+    globalStep: event.globalStep,
     loopIteration,
   };
 }
@@ -62,7 +63,7 @@ export function prepareFirstStep(tracks: readonly PlaybackTrack[], tempo: number
     const onset = resolveNoteEventV2({
       track, globalStep: 0, scheduleOrdinal: 0, playbackEpoch: 0,
       stepTimeSeconds: 0, stepDurationSeconds: duration, tempoBpm: tempo,
-      globalSwing: 0, anySoloed, maxSteps: MAX_STEPS, defaultStepCount: DEFAULT_STEP_COUNT,
+      globalSwing: 0, anySoloed, defaultStepCount: DEFAULT_STEP_COUNT,
     });
     if (onset.kind === 'note') {
       notes.push({ event: rendererNote(onset.event, track, 0), cursor: onset.activeNote });

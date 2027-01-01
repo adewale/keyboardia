@@ -121,6 +121,25 @@ describe('PortraitGrid semantics', () => {
     expect(shortRowFirstCell.classList.contains('playing')).toBe(true);
   });
 
+  it.each([3, 12])('shows the active %i-step row under the playhead on later passes', stepCount => {
+    const short = { ...track, stepCount, steps: [...track.steps] };
+    short.steps[128 % stepCount] = true;
+    const { container } = render(
+      <PortraitGrid
+        tracks={[short, { ...track, id: 'long', stepCount: 16 }]}
+        currentStep={128}
+        isPlaying={true}
+        onPlayPause={vi.fn()}
+        anySoloed={false}
+      />,
+    );
+    const playing = container.querySelectorAll('.portrait-track-row:first-child .portrait-step-cell.playing');
+    expect(playing).toHaveLength(1);
+    expect(playing[0].getAttribute('data-step')).toBe('0');
+    expect(playing[0].getAttribute('data-track-step')).toBe(String(128 % stepCount));
+    expect(playing[0].classList.contains('active')).toBe(true);
+  });
+
   it('does not store an invisible manual page selection during playback', () => {
     const playingProps = {
       tracks: [{ ...track, stepCount: 24 }],
