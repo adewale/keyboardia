@@ -40,11 +40,14 @@ export async function measure(started, trace = {}) {
     engine.trackBusManager.getOrCreateBus(id).getOutputNode().connect(meter, 0, i);
   });
   engine.getMasterCaptureTaps().userOutput.connect(meter, 0, 2);
-  const marker = ctx.createConstantSource();
-  const pulses = ctx.createGain();
-  marker.connect(pulses).connect(meter, 0, 3);
-  pulses.gain.value = 0;
-  marker.start();
+  // Prepare the entire reference before measuring startup. Enqueuing 64
+  // gain automation events here on WebKit can itself delay beat zero.
+  const pulse = ctx.createBuffer(1, Math.round(rate / 2), rate);
+  pulse.getChannelData(0).fill(.5, 0, Math.round(rate * .012));
+  const marker = ctx.createBufferSource();
+  marker.buffer = pulse;
+  marker.loop = true;
+  marker.connect(meter, 0, 3);
   meter.connect(ctx.destination);
   await wait(250);
   for (const [method, timeIndex] of [['playSample', 2], ['playSampledInstrument', 3]]) {
@@ -60,11 +63,7 @@ export async function measure(started, trace = {}) {
   // Arm the silent reference before the first synchronous voice dispatch.
   // If start() stalls past 102 ms, scheduling afterwards loses pulse zero
   // even when the audio clock ran uninterrupted.
-  for (let i = 0; i < 32; i++) {
-    const at = origin + i / 2 + .09;
-    pulses.gain.setValueAtTime(.5, at);
-    pulses.gain.setValueAtTime(0, at + .012);
-  }
+  marker.start(origin + .09);
   try {
     scheduler.start(() => grid);
     await started();
