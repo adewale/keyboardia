@@ -2,11 +2,11 @@
 
 Run from app/ with python3 scripts/wind-dynamics.py SOURCE_ROOT NEW_DIRECTORY.
 """
+import json
+import subprocess
 from argparse import ArgumentParser
 from hashlib import sha256
 from pathlib import Path
-import json
-import subprocess
 
 import numpy as np
 from scipy.io import wavfile
