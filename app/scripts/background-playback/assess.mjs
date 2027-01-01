@@ -8,6 +8,7 @@ export function assessPlayback({ events, calls, metrics, beats, blocks, rate, tr
   const [hide, show] = visibility;
   const hidden = beats.filter(b => b.when >= hide?.audio && b.when + .17 <= show?.audio);
   const faults = [];
+  const timingErrors = [];
   const missed = beats.filter(({ peaks: [kick, snare, master, reference] }) =>
     !(kick > .02 && snare > .008 && master > .02 && reference === .5)).map(b => b.index);
   if (begin?.event !== 'start' || end?.event !== 'stop' || begin.visibility !== 'visible' || end.visibility !== 'visible') {
@@ -30,11 +31,24 @@ export function assessPlayback({ events, calls, metrics, beats, blocks, rate, tr
   }
   for (const name of ['kick', 'acoustic-snare']) {
     const notes = calls.filter(call => call.instrument === name);
-    if (notes.length !== 32 || beats.some((beat, i) => beat.index !== i
-        || !(Math.abs(notes[i]?.when - beat.when) < .06)
-        || (hidden.includes(beat) && !(notes[i]?.received < beat.when)))) {
+    for (const [i, beat] of beats.entries()) {
+      // Match the nearest grid position in this 120 BPM fixture. A missing
+      // hit must not shift every subsequent observation by one beat.
+      const hits = notes.filter(n => Math.abs(n.when - beat.when) < .25);
+      if (hits.length !== 1) {
+        timingErrors.push({ instrument: name, beat: i + 1, hits: hits.length });
+        continue;
+      }
+      const offset = hits[0].when - beat.when;
+      const lead = beat.when - hits[0].received;
+      if (beat.index !== i || !(Math.abs(offset) < .06) || (hidden.includes(beat) && !(lead > 0))) {
+        timingErrors.push({ instrument: name, beat: i + 1, offsetMs: offset * 1000, leadMs: lead * 1000 });
+      }
+    }
+    if (notes.length !== 32 || notes.some((n, i) => i && n.when <= notes[i - 1].when)
+        || timingErrors.some(error => error.instrument === name)) {
       faults.push('Missing, late or off-grid ' + name);
     }
   }
-  return { hiddenBeats: hidden.length, missed, faults };
+  return { hiddenBeats: hidden.length, missed, timingErrors, faults };
 }

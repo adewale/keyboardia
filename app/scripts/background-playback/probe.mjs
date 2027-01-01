@@ -22,12 +22,16 @@ export async function measure(started, trace = {}) {
   const session = () => {
     try { return navigator.audioSession?.type ?? null; } catch { return 'unavailable'; }
   };
-  const stamp = event => ({
-    event, ms: performance.now(), audio: ctx.currentTime,
-    visibility: document.visibilityState, state: ctx.state, step: scheduler.getCurrentStep(),
-    audioSessionType: session(), implementation: audioMetrics.getSnapshot().implementation,
-    scheduler: audioMetrics.getSnapshot().scheduler,
-  });
+  const stamp = event => {
+    const { scheduler: stats, implementation } = audioMetrics.getSnapshot();
+    return {
+      event, visibility: document.visibilityState, state: ctx.state, step: scheduler.getCurrentStep(),
+      audioSessionType: session(), implementation, scheduler: stats,
+      // Snapshot collection includes voice counts and percentiles. Finish
+      // that observer work before starting the 60 ms beat-zero budget.
+      ms: performance.now(), audio: ctx.currentTime,
+    };
+  };
   const mark = event => events.push(stamp(event));
   const rate = ctx.sampleRate;
   Object.assign(trace, { ua: navigator.userAgent, rate, lookahead: SCHEDULE_AHEAD_SEC, events, lifecycle, calls });
@@ -61,15 +65,18 @@ export async function measure(started, trace = {}) {
       return play(...args);
     };
   }
-  trace.start = audioMetrics.getSnapshot().implementation;
+  const observerStart = ctx.currentTime;
   mark('start');
+  trace.start = events[0].implementation;
   const origin = events.at(-1).audio;
   // Arm the silent reference before the first synchronous voice dispatch.
   // If start() stalls past 102 ms, scheduling afterwards loses pulse zero
   // even when the audio clock ran uninterrupted.
   marker.start(origin + .09);
   try {
+    const schedulerStart = ctx.currentTime;
     scheduler.start(() => grid);
+    trace.startup = { observerStart, referenceStart: origin, schedulerStart, schedulerReturn: ctx.currentTime };
     await started();
     // Finish the final 170 ms measurement but stop before the next
     // downbeat enters the 150 ms lookahead at t=15.85.

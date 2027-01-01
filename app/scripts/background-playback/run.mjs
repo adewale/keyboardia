@@ -13,7 +13,7 @@ let faultServed = false;
 function verify(trace) {
   const { start, implementation, metrics, calls, events, rate } = trace;
   const assessment = assessPlayback(trace);
-  console.log({ start, implementation, rate, events, metrics, rendered: calls.length, ...assessment });
+  console.log({ start, implementation, rate, events, metrics, startup: trace.startup, rendered: calls.length, ...assessment });
   assert.deepEqual(assessment.faults, []);
   assert.deepEqual(events.map(e => e.visibility), ['visible', 'hidden', 'visible', 'visible']);
   assert.equal(events[1].implementation, start, 'Scheduler changed before hiding the window');
@@ -22,8 +22,12 @@ function verify(trace) {
   const damaged = structuredClone(trace);
   damaged.beats[8].peaks[1] = 0;
   assert.deepEqual(assessPlayback(damaged).missed, [8]);
+  damaged.calls[0].when = trace.beats[0].when + .061;
+  assert.equal(assessPlayback(damaged).timingErrors[0].beat, 1);
   damaged.calls.splice(16, 1);
-  assert(assessPlayback(damaged).faults.includes('Incomplete note delivery'));
+  const incomplete = assessPlayback(damaged);
+  assert(incomplete.faults.includes('Incomplete note delivery'));
+  assert.deepEqual(incomplete.timingErrors.map(error => error.beat), [1, 9]);
   assert.equal(faultServed, mode !== 'regular');
   assert.equal(start, mode === 'module-error' ? 'main-thread' : 'worklet');
   assert.equal(implementation, mode === 'regular' ? 'worklet' : 'main-thread');

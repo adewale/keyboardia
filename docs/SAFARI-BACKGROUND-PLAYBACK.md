@@ -64,7 +64,12 @@ The first audit injects freeze and cache transitions in Chromium and WebKit,
 observes actual context suspension and checks note intervals through
 restoration, mute and tempo changes. The three GTK runs hide a native window.
 Each writes its trace under `test-results/background-playback*.json` before
-checking it. Tests assert which backend ran and that the injected failure
+checking it. The startup trace records when diagnostics began, the start
+of the reference grid and entry into and return from the scheduler.
+The 60 ms check includes reference startup and the complete first dispatch.
+Diagnostic sampling happens before that clock starts. The assessment lists
+the beat, instrument, dispatch lead and grid offset for each timing error.
+Tests assert which backend ran and that the injected failure
 took effect. The regular test requires a functioning scheduler worklet.
 
 ## Evidence still needed on Apple hardware
