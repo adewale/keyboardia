@@ -436,12 +436,19 @@ describe('eval receipts', () => {
     receipt.artifacts[promptRef].content = 'tampered prompt';
     expect(verifyReceipt(receipt, { repoRoot: root }).join('\n')).toContain('content hash mismatch');
 
+    // Changed bytes in a clean checkout and a dirty checkout must each fail
+    // independently, even if the other source-binding check is removed.
+    expect(() => createSourceBinding(root, [{
+      role: 'skill',
+      path: 'skill/SKILL.md',
+      bytes: Buffer.from('# invented content\n'),
+    }])).toThrow('skill/SKILL.md does not match');
     writeFileSync(resolve(root, 'skill/SKILL.md'), '# changed but uncommitted\n');
     expect(() => createSourceBinding(root, [{
       role: 'skill',
       path: 'skill/SKILL.md',
       bytes: readFileSync(resolve(root, 'skill/SKILL.md')),
-    }])).toThrow(/dirty|does not match/);
+    }])).toThrow('dirty or untracked worktree');
   });
 
   it('self-verifies embedded source Git objects without local history', () => {
@@ -525,11 +532,17 @@ describe('eval receipts', () => {
     const fabricatedRepository = structuredClone(receipt);
     fabricatedRepository.source.repository = 'https://attacker.invalid/keyboardia.git';
     fabricatedRepository.harness.repository = 'https://attacker.invalid/harness.git';
-    expect(verifyReceipt(fabricatedRepository).join('\n')).toMatch(/canonical.*repository/);
+    expect(verifyReceipt(fabricatedRepository)).toEqual(expect.arrayContaining([
+      'receipt source must be the canonical Keyboardia repository',
+      'answer receipt requires the canonical skill-eval-harness repository',
+    ]));
 
     const fabricatedRun = structuredClone(receipt);
     fabricatedRun.runs[0].objective_pass_rate = 0;
-    expect(verifyReceipt(fabricatedRun).join('\n')).toContain('scoring does not match');
+    expect(verifyReceipt(fabricatedRun)).toEqual(expect.arrayContaining([
+      'runs[0] scoring does not match benchmark',
+      'runs[0] scoring does not match independently regraded output',
+    ]));
 
     const blockedAudit = structuredClone(receipt);
     const benchmark = JSON.parse(
@@ -546,7 +559,9 @@ describe('eval receipts', () => {
     );
     const blockedErrors = verifyReceipt(blockedAudit).join('\n');
     expect(blockedErrors).not.toContain('answer audit contains readiness blockers');
-    expect(blockedErrors).toMatch(/audit counts|audit findings|audit readiness/);
+    expect(blockedErrors).toContain('answer audit counts do not match');
+    expect(blockedErrors).toContain('answer audit findings do not match');
+    expect(blockedErrors).toContain('answer audit readiness does not match');
 
     const strippedAudit = structuredClone(receipt);
     const strippedAuditValue = JSON.parse(
@@ -559,8 +574,9 @@ describe('eval receipts', () => {
       JSON.stringify(strippedAuditValue),
       'application/json',
     );
-    expect(verifyReceipt(strippedAudit).join('\n'))
-      .toMatch(/audit counts|audit findings/);
+    const strippedErrors = verifyReceipt(strippedAudit).join('\n');
+    expect(strippedErrors).toContain('answer audit counts do not match');
+    expect(strippedErrors).toContain('answer audit findings do not match');
 
     const fabricatedReadiness = structuredClone(receipt);
     const fabricatedReadinessAudit = JSON.parse(
@@ -596,8 +612,10 @@ describe('eval receipts', () => {
       coordinatedFabrication.artifacts,
       'This output fails the embedded oracle.',
     );
-    expect(verifyReceipt(coordinatedFabrication).join('\n'))
-      .toContain('independently regraded output');
+    expect(verifyReceipt(coordinatedFabrication)).toEqual(expect.arrayContaining([
+      'runs[0] scoring does not match independently regraded output',
+      'benchmark result 0 does not match independently regraded output',
+    ]));
 
     const coordinatedAggregate = structuredClone(receipt);
     const coordinatedBenchmark = JSON.parse(

@@ -362,7 +362,7 @@ describe('instrument quality audit evidence coverage', () => {
   it('rejects a filtered sample report in required-evidence mode', () => {
     const result = runRequiredAudit(filteredSampleReport());
     expect(result.status).not.toBe(0);
-    expect(`${result.stdout}\n${result.stderr}`).toMatch(/filtered\/incomplete|coverage differs/);
+    expect(`${result.stdout}\n${result.stderr}`).toContain('filtered/incomplete; missing instrument summaries');
   });
 
   it('rejects stale subject, dirty-tree, and evaluator identities before evidence credit', () => {
@@ -403,6 +403,14 @@ describe('instrument quality audit evidence coverage', () => {
       expect(diagnostic).toContain('JSON report:');
       expect(result.status, diagnostic).toBe(0);
     }, 90_000);
+
+    it('rejects a missing decoded mapping even with every instrument summary present', () => {
+      const tampered = structuredClone(captured);
+      (tampered.samples as unknown[]).pop();
+      const result = runRequiredAudit(tampered);
+      expect(result.status).not.toBe(0);
+      expect(`${result.stdout}\n${result.stderr}`).toContain('decoded mapping coverage differs: missing=1');
+    });
 
     it('rejects a fabricated waiver even when dependent totals match', () => {
       const tampered = structuredClone(captured);

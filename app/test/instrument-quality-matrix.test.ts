@@ -225,7 +225,7 @@ describe('dry PCM instrument matrix', () => {
       provenance,
       pcmArtifactRoot,
       capture: async matrixCase => ({ ...sineCapture(matrixCase), maxRenderFrameDrift: 1 }),
-    })).rejects.toThrow(/render-frame drift/);
+    })).rejects.toThrow('render-frame drift 1 exceeds 0');
   });
 
   it('invalidates a receipt when a fresh seed-A replay is not bit-exact', () => {
@@ -290,7 +290,7 @@ describe('dry PCM instrument matrix', () => {
     expect(() => verify(badFrames)).toThrow(/frame receipt/);
     const badDrift = copy();
     badDrift.results[0].maxRenderFrameDrift = 1;
-    expect(() => verify(badDrift)).toThrow(/render-frame drift/);
+    expect(() => verify(badDrift)).toThrow('invalid render-frame drift');
     const badMetric = copy();
     badMetric.results[0].metrics.dcOffsetDbfs = Number.NaN;
     expect(() => verify(badMetric)).toThrow(/must be finite/);
