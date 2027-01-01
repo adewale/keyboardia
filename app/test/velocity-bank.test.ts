@@ -197,6 +197,7 @@ it('rejects adjacent unison cancellation even when individual clarinet strikes g
     // single strike, but their opposite phases make a poor unison.
     delete bank.velocityBlend;
     delete bank.velocityCrossfade;
+    delete bank.velocityBalanceDb; // The negative control has no velocity fade to calibrate.
     bank.samples = bank.samples.filter((s: { velocityMax: number }) => s.velocityMax >= 94);
     bank.samples[0].velocityMin = 0;
     const control = await run('--output', output);

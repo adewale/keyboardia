@@ -252,7 +252,7 @@
     {
       "id": "flute",
       "baseManifestSha256": "8067baa92883dde3dfc044077d349e4c8c32e9ecdd651adf6ce56d21c28c2bd6",
-      "manifestSha256": "d82ec493af57ff41efc1bf679b948824ca9675e2b623d274e204253a53d651ad",
+      "manifestSha256": "9d847c549e56c42053be76f7ac700f11f42aa07f50bc85fe7cb543b7313f468a",
       "previousWidth": 8,
       "width": 24,
       "gains": [

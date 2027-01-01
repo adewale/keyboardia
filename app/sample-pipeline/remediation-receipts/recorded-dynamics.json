@@ -203,7 +203,7 @@
       "license": "CC0-1.0",
       "licenseSha256": "36ffd9dc085d529a7e60e1276d73ae5a030b020313e6c5408593a6ae2af39673",
       "softMax": 75,
-      "manifestSha256": "895ddbd6f9dc2243c5c63987de1baa5e230988f3f6440f2576581f26b78142b0",
+      "manifestSha256": "0df63482575559d1b5e481d58d219748cad54e84990b8d87dfc42c2773577c8a",
       "retained": [
         {
           "note": 36,
@@ -489,7 +489,7 @@
       "softMax": 60,
       "mapping": "growlybass_clean.sfz",
       "mappingSha256": "a912e7e142841e68f04fed16415f9294e5f8e8566cf6a442f9cd636deeeced25",
-      "manifestSha256": "b855f06c54d54bebed003e047a92c7a1244c95420d0d59701311af9c69989ff4",
+      "manifestSha256": "aba1bfe70fb3f2f9bb04a5fe9902a764ad7a0b346afe9747f46a594770bada70",
       "retained": [
         {
           "note": 32,
