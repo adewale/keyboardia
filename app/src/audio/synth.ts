@@ -20,6 +20,7 @@ import type { WaveformType, LFODestination } from './synth-types';
 import { SYNTH_CONSTANTS } from './synth-types';
 import type { ResolvedEnvelopeV2 } from '../shared/envelope-contract-v2';
 import { RELEASE_TAIL_GUARD_SEC } from './note-schedule';
+import { onStartFailure } from './playback-start';
 
 // Re-export for backwards compatibility
 export { semitoneToFrequency };
@@ -967,11 +968,7 @@ class SynthVoice {
     // Create oscillator 1
     this.oscillator1 = audioContext.createOscillator();
     this.oscillator1.type = params.waveform;
-    this.oscillator1.onended = () => {
-      this.cleanup();
-      this.onEnded?.();
-      this.onEnded = null;
-    };
+    this.oscillator1.onended = () => this.cleanup();
 
     // Check if we need dual oscillator
     if (params.osc2) {
@@ -1156,6 +1153,14 @@ class SynthVoice {
 
     // Start oscillators
     this.oscillator1.start(time);
+    // A note-off schedules a release, which can start at full gain for a
+    // zero-attack envelope. Abort this exact voice before any release can play.
+    onStartFailure?.(() => {
+      this.cleanup();
+      this.oscillator1.stop();
+      this.oscillator2?.stop();
+      this.lfoOscillator?.stop();
+    });
     if (this.oscillator2) {
       this.oscillator2.start(time);
     }
@@ -1392,6 +1397,8 @@ class SynthVoice {
     } catch {
       // Nodes may already be disconnected if stopped multiple times
     }
+    this.onEnded?.();
+    this.onEnded = null;
   }
 }
 

@@ -1,6 +1,7 @@
 import type { EnvelopeModel, SamplePlaybackMode } from '../shared/envelope-contract-v2';
 import type { ChokeableGainParam, ChokeableVoice } from './choke-groups';
 import { RELEASE_TAIL_GUARD_SEC } from './note-schedule';
+import { onStartFailure } from './playback-start';
 
 export const ENVELOPE_EPSILON = 0.0001;
 
@@ -102,6 +103,15 @@ export class ManagedSampleVoice implements SampleVoiceHandle, ChokeableVoice {
     this.completion = new Promise<void>(resolve => {
       this.resolveCompletion = resolve;
     });
+    // A blend's first source can already be queued when creating another
+    // layer fails, before the instrument registers this voice by ID.
+    onStartFailure?.(() => {
+      for (const component of this.components) {
+        this.safeStop(component.source, 0);
+        this.disconnect(component);
+      }
+      this.finish();
+    });
     this.gain = {
       cancelScheduledValues: (when: number) => {
         this.components.forEach(component => component.gain.gain.cancelScheduledValues(when));
@@ -178,12 +188,17 @@ export class ManagedSampleVoice implements SampleVoiceHandle, ChokeableVoice {
     }
     component.source.onended = () => {
       if (owned.ended) return;
-      owned.ended = true;
-      component.source.disconnect();
-      component.gain.disconnect();
+      this.disconnect(owned);
       this.finishIfEnded();
     };
     return owned;
+  }
+
+  private disconnect(component: OwnedComponent): void {
+    component.ended = true;
+    component.source.onended = null;
+    component.source.disconnect();
+    component.gain.disconnect();
   }
 
   private schedulePrimaryEnvelope(component: SampleVoiceComponent): number | null {

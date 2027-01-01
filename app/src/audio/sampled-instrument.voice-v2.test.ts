@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SampledInstrument, type InstrumentManifest } from './sampled-instrument';
 import { ManagedSampleVoice } from './sample-voice';
+import { startScheduling } from './playback-start';
 import { sampleCache } from './lru-sample-cache';
 import {
   FakeAudioContext,
@@ -39,6 +40,39 @@ beforeEach(() => sampleCache.clear());
 afterEach(() => vi.unstubAllGlobals());
 
 describe('managed SampledInstrument v2 voices', () => {
+  it.each([1, 2])('cancels the failed startup after scheduling %i blend sources', async count => {
+    const { context, instrument } = await loadedInstrument({
+      velocityCrossfade: 8,
+      samples: [
+        { note: 60, file: 'soft.mp3', velocityMin: 0, velocityMax: 63 },
+        { note: 60, file: 'loud.mp3', velocityMin: 64, velocityMax: 127 },
+      ],
+    });
+    const scheduler = { stop: vi.fn() };
+    startScheduling(scheduler, () => {
+      instrument.playVoice({ id: 'previous', midiNote: 60, time: 0, mode: 'gate', velocity: 100 });
+    });
+    const createSource = context.createBufferSource.bind(context);
+    if (count === 1) {
+      vi.spyOn(context, 'createBufferSource')
+        .mockImplementationOnce(createSource)
+        .mockImplementationOnce(() => { throw new Error('layer failed'); });
+    }
+    expect(() => startScheduling(scheduler, () => {
+      instrument.playVoice({ id: 'blend', midiNote: 60, time: .04, mode: 'gate', velocity: 64 });
+      throw new Error('renderer failed');
+    })).toThrow(count === 1 ? 'layer failed' : 'renderer failed');
+    expect(context.createdSources).toHaveLength(count + 1);
+    expect(context.createdSources[0].stopCalls).toHaveLength(0);
+    for (const layer of context.createdSources.slice(1)) {
+      expect(layer.startCalls[0].when).toBe(.04);
+      expect(layer.stopCalls).toContain(0);
+      expect(layer.disconnected).toBe(true);
+    }
+    expect(instrument.getVoice('blend')).toBeNull();
+    expect(instrument.getActiveVoiceCount()).toBe(1);
+  });
+
   it('rejects overlapping release-region velocity declarations deterministically', async () => {
     const manifest: InstrumentManifest = {
       id: 'ambiguous-release-regions',

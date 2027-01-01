@@ -1067,7 +1067,6 @@ export class AudioEngine {
       && useAuthoredEnvelope
       ? resolvedEnvelope
       : undefined;
-    onStartFailure?.(() => synthEngine.stopNote(noteId));
     if (canonicalEnvelope) {
       synthEngine.playNote(
         noteId,
@@ -2357,7 +2356,6 @@ export class AudioEngine {
     // Preserve test/third-party legacy adapters while production instruments
     // consume the explicit managed-voice contract.
     if (typeof instrument.playVoice === 'function') {
-      onStartFailure?.(() => instrument.stopVoice(noteId, this.audioContext?.currentTime ?? time));
       instrument.playVoice({
         id: noteId,
         midiNote,
