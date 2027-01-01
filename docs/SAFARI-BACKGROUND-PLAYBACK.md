@@ -26,6 +26,15 @@ the other suspension in force. An interrupted system clock can also resume
 on visibility, state change or a user gesture. A browser that stops JavaScript
 without a lifecycle signal while advancing audio time can still starve dispatch.
 
+WebKit can report `running` after restoration while `currentTime` stays
+fixed. In one WebKitGTK run the clock remained at 4.394 seconds for over
+eight seconds after `pageshow`. Another `resume()` alone had no effect.
+When the context reports `running` throughout eight 20 ms checks without
+advancing, the engine suspends and resumes that same context once. It
+checks for progress again and reports failure if the clock stays parked.
+A new freeze or disposal cancels the old recovery. This cannot keep a
+suspended page playing or override an operating system interruption.
+
 ## What the automated test establishes
 
 At 120 BPM a kick and a sampled snare play together every 500 ms. The test
@@ -64,7 +73,10 @@ xvfb-run -a npm run audit:background-playback -- processor-error
 
 The first audit injects freeze and cache transitions in Chromium and WebKit,
 observes actual context suspension and checks note intervals through
-restoration, mute and tempo changes. The three GTK runs hide a native window.
+restoration, mute and tempo changes. The output counts parked clock retries
+and failed clock checks even on successful runs. A pass with zero retries
+does not exercise the stalled clock workaround. The three GTK runs hide a
+native window.
 Each writes its trace under `test-results/background-playback*.json` before
 checking it. The startup trace records when diagnostics began, the start
 of the reference grid and entry into and return from the scheduler.

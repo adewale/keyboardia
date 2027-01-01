@@ -257,7 +257,13 @@ try {
           console.error(type.name(), mode, JSON.stringify({ ...snapshot, errors, warnings }));
           throw error;
         }
-        console.log(type.name(), mode, data.initial, '→', data.active, data.calls.length, 'notes verified');
+        // A passing trace may have required a WebKit clock restart. Distinguish
+        // exercised recovery from ordinary playback without changing the oracle.
+        const retries = warnings.filter(text => text.includes('AudioContext clock remained parked'));
+        const failed = warnings.filter(text => text.includes('AudioContext clock did not recover'));
+        for (const warning of [...retries, ...failed]) console.warn(type.name(), mode, warning);
+        console.log(type.name(), mode, data.initial, '→', data.active, data.calls.length, 'notes verified,',
+          retries.length, 'parked clock retries,', failed.length, 'failed clock checks');
       }
     } finally {
       await browser.close();
