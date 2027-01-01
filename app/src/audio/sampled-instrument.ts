@@ -307,6 +307,12 @@ export interface SampleMapping {
   articulation?: string;
 }
 
+interface CachedVelocityBlend extends VelocityBlendCalibration {
+  readonly soft: LoadedSample;
+  readonly loud: LoadedSample;
+  readonly inverted: VelocityBlendCalibration;
+}
+
 /**
  * Loaded sample with its audio buffer and optional timing.
  */
@@ -319,7 +325,7 @@ interface LoadedSample {
   duration?: number;
   velocityMin: number;
   velocityMax: number;
-  blendCalibration?: Map<LoadedSample, VelocityBlendCalibration>;
+  blendCalibration?: Map<LoadedSample, CachedVelocityBlend>;
   polarity: number;
   loop: LoopSpec | null;
   gainDb: number;
@@ -666,6 +672,25 @@ export class SampledInstrument {
     return !priorityFailed;
   }
 
+  private cacheVelocityBlend(
+    soft: LoadedSample, loud: LoadedSample, mode: 'paired' | 'measured', outputGain: number,
+    windows?: Map<LoadedSample, Float32Array>,
+  ): CachedVelocityBlend | undefined {
+    const pair = measureVelocityBlend(soft, loud, mode, outputGain, windows);
+    if (!pair) {
+      soft.blendCalibration?.delete(loud);
+      return;
+    }
+    // Polarity may change as more takes arrive. Keep both signs so playing
+    // a calibrated pair needs no temporary calibration object or PCM reads.
+    const cached = {
+      soft, loud, ...pair,
+      inverted: { levelRatio: pair.levelRatio, correlation: -pair.correlation },
+    };
+    (soft.blendCalibration ??= new Map()).set(loud, cached);
+    return cached;
+  }
+
   private installLoadedSample(sample: LoadedSample, windows?: Map<LoadedSample, Float32Array>): void {
     const existing = this.samples.get(sample.note) ?? [];
     const duplicate = existing.some(candidate =>
@@ -678,7 +703,7 @@ export class SampledInstrument {
     );
     if (duplicate) return;
     // Progressive loads can finish in either order. Measure each adjacent
-    // pair once, retaining only the two scalars for the exact selected takes.
+    // pair once and retain the identities of both measured takes.
     const mode = this.manifest?.velocityBlend;
     if (mode === 'paired' || (mode === 'measured' && existing.length === 1)) {
       const outputGain = dbToGain(sampledInstrumentOutputGainDb(this.instrumentId, this.manifest?.gainDb));
@@ -687,8 +712,7 @@ export class SampledInstrument {
         const [soft, loud] = other.velocityMin < sample.velocityMin ? [other, sample] : [sample, other];
         if (soft.velocityMax + 1 !== loud.velocityMin) continue;
         if (mode === 'measured' && soft.tuneCents !== loud.tuneCents) continue;
-        const pair = measureVelocityBlend(soft, loud, mode, outputGain, windows);
-        if (pair) (soft.blendCalibration ??= new Map()).set(loud, pair);
+        this.cacheVelocityBlend(soft, loud, mode, outputGain, windows);
       }
     }
     existing.push(sample);
@@ -1391,10 +1415,20 @@ export class SampledInstrument {
     });
     if (selected.length === 2) {
       const [soft, loud] = selected;
-      const pair = soft.sample.blendCalibration?.get(loud.sample);
-      if (pair && this.manifest?.velocityBlend === 'paired') {
-        const correlation = pair.correlation * soft.sample.polarity * loud.sample.polarity;
-        [soft.weight, loud.weight] = pairedVelocityWeights({ ...pair, correlation }, loud.weight);
+      let pair = soft.sample.blendCalibration?.get(loud.sample);
+      const mode = this.manifest?.velocityBlend;
+      // A stale pair alters only the crossfade. Endpoints still sound correct.
+      // Repair a mismatched entry once, keeping missing pairs on the normal
+      // uncalibrated path (e.g. signals below the measurement floor).
+      if (pair && (mode === 'paired' || mode === 'measured')
+        && (pair.soft !== soft.sample || pair.loud !== loud.sample)) {
+        const gain = dbToGain(sampledInstrumentOutputGainDb(this.instrumentId, this.manifest?.gainDb));
+        pair = this.cacheVelocityBlend(soft.sample, loud.sample, mode, gain);
+        if (mode === 'paired') alignTakePolarity(allLayers);
+      }
+      if (pair && mode === 'paired') {
+        const aligned = soft.sample.polarity === loud.sample.polarity ? pair : pair.inverted;
+        [soft.weight, loud.weight] = pairedVelocityWeights(aligned, loud.weight);
       } else if (pair) {
         const gain = velocityBlendGain(pair, loud.weight);
         soft.weight *= gain;
