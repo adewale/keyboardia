@@ -813,6 +813,7 @@ export const TrackRow = React.memo(function TrackRow({
               <SamplePicker
                 variant="change"
                 selectedSampleId={track.sampleId}
+                trackTranspose={track.transpose}
                 onSelectSample={handleSelectInstrument}
                 disabled={readOnly}
                 previewsDisabled={readOnly}

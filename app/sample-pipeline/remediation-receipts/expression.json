@@ -177,7 +177,8 @@
     {
       "id": "finger-bass",
       "baseManifestSha256": "3c7965468b24c0d7791516c403f10b921884c9cf933cc2f54bfa3911f79617d0",
-      "manifestSha256": "3e7e3bd673aad90a3621f6d55e60d1ec782e98d619fa145857dee111fd270864",
+      "manifestSha256": "4b22368dfc7b40396ce27699306ab498d28aa15673ad38d711c38f80f11f9973",
+      "previousName": "Finger Bass",
       "previousWidth": 4,
       "width": 10,
       "gains": [],

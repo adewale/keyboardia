@@ -1,6 +1,6 @@
 {
   "name": "Playable Range Demo",
-  "description": "Demonstrates what happens when copying steps between instruments with different playable ranges. Try copying Track 1 (Piano) to Track 3 (Finger Bass) - high pitches will be out of range!",
+  "description": "Demonstrates what happens when copying steps between instruments with different playable ranges. Try copying Track 1 (Piano) to Track 3 (Upright Bass) - high pitches will be out of range!",
   "tempo": 100,
   "swing": 0,
   "tracks": [
@@ -60,7 +60,7 @@
     },
     {
       "id": "track-finger-bass",
-      "name": "Finger Bass (18-66)",
+      "name": "Upright Bass (18-66)",
       "sampleId": "sampled:finger-bass",
       "volume": 0.9,
       "transpose": 0,

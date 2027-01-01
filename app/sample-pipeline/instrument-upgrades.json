@@ -175,7 +175,7 @@
         "recipe": "sample-pipeline/recipes/finger-bass.json",
         "baseline": "sample-pipeline/baselines/finger-bass.json"
       },
-      "rationale": "The historical FreePats Bass YR candidate remains blocked. The pinned CC0 Meatbass source already represented by this product ID was automatically expanded to 224 mappings across fourteen roots, four velocity layers, and four deterministic variants without contracting the playable range; the existing finger-bass/upright-bass naming mismatch remains explicit. A modeled D♯4 carries the four velocity layers and both round robins of the neighboring take.",
+      "rationale": "The historical FreePats Bass YR candidate remains blocked. The pinned CC0 Meatbass source already represented by this product ID was automatically expanded to 224 mappings across fourteen roots, four velocity layers, and four deterministic variants without contracting the playable range; technical curation retains two alternate takes per layer. The display name is Upright Bass, with the original serialized ID retained for existing sessions. A modeled D♯4 carries the four velocity layers and both round robins of the neighboring take.",
       "evidence": [
         "sample-pipeline/enrichment/evidence/finger-bass/promotion.json",
         "sample-pipeline/remediation-receipts/coverage.json",

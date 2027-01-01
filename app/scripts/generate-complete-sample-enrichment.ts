@@ -204,6 +204,8 @@ function main(): void {
       sampleLabSourceId: 'karoryfer-meatbass',
       sourceRootLabel: 'meatbass',
       instrument: {
+        // Historical name in the hash-pinned recipe. The expression receipt
+        // records the subsequent display-name correction to Upright Bass.
         id: 'finger-bass', name: 'Finger Bass', releaseTime: 0.3, gainDb: 9.806921938864457,
         playableRange: { min: 18, max: 66 }, velocityCrossfade: 4,
         credits: {

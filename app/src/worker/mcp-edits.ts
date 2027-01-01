@@ -5,7 +5,6 @@ import { createDefaultTrack } from '../shared/state-mutations';
 import { setTrackInstrument } from '../shared/track-instrument';
 import { MAX_TRACK_NAME_LENGTH, sanitizeTrackName } from '../shared/validation';
 import { isValidPan } from '../shared/validation';
-import { recommendedTrackPan } from '../shared/track-pan';
 
 export const MCP_ACTOR_ID = 'mcp';
 
@@ -206,7 +205,11 @@ export function applyMcpSessionEdit(
 
     const existing = state.tracks.find((track) => track.id === edit.track_id);
     if (existing) {
-      if (existing.sampleId === edit.sample_id && existing.name === name) {
+      // The instrument ID is stable across the picker rename. An unnamed
+      // request can be retried even if the first add ran on the old catalog.
+      const oldDefaultName = edit.name === undefined && edit.sample_id === 'sampled:finger-bass'
+        && existing.name === 'Finger';
+      if (existing.sampleId === edit.sample_id && (existing.name === name || oldDefaultName)) {
         return { state, events: [], changed: false };
       }
       throw new McpSessionEditError(
@@ -224,8 +227,7 @@ export function applyMcpSessionEdit(
       );
     }
 
-    const track = createDefaultTrack(edit.track_id, edit.sample_id, name);
-    track.pan = recommendedTrackPan(edit.sample_id, state.tracks.length);
+    const track = createDefaultTrack(edit.track_id, edit.sample_id, name, state.tracks.length);
     return {
       state: { ...state, tracks: [...state.tracks, track] },
       events: [{ type: 'track_added', track }],

@@ -11,6 +11,7 @@ import { describe, it, expect } from 'vitest';
 import fs from 'fs';
 import os from 'node:os';
 import path from 'path';
+import { getInstrumentName } from '../shared/instrument-catalog';
 import { SAMPLED_INSTRUMENTS } from './sampled-instrument';
 import { readManifests, renderLicenseMd } from '../../scripts/generate-license-md';
 
@@ -29,6 +30,18 @@ describe('instrument licensing ↔ documentation sync', () => {
       expect(manifest.credits?.license, `${id}: credits.license`).toBeTruthy();
     }
   );
+
+  it('keeps saved finger-bass references on the CC0 upright bank', () => {
+    const instrument = readManifests(INSTRUMENTS_DIR).find(entry => entry.id === 'finger-bass');
+    expect(instrument).toMatchObject({
+      name: 'Upright Bass',
+      credits: {
+        source: 'Karoryfer Meatbass',
+        license: 'CC0 1.0 Universal (Public Domain)',
+      },
+    });
+    expect(getInstrumentName('sampled:finger-bass')).toBe(instrument?.name);
+  });
 
   it('LICENSE.md is exactly what the generator produces (no manual drift)', () => {
     const actual = fs.readFileSync(LICENSE_FILE, 'utf-8');

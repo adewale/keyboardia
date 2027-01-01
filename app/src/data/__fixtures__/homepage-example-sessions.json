@@ -28296,7 +28296,7 @@
         },
         {
           "id": "track-1776668222853",
-          "name": "Finger",
+          "name": "Upright Bass",
           "sampleId": "sampled:finger-bass",
           "steps": [
             false,
@@ -29679,7 +29679,7 @@
   {
     "id": "10000000-0000-4000-8000-000000000013",
     "sourceId": "8e66f0fc-f175-4d7a-b8a8-30a1519163ed",
-    "name": "Finger Bass Funk",
+    "name": "Upright Bass Funk",
     "state": {
       "tracks": [
         {
@@ -30523,7 +30523,7 @@
         },
         {
           "id": "track-4",
-          "name": "Finger Bass",
+          "name": "Upright Bass",
           "sampleId": "sampled:finger-bass",
           "steps": [
             true,

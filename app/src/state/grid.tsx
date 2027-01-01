@@ -2,7 +2,7 @@
 // This file intentionally exports both components (GridProvider, useGrid) and
 // non-components (gridReducer for testing, DEFAULT_SCALE_STATE for shared use)
 import { createContext, useContext, useReducer, type ReactNode } from 'react';
-import type { GridState, GridAction, Track, ScaleState } from '../types';
+import type { GridState, GridAction, ScaleState } from '../types';
 import { MAX_TRACKS, MAX_STEPS, STEPS_PER_PAGE, DEFAULT_TEMPO, DEFAULT_SWING } from '../types';
 import { detectMirrorDirection } from '../shared/pattern-operations';
 // Serializable defaults must not pull the Tone.js runtime into state.
@@ -14,7 +14,7 @@ import {
   DEFAULT_NEW_SESSION_SCALE_STATE,
   normalizeSessionScale,
 } from '../shared/scale-defaults';
-import { recommendedTrackPan } from '../shared/track-pan';
+import { createDefaultTrack } from '../shared/state-mutations';
 
 // Backwards-compatible export for UI consumers. New sessions are scale-locked.
 export const DEFAULT_SCALE_STATE: ScaleState = {
@@ -263,19 +263,9 @@ export function gridReducer(state: GridState, action: GridAction): GridState {
       if (state.tracks.length >= MAX_TRACKS) return state;
       // If a full track is provided (from multiplayer), use it directly
       // Otherwise create a new track from sampleId and name
-      const newTrack: Track = action.track ?? {
-        id: `track-${Date.now()}`,
-        name: action.name,
-        sampleId: action.sampleId,
-        steps: Array(MAX_STEPS).fill(false),
-        parameterLocks: Array(MAX_STEPS).fill(null),
-        volume: 1,
-        pan: recommendedTrackPan(action.sampleId, state.tracks.length),
-        muted: false,
-        soloed: false,
-        transpose: 0,
-        stepCount: STEPS_PER_PAGE,
-      };
+      const newTrack = action.track ?? createDefaultTrack(
+        `track-${Date.now()}`, action.sampleId, action.name, state.tracks.length,
+      );
       // Prevent duplicate tracks (defensive check for multiplayer sync issues)
       if (state.tracks.some(t => t.id === newTrack.id)) {
         return state;

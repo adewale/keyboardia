@@ -95,7 +95,7 @@ export interface Track {
   pan?: number; // Normalized equal-power stereo position [-1, 1], legacy default 0
   muted: boolean;
   soloed: boolean; // When any track is soloed, only soloed tracks play
-  transpose: number; // Semitones offset for entire track (-24 to +24), default 0
+  transpose: number; // Semitone offset (-24 to +24), initialized per instrument on creation
   stepCount: number; // How many steps before loop (1-128), default 16
   fmParams?: FMParams; // Optional FM synth params (only for tone:fm-* presets)
   envelope?: TrackEnvelope; // Optional amplitude envelope override; absent = preset

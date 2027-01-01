@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import receipt from '../sample-pipeline/remediation-receipts/expression.json';
+import { getInstrumentName } from '../src/shared/instrument-catalog';
 import type { InstrumentManifest } from '../src/audio/sampled-instrument';
 import { beforeGuitarDynamics } from './guitar-dynamics';
 
@@ -37,6 +38,12 @@ export function beforeRootTrims(id: string, text: string, changes = receipt) {
     ? 0 : (byNoteDb[sample.note] ?? 0) + (byLayerDb[layerKey(sample)] ?? 0);
   const bank: InstrumentManifest = JSON.parse(text);
   assert.equal(bank.id, id);
+  // The display-name correction must leave every playback parameter intact.
+  // Revert it before comparing the pre-key-balance digest.
+  if (revision?.previousName) {
+    assert.equal(bank.name, getInstrumentName('sampled:' + id));
+    bank.name = revision.previousName;
+  }
   // Key balance is a playback stage after the sample-level trims. Keep
   // the earlier recipe verifiable down to the exact unmodified bytes.
   if (revision?.beforeKeyBalanceSha256) {

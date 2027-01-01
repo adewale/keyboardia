@@ -85,7 +85,7 @@ const STAGING_UUIDS: Record<string, string> = {
   "60d91fff-18e2-4389-87f3-7ce65c1ad67d": "db050ac3-fec1-4006-8deb-dcdae0fa21cc", // Garden State
   "2564c14a-b33a-471a-812d-e734d2299712": "6068d2a5-6e77-443c-af37-da3d2fbd46a0", // 808 Trap Beat
   "b94ca868-5d89-4a29-9055-397a7a267ded": "1cecb3d7-53ca-4f65-8a46-fdb5c6f1e767", // Acoustic Groove
-  "8e66f0fc-f175-4d7a-b8a8-30a1519163ed": "9f1ded83-cdef-4c14-a5fc-8331d39e4c48", // Finger Bass Funk
+  "8e66f0fc-f175-4d7a-b8a8-30a1519163ed": "9f1ded83-cdef-4c14-a5fc-8331d39e4c48", // Upright Bass Funk
   "2d67db66-81bc-4876-b28a-49b372ccc658": "2aac433d-7915-4905-bc65-7bcb0b220a72", // Legato Dreams
   "559d2476-2fa7-49c6-8aab-7e769a0f95cf": "07cde4a8-2c6a-4c1e-b605-b41e879dec2c", // 303 Slide
   "f77c71a7-53ad-4a8d-aaec-f00e1ad6eca0": "c2fb7b70-9641-4297-b398-9e86552859ca", // Smooth Rhodes
@@ -120,7 +120,7 @@ const LOCAL_FIXTURE_UUIDS: Record<string, string> = {
   "60d91fff-18e2-4389-87f3-7ce65c1ad67d": "10000000-0000-4000-8000-000000000010", // Garden State
   "2564c14a-b33a-471a-812d-e734d2299712": "10000000-0000-4000-8000-000000000011", // 808 Trap Beat
   "b94ca868-5d89-4a29-9055-397a7a267ded": "10000000-0000-4000-8000-000000000012", // Acoustic Groove
-  "8e66f0fc-f175-4d7a-b8a8-30a1519163ed": "10000000-0000-4000-8000-000000000013", // Finger Bass Funk
+  "8e66f0fc-f175-4d7a-b8a8-30a1519163ed": "10000000-0000-4000-8000-000000000013", // Upright Bass Funk
   "2d67db66-81bc-4876-b28a-49b372ccc658": "10000000-0000-4000-8000-000000000014", // Legato Dreams
   "559d2476-2fa7-49c6-8aab-7e769a0f95cf": "10000000-0000-4000-8000-000000000015", // 303 Slide
   "f77c71a7-53ad-4a8d-aaec-f00e1ad6eca0": "10000000-0000-4000-8000-000000000016", // Smooth Rhodes
@@ -1065,7 +1065,7 @@ export const EXAMPLE_SESSIONS: ExampleSession[] = withCenteredExamplePans([
   },
   {
     uuid: getUuidForEnvironment("8e66f0fc-f175-4d7a-b8a8-30a1519163ed"),
-    name: "Finger Bass Funk",
+    name: "Upright Bass Funk",
     tempo: 105,
     tracks: [
       { steps: [true, false, false, false, false, false, true, false, true, false, false, false, false, false, false, false] },

@@ -25,7 +25,7 @@ from Public Domain to CC0 to permissive free-use terms.
 | Brush Snare (`brushes-snare`) | [Swirly Drums by Karoryfer Samples](https://github.com/sfzinstruments/karoryfer.swirly-drums) | CC0 1.0 |
 | Clarinet (`clarinet`) | [VSCO 2 Community Edition (Clarinet sustain)](https://github.com/sgossner/VSCO-2-CE/tree/52ceb8232052f43e60090dbdccc6eff7d0252ac2) | CC0 1.0 Universal (Public Domain) |
 | Clean Electric Guitar (`clean-guitar`) | [Karoryfer - Black and Green Guitars (Green Gretsch Anniversary)](https://github.com/sfzinstruments/karoryfer.black-and-green-guitars) | CC0 1.0 Universal (Public Domain) |
-| Finger Bass (`finger-bass`) | [Karoryfer Meatbass](https://github.com/sfzinstruments/karoryfer.meatbass) | CC0 1.0 Universal (Public Domain) |
+| Upright Bass (`finger-bass`) | [Karoryfer Meatbass](https://github.com/sfzinstruments/karoryfer.meatbass) | CC0 1.0 Universal (Public Domain) |
 | Flute (`flute`) | [VSCO 2 Community Edition (Flute non-vibrato sustain)](https://github.com/sgossner/VSCO-2-CE/tree/52ceb8232052f43e60090dbdccc6eff7d0252ac2) | CC0 1.0 Universal (Public Domain) |
 | French Horn (`french-horn`) | [VSCO 2 Community Edition (F Horn Sustain)](https://github.com/sgossner/VSCO-2-CE) | CC0 1.0 Universal (Public Domain) |
 | Hammond Organ (`hammond-organ`) | [FreePats Project - Drawbar Organ Emulation (setBfree)](https://freepats.zenvoid.org/Organ/electric-organ.html) | CC0 1.0 Universal (Public Domain) |

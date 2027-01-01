@@ -63,7 +63,7 @@ ffmpeg -y -f lavfi -i "anoisesrc=d=0.8:c=white:a=0.2" \
   -af "highpass=f=4000,lowpass=f=12000,volume=0.4" \
   -ar 44100 -ac 1 "$INSTRUMENTS_DIR/acoustic-ride/ride.mp3" 2>/dev/null
 
-# Finger Bass - Multiple octaves (C1, C2, C3, C4)
+# Upright Bass - Multiple octaves (C1, C2, C3, C4)
 echo "  finger-bass (4 samples)..."
 ffmpeg -y -f lavfi -i "sine=frequency=32.7:duration=1.0" -af "volume=0.7" -ar 44100 -ac 1 "$INSTRUMENTS_DIR/finger-bass/C1.mp3" 2>/dev/null
 ffmpeg -y -f lavfi -i "sine=frequency=65.4:duration=1.0" -af "volume=0.7" -ar 44100 -ac 1 "$INSTRUMENTS_DIR/finger-bass/C2.mp3" 2>/dev/null

@@ -57,11 +57,11 @@ describe('local example session fixtures', () => {
     expect(new Set(LOCAL_EXAMPLE_SESSION_FIXTURES.map(fixture => fixture.sourceId)).size)
       .toBe(EXAMPLE_SESSIONS.length);
 
-    const fingerBass = LOCAL_EXAMPLE_SESSION_FIXTURES.find(fixture => fixture.name === 'Finger Bass Funk')!;
+    const uprightBass = LOCAL_EXAMPLE_SESSION_FIXTURES.find(fixture => fixture.name === 'Upright Bass Funk')!;
     const vibes = LOCAL_EXAMPLE_SESSION_FIXTURES.find(fixture => fixture.name === 'Vibes & Strings')!;
     const holby = LOCAL_EXAMPLE_SESSION_FIXTURES.find(fixture => fixture.name === 'Holby')!;
 
-    expect(fingerBass.state.tracks.map(track => track.sampleId)).toContain('sampled:finger-bass');
+    expect(uprightBass.state.tracks.map(track => track.sampleId)).toContain('sampled:finger-bass');
     expect(vibes.state.tracks.map(track => track.sampleId)).toEqual(expect.arrayContaining([
       'sampled:vibraphone',
       'sampled:strings',

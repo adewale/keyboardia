@@ -1,5 +1,5 @@
 {
-  "name": "Finger Bass Funk",
+  "name": "Upright Bass Funk",
   "tempo": 105,
   "swing": 30,
   "tracks": [
@@ -35,7 +35,7 @@
     },
     {
       "id": "track-4",
-      "name": "Finger Bass",
+      "name": "Upright Bass",
       "sampleId": "sampled:finger-bass",
       "steps": [true, false, false, true, false, false, true, false, false, false, true, false, true, false, false, false],
       "parameterLocks": [{"pitch": 0}, null, null, {"pitch": 0}, null, null, {"pitch": 5}, null, null, null, {"pitch": 7}, null, {"pitch": 5}, null, null, null],

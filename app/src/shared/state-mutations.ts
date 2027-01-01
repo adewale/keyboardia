@@ -34,6 +34,8 @@ import {
 import { MAX_TRACK_NAME_LENGTH } from './validation';
 import { isValidPan } from './validation';
 import { setTrackInstrument } from './track-instrument';
+import { recommendedTrackPan } from './track-pan';
+import { recommendedTrackTranspose } from './track-transpose';
 import { clampTrackEnvelope, TRACK_GATE_RANGE } from './envelope';
 import {
   convertTrackEnvelopeUnitsWithReportV2,
@@ -53,12 +55,14 @@ import {
 } from './pattern-operations';
 
 /**
- * Create a default track with the given ID and sample.
+ * Shared browser and MCP factory for new tracks. Supply addOrder for the
+ * default stereo spread. Standalone tracks with no mix context stay centered.
  */
 export function createDefaultTrack(
   id: string,
   sampleId: string,
-  name: string
+  name: string,
+  addOrder?: number
 ): SessionTrack {
   return {
     id,
@@ -67,10 +71,10 @@ export function createDefaultTrack(
     steps: Array(MAX_STEPS).fill(false),
     parameterLocks: Array(MAX_STEPS).fill(null),
     volume: 1,
-    pan: 0,
+    pan: addOrder === undefined ? 0 : recommendedTrackPan(sampleId, addOrder),
     muted: false,
     soloed: false,
-    transpose: 0,
+    transpose: recommendedTrackTranspose(sampleId),
     stepCount: DEFAULT_STEP_COUNT,
   };
 }

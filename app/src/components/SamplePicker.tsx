@@ -1,5 +1,6 @@
 import { useCallback, useState, useEffect, useTransition } from 'react';
 import { signalMusicIntent, previewInstrument, tryGetEngineForPreview } from '../audio/audioTriggers';
+import { recommendedTrackTranspose } from '../shared/track-transpose';
 import { prepareInstrument } from '../audio/prepare-instrument';
 import { useAudioUnlocked } from '../hooks/useAudioUnlocked';
 import { getInaudibleWarning, isSubBassInstrument } from '../audio/instrument-ranges';
@@ -35,6 +36,8 @@ interface SamplePickerProps {
   variant?: SamplePickerVariant;
   /** The track's current instrument, marked as selected in the 'change' variant. */
   selectedSampleId?: string;
+  /** Replacing a sound preserves the track's existing register. */
+  trackTranspose?: number;
 }
 
 export function SamplePicker({
@@ -43,6 +46,7 @@ export function SamplePicker({
   previewsDisabled,
   variant = 'add',
   selectedSampleId,
+  trackTranspose = 0,
 }: SamplePickerProps) {
   const isChange = variant === 'change';
   const audioUnlocked = useAudioUnlocked();
@@ -88,12 +92,18 @@ export function SamplePicker({
     });
   }, [startTransition]);
 
-  // Preview on hover - uses unified preview instrument function
+  const pitchFor = useCallback((id: string) => isChange
+    ? trackTranspose
+    : recommendedTrackTranspose(id), [isChange, trackTranspose]);
+
+  // Preview in the same register as the first unmodified step.
   const handlePreview = useCallback(async (instrumentId: string) => {
     if (previewsDisabled) return;
 
-    // For basic samples (kick, snare, etc.), use playNow directly
-    if (!instrumentId.includes(':')) {
+    const pitch = pitchFor(instrumentId);
+    // playNow bypasses pitch processing. Transposed procedural instruments
+    // need the same octave bank as scheduled notes.
+    if (!instrumentId.includes(':') && pitch === 0) {
       const audioEngine = tryGetEngineForPreview('preview_hover');
       if (audioEngine) {
         audioEngine.playNow(instrumentId);
@@ -101,14 +111,13 @@ export function SamplePicker({
       return;
     }
 
-    // For prefixed instruments, use unified preview function
     await previewInstrument('preview_hover', {
       sampleId: instrumentId,
       previewId: `preview-${instrumentId}`,
-      pitch: 0,
+      pitch,
       duration: 0.3,
     });
-  }, [previewsDisabled]);
+  }, [previewsDisabled, pitchFor]);
 
   // Click commits: add a track, or replace the open track's instrument.
   const handleSelect = useCallback((instrumentId: string) => {
@@ -116,7 +125,7 @@ export function SamplePicker({
 
     // Phase 31: Show warning for sub-bass instruments (once per session)
     if (!subBassWarningShown && isSubBassInstrument(instrumentId)) {
-      const warning = getInaudibleWarning(instrumentId);
+      const warning = getInaudibleWarning(instrumentId, pitchFor(instrumentId));
       if (warning) {
         dispatchToastEvent(warning, 'warning');
         subBassWarningShown = true;
@@ -135,7 +144,7 @@ export function SamplePicker({
 
     const name = getInstrumentName(instrumentId);
     onSelectSample(instrumentId, name);
-  }, [onSelectSample]);
+  }, [onSelectSample, pitchFor]);
 
   const previewsAvailable = audioUnlocked && !previewsDisabled;
 
