@@ -304,7 +304,7 @@ const SAMPLED_INSTRUMENT_NOTES: Record<string, number[]> = {
   'sampled:acoustic-kick': [36],
   'sampled:acoustic-ride': [51],
   'sampled:acoustic-snare': [38],
-  'sampled:alto-sax': [50, 54, 60, 66, 72, 80],
+  'sampled:alto-sax': [49, 50, 52, 54, 57, 60, 63, 66, 69, 72, 76, 80],
   'sampled:brushes-snare': [38],
   'sampled:clean-guitar': [40, 46, 52, 58, 64, 70, 76, 80],
   'sampled:finger-bass': [21, 24, 27, 30, 33, 36, 39, 42, 45, 48, 51, 54, 57, 60, 63],
