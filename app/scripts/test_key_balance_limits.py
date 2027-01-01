@@ -1,7 +1,7 @@
 """Positive and negative controls for the gain envelope bounds."""
-from pathlib import Path
 import runpy
 import unittest
+from pathlib import Path
 
 import numpy as np
 

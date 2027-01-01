@@ -5,12 +5,12 @@ The receipt identifies the archive and the individual uncompressed takes.
 """
 import argparse
 import hashlib
-from io import BytesIO
 import json
-from pathlib import Path
 import runpy
 import subprocess
 import warnings
+from io import BytesIO
+from pathlib import Path
 from zipfile import ZipFile
 
 import numpy as np

@@ -3,7 +3,7 @@ import os
 import select
 import sys
 import time
-from ctypes import CDLL, c_char_p, c_int, c_void_p, c_ssize_t
+from ctypes import CDLL, c_char_p, c_int, c_ssize_t, c_void_p
 from urllib.parse import urlsplit
 
 

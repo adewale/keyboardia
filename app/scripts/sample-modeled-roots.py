@@ -7,8 +7,8 @@ No downloads or synthesis are required for normal playback.
 import argparse
 import hashlib
 import json
-from pathlib import Path
 import subprocess
+from pathlib import Path
 
 import numpy as np
 from scipy.ndimage import uniform_filter1d
@@ -63,7 +63,7 @@ def translate(x, row):
         band = slice(center - width, center + width + 1)
         # The guitar's fundamental drifts flat relative to its upper modes.
         trim = row["fundamentalTrimCents"] if abs(center * RATE / n - root) < 6 else 0
-        offset = int(round(center * (ratio * 2 ** (trim / 1200) - 1)))
+        offset = round(center * (ratio * 2 ** (trim / 1200) - 1))
         dest = center + offset
         if not width < dest < len(amplitude) - width:
             continue

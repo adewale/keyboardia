@@ -7,10 +7,10 @@ root pair. A bound below the threshold is inconclusive, never evidence of a fix.
 import argparse
 import csv
 import json
-from collections import defaultdict
-from pathlib import Path
 import subprocess
 import sys
+from collections import defaultdict
+from pathlib import Path
 
 import numpy as np
 from scipy.optimize import linprog

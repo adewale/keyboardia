@@ -2,10 +2,10 @@
 import contextlib
 import io
 import json
-from pathlib import Path
 import runpy
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np

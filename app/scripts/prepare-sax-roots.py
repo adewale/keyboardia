@@ -7,8 +7,8 @@ Only the requested output directory is written. No network access is needed.
 import argparse
 import hashlib
 import json
-from pathlib import Path
 import subprocess
+from pathlib import Path
 
 import numpy as np
 
@@ -102,7 +102,9 @@ def rebuild(source, output):
             raise ValueError(f"Decoded level differs from the target by at least 0.25 dB: {path}")
         pairs.setdefault(row["note"], {})[row["layer"]] = attack
         _, low, high = LAYERS[row["layer"]]
-        samples.append(dict(note=row["note"], file=row["file"], velocityMin=low, velocityMax=high))
+        samples.append({
+            "note": row["note"], "file": row["file"], "velocityMin": low, "velocityMax": high,
+        })
     for note, layers in pairs.items():
         check_pair(note, layers)
     (output / "manifest.json").write_text(json.dumps({"samples": samples}, indent=2) + "\n")
