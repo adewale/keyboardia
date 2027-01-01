@@ -81,3 +81,17 @@ The comparison still checks every identity state. To review the actual
 change in button positions, compare the Linux Chromium `sample-picker`
 snapshots in `e2e/visual.spec.ts-snapshots` across the two commits. The
 fixture expires at any other merge base.
+
+## Comparing the Upright Bass label
+
+At merge base `b760cfc63d096c9e9ad28e6aed862e17b7b6d87e`, the temporary
+reference catalogue uses `Upright Bass` for the existing `sampled:finger-bass`
+entry. The server derives that reference from the base catalogue and requires
+an exact match to the candidate after changing the one label and adding its
+compatibility comment. Only the fixture and its server wiring can change
+among protected files. The picker components, CSS, comparison rules, state
+manifest and test inventory retain their existing checks.
+
+The fixture cannot write historical receipts and expires at any other merge
+base. Review the visible label change in the Linux Chromium `sample-picker`
+and `desktop-wide` snapshots under `e2e/visual.spec.ts-snapshots`.
