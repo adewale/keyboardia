@@ -21,6 +21,19 @@ function mixedBank(id: string) {
   return current;
 }
 
+it.each([
+  ['flute', 60, 96, 76, 26],
+  ['french-horn', 33, 79, 80, 20],
+] as const)('sweeps every delivered %s key across both takes', (id, low, high, split, count) => {
+  const sweeps = planDynamicTransitions(bank(id));
+  expect(sweeps.map(s => s.midi)).toEqual(Array.from({ length: high - low + 1 }, (_, i) => low + i));
+  for (const sweep of sweeps) {
+    expect(sweep.split).toBe(split);
+    expect(sweep.ids).toHaveLength(count);
+    expect(sweep.neighborReference).toBeFalsy();
+  }
+});
+
 it('keeps a single-layer bypass separate from the band around each velocity boundary', () => {
   const flute = planDynamicTransitions(mixedBank('flute'));
   expect(flute.some(s => s.split === null)).toBe(true);

@@ -207,7 +207,7 @@ The CC0 [VSCO 2 Community Edition](https://github.com/sgossner/VSCO-2-CE/tree/52
 single notes have a separate reproducible delivery check. Run from `app`.
 
 ```bash
-# Verify the checked-in manifests and all 75 AAC files.
+# Verify the manifests, 75 VSCO AAC files and supplemental TinySOL flute MP3.
 node --import tsx scripts/orchestral-samples.ts
 npm run test:unit -- test/orchestral-samples.test.ts
 
@@ -218,8 +218,9 @@ node --import tsx scripts/orchestral-samples.ts /path/to/VSCO-2-CE /tmp/orchestr
 
 `orchestral-sources.json` pins the repository revision, license, original WAV digests, channel,
 trim, pitch correction, fade endpoint, level and delivery digests. The MIDI roots follow sounding
-pitch, including the wind recordings whose octave labels differ from Keyboardia. The top flute note
-has one recording and the harp has one recording per root. The catalog test verifies pitch and
+pitch, including the wind recordings whose octave labels differ from Keyboardia. The harp has one
+recording per root. The VSCO rebuild also copies the verified TinySOL flute delivery.
+See [upper wind sustains](#upper-wind-sustains) to rebuild that note. The catalog test verifies pitch and
 velocity coverage, including the endpoints. The existing sample quality audit and isolated Chromium
 track and master probes supply the automated acoustic checks. These checks make no claim about
 listener preference.
@@ -324,8 +325,8 @@ of recording. Keys with one layer exercise the filter bypass at 89 and 90.
 
 Every adjacent key pair must have matched strikes. At a change from two
 layers to one, the audit also plays the single-layer key across its neighbor's
-velocity range. These `neighborReference` rows add 20 strikes for French
-horn (MIDI 70–71) and 26 for flute (94–95) per rate. They count toward
+velocity range. On the earlier VSCO-only banks, these `neighborReference` rows added
+20 strikes for French horn (MIDI 70–71) and 26 for flute (94–95) per rate. They count toward
 level and peak checks and stay out of blend estimates.
 
 To check a gain change, run the same audit version against both banks.
@@ -513,9 +514,27 @@ filename nor a second encode counts as another performance.
 
 ## Upper wind sustains
 
-From `app/`, check French horn D5 and F5 and flute C6 at velocity 100 before
-replacing their single sustained takes. The optional directory contains
-both instrument subdirectories and defaults to `public/instruments`.
+French horn MIDI 74 and 77 now use separate TinySOL fortissimo takes
+above velocity 80. Flute MIDI 96 uses a TinySOL mezzo-forte take above
+velocity 76. The lower side of each crossfade retains the original VSCO
+performance. All three additions are continuous recordings of the target
+pitch and use the ordinary sustained articulation. The flute has a measured
+pitch and level correction over the hold. None of these takes loops.
+
+[The source notice](rights/tinysol-6.0.md) identifies the license and
+published checksums. `wind-dynamics.json` binds the source WAV and delivery
+MP3 hashes, trim, retuning, level and flute correction curves. The script
+expects the `Winds` and `Brass` directories under the source path. Use the
+Python, NumPy, SciPy and FFmpeg environment described above for guitar.
+From `app/`, rebuild into a new directory and check the delivered banks.
+
+```sh
+python3 scripts/wind-dynamics.py /path/to/unpacked/TinySOL /tmp/wind-check
+npm run test:unit -- test/wind-dynamics.test.ts test/check-wind-sustain.test.ts
+```
+
+Check the three loud takes at velocity 100. The optional bank directory
+contains both instrument subdirectories and defaults to `public/instruments`.
 
 ```sh
 node --import tsx scripts/check-wind-sustain.ts

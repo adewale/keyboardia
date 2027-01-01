@@ -187,21 +187,23 @@
       "status": "added-orchestral",
       "evidence": [
         "sample-pipeline/orchestral-sources.json",
+        "sample-pipeline/wind-dynamics.json",
         "public/instruments/flute/manifest.json",
         "public/instruments/LICENSE.md"
       ],
-      "rationale": "Added flute from CC0 VSCO 2 CE roots with verified source hashes, channel selection, playback range and encoded note identities."
+      "rationale": "The VSCO 2 CE flute uses two dynamics per root. An independently recorded TinySOL mezzo-forte sustain supplies the upper layer at MIDI 96."
     },
     {
       "id": "french-horn",
       "status": "promoted-legacy-reviewed",
       "evidence": [
         "public/instruments/french-horn/manifest.json",
+        "sample-pipeline/wind-dynamics.json",
         "specs/research/SAMPLE-AUDIT-2026-06-29.md",
         "sample-pipeline/remediation-receipts/coverage.json",
         "sample-pipeline/remediation-receipts/modeled-roots.json"
       ],
-      "rationale": "The VSCO dynamic expansion was A/B reviewed and promoted before the exact-hash v2 decision format existed. Two modeled G4 strikes fill the fourteen-semitone gap."
+      "rationale": "The VSCO dynamic expansion was A/B reviewed and promoted before the exact-hash v2 decision format existed. Two modeled G4 strikes fill the fourteen-semitone gap. Two TinySOL fortissimo sustains add independent upper layers at MIDI 74 and 77. These additions passed automated checks only."
     },
     {
       "id": "hammond-organ",
