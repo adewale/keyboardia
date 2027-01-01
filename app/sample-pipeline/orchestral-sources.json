@@ -641,7 +641,7 @@
       ]
     },
     "harp": {
-      "manifestSha256": "ed1f3f110220fcefe4be47a3b66bf321db8a03d567e6f83ae9b979d318268bee",
+      "manifestSha256": "91c8b226b4e5284ab527d5232dfb754b66c7c83f3acca342f09f8ee2fdcb1045",
       "samples": [
         {
           "source": "Strings/Harp/KSHarp_E1_f.wav",

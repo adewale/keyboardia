@@ -162,7 +162,7 @@
     {
       "id": "harp",
       "baseManifestSha256": "8f020979cd6f3be6e1a5ddd8451030f287d26bc96114de381d3b3b8255efb7a2",
-      "manifestSha256": "ed1f3f110220fcefe4be47a3b66bf321db8a03d567e6f83ae9b979d318268bee",
+      "manifestSha256": "91c8b226b4e5284ab527d5232dfb754b66c7c83f3acca342f09f8ee2fdcb1045",
       "previousWidth": null,
       "width": null,
       "gains": [
@@ -172,6 +172,34 @@
           "velocityMin": 0,
           "previousGainDb": 1.763,
           "gainDb": -0.687
+        },
+        {
+          "file": "65-1.m4a",
+          "note": 65,
+          "velocityMin": 0,
+          "previousGainDb": -0.084,
+          "gainDb": -1.734
+        },
+        {
+          "file": "72-1.m4a",
+          "note": 72,
+          "velocityMin": 0,
+          "previousGainDb": 3.408,
+          "gainDb": 1.058
+        },
+        {
+          "file": "98-1.m4a",
+          "note": 98,
+          "velocityMin": 0,
+          "previousGainDb": 1.777,
+          "gainDb": 2.727
+        },
+        {
+          "file": "101-1.m4a",
+          "note": 101,
+          "velocityMin": 0,
+          "previousGainDb": -0.798,
+          "gainDb": -0.198
         }
       ]
     },
