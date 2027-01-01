@@ -15,7 +15,8 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { VELOCITY_FILTER_BYPASS_VELOCITY } from '../src/audio/velocity-sample-filter';
-import { adjacentNoteSteps } from './render-dynamic-transition';
+import type { VelocityBankSource } from './velocity-bank-source';
+import { adjacentNoteSteps, type renderDynamicTransitions } from './render-dynamic-transition';
 import { measureDynamicTransitions, verifyVelocitySweep } from './sample-dynamic-transition';
 
 async function* nativeVelocityReports(banks: readonly { id: string; directory: string }[], midi?: number, fullVelocity = false) {
@@ -24,7 +25,9 @@ async function* nativeVelocityReports(banks: readonly { id: string; directory: s
   }
 }
 
-type Report = Awaited<ReturnType<typeof measureDynamicTransitions>> & { browser?: string; version?: string };
+type Report = Awaited<ReturnType<typeof renderDynamicTransitions>> & {
+  browser?: string; version?: string; source?: VelocityBankSource;
+};
 const ARC_LIMIT_RADIANS = .05;
 
 // A continuously changing low-pass filter does not follow a two-take

@@ -3,12 +3,10 @@
  * Run from app/ with an instrument ID, optionally a local candidate directory.
  * Browser delivery is restricted to the declared banks and this checkout.
  */
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chromium, webkit } from '@playwright/test';
 import { createServer } from 'vite';
-import type { InstrumentManifest } from '../src/audio/sampled-instrument';
+import { snapshotVelocityBank } from './velocity-bank-source';
 import { velocitySweepOptions, verifyVelocitySweep } from './sample-dynamic-transition';
 
 /** Share a local server and browser, but isolate sample caches by bank. */
@@ -21,16 +19,14 @@ export async function* browserVelocityReports(
   // Each rate and each WebKit witness fetches its own copy. Snapshot the
   // candidate once so a concurrent bank rebuild cannot mix two revisions.
   const assets = new Map<string, Buffer>();
-  for (const { id, directory } of banks) {
-    const bytes = readFileSync(path.join(directory, 'manifest.json'));
-    const manifest: InstrumentManifest = JSON.parse(bytes.toString('utf8'));
-    if (id !== manifest.id || !/^[a-z0-9-]+$/.test(id)) throw new Error('Unexpected instrument id ' + id);
-    assets.set('/instruments/' + id + '/manifest.json', bytes);
-    for (const file of new Set(manifest.samples.map(s => s.file))) {
-      if (!file || file === 'manifest.json' || !/^[\w.-]+$/.test(file)) throw new Error('Unexpected asset ' + file);
-      assets.set('/instruments/' + id + '/' + file, readFileSync(path.join(directory, file)));
+  const snapshots = banks.map(({ id, directory }) => {
+    const bank = snapshotVelocityBank(id, directory);
+    for (const [url, bytes] of bank.assets) {
+      if (assets.has(url)) throw Error('Duplicate instrument id ' + id);
+      assets.set(url, bytes);
     }
-  }
+    return { id, source: bank.source };
+  });
   const server = await createServer({
     configFile: false, publicDir: false, appType: 'custom', logLevel: 'warn',
     server: { host: '127.0.0.1', port: 0, hmr: false },
@@ -52,7 +48,7 @@ export async function* browserVelocityReports(
     if (!address || typeof address === 'string') throw Error('No local server');
     const browser = await (engine === 'chromium' ? chromium : webkit).launch();
     try {
-      for (const { id } of banks) {
+      for (const { id, source } of snapshots) {
         const page = await browser.newPage();
         try {
           const errors: string[] = [];
@@ -66,7 +62,7 @@ export async function* browserVelocityReports(
                 engine === 'webkit' ? 'webkit-paired' : 'single', fullVelocity);
             }, { file: '/scripts/render-dynamic-transition.ts', id, rate, midi, engine, fullVelocity });
             if (errors.length) throw new Error(errors.join('\n'));
-            yield { browser: engine, version: browser.version(), ...report };
+            yield { browser: engine, version: browser.version(), ...report, source };
           }
         } finally {
           await page.close();

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { checkKeyBalance, checkLayerCalibration } from '../scripts/check-layer-calibration';
+import { checkKeyBalance, checkLayerCalibration, checkUpperWinds } from '../scripts/check-layer-calibration';
 import { planDynamicTransitions, summarizeDynamicTransitions } from '../scripts/render-dynamic-transition';
 
 type Report = Parameters<typeof checkLayerCalibration>[0];
@@ -150,4 +150,28 @@ it('checks the root and key envelope together, including the total energy limit'
     p.stereoRmsDb -= 3;
   }
   expect(() => checkKeyBalance(before, after, calibrated)).toThrow(/Excess whole-note correction/);
+});
+
+it('requires all 127 velocities on both sides of a new upper wind layer', () => {
+  const flute = JSON.parse(readFileSync('public/instruments/flute/manifest.json', 'utf8'));
+  const report = { ...fixture('bodyDb', [0, 0, 0]), instrumentId: 'flute' };
+  expect(() => checkUpperWinds(report, report, flute)).toThrow(/complete upper wind/);
+
+  // An old single take has no fade. A new take must cover the requested
+  // fade as well as velocities 1 and 127, even if the old notes were clean.
+  const dense = structuredClone(report);
+  dense.summary = { ...dense.summary, fullVelocity: true };
+  for (const [index, row] of dense.rows.entries()) {
+    row.midi = index + 94;
+    row.root = index === 0 ? 93 : 96;
+    row.split = null;
+    row.points = Array.from({ length: 127 }, (_, i) => ({ ...row.points[0], velocity: i + 1 }));
+    if (index === 0) row.fade = { first: 64, last: 89, excessRadians: 0, minOutsideCorrelation: 1 };
+  }
+  expect(() => checkUpperWinds(dense, dense, flute)).toThrow(/Incorrect fade coverage.*95/);
+  const partial = structuredClone(dense);
+  partial.rows[2].points.shift();
+  expect(() => checkUpperWinds(partial, dense, flute)).toThrow(/Unexpected sweep.*96/);
+  partial.rows.pop();
+  expect(() => checkUpperWinds(partial, dense, flute)).toThrow(/Incomplete bank coverage/);
 });

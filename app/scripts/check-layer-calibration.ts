@@ -4,12 +4,18 @@
  * Add --keys before BEFORE to verify the subsequent key-balance pass.
  * Use --compare to guard all four windows against the immediately preceding
  * calibrated release as well. Only --keys takes an unbalanced reference.
+ * Use --upper-winds on the 127-velocity controls for the new sustained layers.
+ * --compare and --upper-winds require fresh current reports carrying the
+ * rendered manifest and asset digests. Older baselines remain usable.
  * Each root directory contains native/, chromium/ and webkit/ audit outputs.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import receipt from '../sample-pipeline/remediation-receipts/expression.json';
+import { manifestDigest, snapshotVelocityBank, type VelocityBankSource } from './velocity-bank-source';
+import { beforeWindDynamics } from './wind-dynamics';
 import { beforeRootTrims } from './expression-calibration';
 import { adjacentNoteSteps, planDynamicTransitions, summarizeDynamicTransitions } from './render-dynamic-transition';
 import { checkPlayback, compareVelocityBankReports } from './velocity-bank';
@@ -111,17 +117,29 @@ export function checkLayerCalibration(before: Report, after: Report, bank: Manif
   return { ...checkWindows(before, after), maxRootDriftDb };
 }
 
-export function checkWindows(before: Report, after: Report) {
+function checkWindows(before: Report, after: Report, control?: 'upper horn') {
   const comparison = compareVelocityBankReports(before, after);
-  const measure = (report: Report) => {
-    const summary = summarizeDynamicTransitions(report.rows);
-    checkPlayback({ ...report, summary: { ...summary, fullVelocity: report.summary.fullVelocity } },
-      !!report.summary.fullVelocity);
+  const measure = (report: Report, historical = false) => {
     const steps = adjacentNoteSteps(report.rows);
     if (!steps.length) throw Error('Expected neighboring-key measurements');
+    const validate = (rows: Report['rows']) => {
+      const summary = { ...summarizeDynamicTransitions(rows), fullVelocity: report.summary.fullVelocity };
+      checkPlayback({ ...report, rows, summary }, !!report.summary.fullVelocity);
+    };
+    if (control && historical) {
+      // The original 70→71 horn jump fails the absolute adjacent-note gate.
+      // Require it as a negative control. Check every old velocity sweep on
+      // its own and all neighboring keys on the complete delivered bank.
+      if (!steps.some(s => s.fromMidi === 70 && s.toMidi === 71 && s.monoDb >= 3)) {
+        throw Error('Expected the historical horn discontinuity at MIDI 70–71');
+      }
+      for (const row of report.rows) validate([row]);
+    } else {
+      validate(report.rows);
+    }
     return steps;
   };
-  const previous = measure(before);
+  const previous = measure(before, true);
   const current = measure(after);
   if (after.browser === 'webkit' &&
       after.summary.verifiedStereoPairs !== after.rows.reduce((n, row) => n + row.points.length, 0)) {
@@ -221,9 +239,52 @@ export function checkKeyBalance(before: Report, after: Report, bank: Manifest) {
   return { ...result, verified, differentTakes, maxErrorDb, maxStrikeCutDb };
 }
 
+function upperWindMin(id: string) {
+  if (id === 'flute') return 94;
+  if (id === 'french-horn') return 70;
+  throw Error('Expected complete upper wind sweeps');
+}
+
+/** Only the lower limit of an upper wind sweep differs from delivery.
+ * All layers, audio files and the full calibration must remain intact. */
+export function deliveredVelocitySource(bank: Manifest, winds: boolean, directory = join('public/instruments', bank.id)) {
+  const { manifest, source } = snapshotVelocityBank(bank.id, directory);
+  if (source.manifestSha256 !== manifestDigest(bank)) throw Error('Delivery changed during verification for ' + bank.id);
+  if (!winds) return source;
+  if (!manifest.playableRange) throw Error('Expected complete upper wind sweeps');
+  manifest.playableRange.min = upperWindMin(bank.id);
+  return { ...source, manifestSha256: manifestDigest(manifest) };
+}
+
+export function verifyRenderedSource(current: Pick<Report, 'instrumentId' | 'source'>, expected: VelocityBankSource) {
+  const { instrumentId, source } = current;
+  if (source?.manifestSha256 !== expected.manifestSha256) throw Error('Missing or stale rendered manifest for ' + instrumentId);
+  if (!isDeepStrictEqual(source.assetsSha256, expected.assetsSha256)) throw Error('Missing or stale rendered assets for ' + instrumentId);
+}
+
+// A split sweep alone cannot compare a single-take bank to a newly layered
+// one. Keep the last unchanged source in the range and match all velocities.
+export function checkUpperWinds(before: Report, after: Report, delivered: Manifest) {
+  const bank = structuredClone(delivered);
+  const old = structuredClone(delivered);
+  delete old.keyBalanceDb;
+  delete old.velocityBalanceDb;
+  beforeWindDynamics(old);
+  const min = upperWindMin(bank.id);
+  if (!bank.playableRange || !old.playableRange ||
+      !before.summary.fullVelocity || !after.summary.fullVelocity) {
+    throw Error('Expected complete upper wind sweeps');
+  }
+  bank.playableRange.min = old.playableRange.min = min;
+  checkPlan(before, old);
+  checkPlan(after, bank);
+  return checkWindows(before, after, bank.id === 'french-horn' ? 'upper horn' : undefined);
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const keys = process.argv[2] === '--keys';
-  const compare = process.argv[2] === '--compare';
+  const winds = process.argv[2] === '--upper-winds';
+  const compare = winds || process.argv[2] === '--compare';
   const [before, after, ...ids] = process.argv.slice(keys || compare ? 3 : 2);
   if (!before || !after || !ids.length || new Set(ids).size !== ids.length || ids.some(id => !/^[a-z0-9-]+$/.test(id))) {
     throw Error('Expected BEFORE AFTER and one or more unique instrument IDs');
@@ -235,10 +296,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     // Bind the delivered bank and the reversible layer edits to their hashes.
     beforeRootTrims(id, text);
     const bank: Manifest = JSON.parse(text);
+    const expected = compare ? deliveredVelocitySource(bank, winds) : undefined;
     for (const engine of ['native', 'chromium', 'webkit']) {
       for (const rate of [44100, 48000]) {
         const read = (root: string) => {
-          const dense = (keys || compare) && (id === 'acoustic-guitar' || id === 'kalimba');
+          const dense = winds || ((keys || compare) && (id === 'acoustic-guitar' || id === 'kalimba'));
           const filename = join(root, engine, id + (dense ? '-full-velocity' : '') + '-' + rate + '.json');
           const report: Report = JSON.parse(readFileSync(filename, 'utf8'));
           if (!!report.summary.fullVelocity !== dense || report.instrumentId !== id || report.sampleRate !== rate || (report.browser ?? 'native') !== engine) {
@@ -247,7 +309,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
           return report;
         };
         const prior = read(before), current = read(after);
-        if (compare) {
+        if (expected) verifyRenderedSource(current, expected);
+        if (winds) {
+          reports.push(checkUpperWinds(prior, current, bank));
+        } else if (compare) {
           checkPlan(current, bank);
           reports.push(checkWindows(prior, current));
         } else {
