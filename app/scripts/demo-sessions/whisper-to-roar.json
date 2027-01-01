@@ -1,6 +1,6 @@
 {
   "name": "Whisper to Roar",
-  "description": "The velocity lane controls two kinds of dynamics. Quiet Kalimba and Hammond notes sound darker through a low-pass filter. Accents bypass it. Strings, Finger Bass and the acoustic kit use separate recorded layers. The demo also includes tied strings, snare ghost notes and the default room with reverb wet at 0.15.",
+  "description": "The velocity lane controls two kinds of dynamics. Quiet Kalimba and Hammond notes sound darker through a low-pass filter. Accents bypass it. Strings, Upright Bass and the acoustic kit use separate recorded layers. The demo also includes tied strings, snare ghost notes and the default room with reverb wet at 0.15.",
   "state": {
     "tempo": 88,
     "swing": 8,
@@ -241,7 +241,7 @@
       },
       {
         "id": "track-4",
-        "name": "Finger Bass",
+        "name": "Upright Bass",
         "sampleId": "sampled:finger-bass",
         "steps": [
           true,

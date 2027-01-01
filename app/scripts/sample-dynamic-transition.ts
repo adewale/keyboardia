@@ -3,11 +3,10 @@
  * Report the delivered transition and per-root endpoint measurements.
  * Diagnostic only. The player computes its own calibration after decoding.
  */
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
-import type { InstrumentManifest } from '../src/audio/sampled-instrument';
+import { snapshotVelocityBank } from './velocity-bank-source';
 import { requireOfflineAudio } from '../src/test/session-render';
 import { renderDynamicTransitions } from './render-dynamic-transition';
 
@@ -40,10 +39,7 @@ export async function measureDynamicTransitions(
   midi?: number,
   fullVelocity = false,
 ) {
-  if (!/^[a-z0-9-]+$/.test(id)) throw new Error('Unexpected instrument id ' + id);
-  const manifest: InstrumentManifest = JSON.parse(readFileSync(join(directory, 'manifest.json'), 'utf8'));
-  if (manifest.id !== id) throw new Error('Unexpected instrument id ' + manifest.id);
-  const files = new Set(['manifest.json', ...manifest.samples.map(sample => sample.file)]);
+  const { manifest, assets, source } = snapshotVelocityBank(id, directory);
   const audio = await requireOfflineAudio();
   if (active) throw new Error('Run dynamic measurements serially to isolate local fetch and sample cache');
   active = true;
@@ -53,14 +49,13 @@ export async function measureDynamicTransitions(
     // this local directory only. No network access or deployed Worker.
     globalThis.fetch = async input => {
       const url = String(input).split('?')[0];
-      const file = url.slice(url.lastIndexOf('/') + 1);
-      if (!files.has(file) || url !== '/instruments/' + id + '/' + file || !/^[\w.-]+$/.test(file)) {
-        throw new Error('Unexpected asset ' + url);
-      }
-      return new Response(Uint8Array.from(readFileSync(join(directory, file))));
+      const bytes = assets.get(url);
+      if (!bytes) throw new Error('Unexpected asset ' + url);
+      return new Response(Uint8Array.from(bytes));
     };
     const offline = audio.OfflineAudioContext as unknown as typeof OfflineAudioContext;
-    return await renderDynamicTransitions(manifest, sampleRate, offline, undefined, midi, 'single', fullVelocity);
+    const report = await renderDynamicTransitions(manifest, sampleRate, offline, undefined, midi, 'single', fullVelocity);
+    return { ...report, source };
   } finally {
     globalThis.fetch = fetch;
     active = false;

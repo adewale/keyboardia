@@ -50,7 +50,7 @@
             "oneOf": [
               {
                 "type": "object",
-                "description": "Add one track. Retrying the same track_id and definition is a no-op; a conflicting reuse is rejected.",
+                "description": "Add one track. Bass tracks start at -12 semitones, sub basses and Synth Kick at -24. Retrying the same track_id and definition is a no-op. Conflicting reuse is rejected.",
                 "properties": {
                   "operation": {
                     "type": "string",
@@ -63,7 +63,7 @@
                   },
                   "sample_id": {
                     "type": "string",
-                    "description": "The canonical Keyboardia instrument ID. Use one of the enumerated values exactly.",
+                    "description": "Use an enumerated instrument ID exactly. sampled:finger-bass selects pizzicato upright bass.",
                     "enum": [
                       "advanced:acid-bass",
                       "advanced:sub-bass",
@@ -198,7 +198,7 @@
                   },
                   "sample_id": {
                     "type": "string",
-                    "description": "The canonical Keyboardia instrument ID. Use one of the enumerated values exactly.",
+                    "description": "Use an enumerated instrument ID exactly. sampled:finger-bass selects pizzicato upright bass.",
                     "enum": [
                       "advanced:acid-bass",
                       "advanced:sub-bass",

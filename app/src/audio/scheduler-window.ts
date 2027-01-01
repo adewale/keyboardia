@@ -107,7 +107,7 @@ export class SchedulerWindow {
       if (firstSent) this.activeNotes = new Map(sent);
       const { notes, ties } = firstSent ? { notes: undefined, ties: sent }
         : this.scheduleStep(state, step, time, stepDuration);
-      this.currentStep = advanceStep(step, loop, state.maxSteps);
+      this.currentStep = advanceStep(step, loop);
       if (this.currentStep <= step) this.loopIteration++;
       this.totalStepsScheduled++;
       this.nextStepTime = calculateStepTime(
@@ -160,7 +160,6 @@ export class SchedulerWindow {
         anySoloed,
         activeNote: this.activeNotes.get(track.id),
         loopRegion: state.loopRegion,
-        maxSteps: state.maxSteps,
         defaultStepCount: state.defaultStepCount,
         defaultPlaybackMode: 'gate',
         tempoBpm: state.tempo,

@@ -240,6 +240,8 @@ export function midiToFrequency(midiNote: number): number {
  * These instruments primarily operate in the sub-bass range
  */
 const SUB_BASS_PREFIXES = [
+  'subbass',
+  'synth:sub',
   'advanced:sub-bass',
   'advanced:wobble-bass',
   'tone:fm-bass',

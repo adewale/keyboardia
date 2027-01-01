@@ -224,7 +224,7 @@ const newTrackIdSchema = z.string()
     'Generate a fresh collision-resistant ID that ends with at least eight hexadecimal characters, such as agent-kick-a7f3c29d. Generate it once and reuse it on retries.'
   );
 const sampleIdSchema = z.enum(sampleIds).describe(
-  'The canonical Keyboardia instrument ID. Use one of the enumerated values exactly.'
+  'Use an enumerated instrument ID exactly. sampled:finger-bass selects pizzicato upright bass.'
 );
 
 const editSchema = z.object({
@@ -237,7 +237,7 @@ const editSchema = z.object({
       name: z.string().trim().min(1).max(MAX_TRACK_NAME_LENGTH).optional()
         .describe('Optional display name. The instrument name is used when omitted.'),
     }).strict().describe(
-      'Add one track. Retrying the same track_id and definition is a no-op; a conflicting reuse is rejected.'
+      'Add one track. Bass tracks start at -12 semitones, sub basses and Synth Kick at -24. Retrying the same track_id and definition is a no-op. Conflicting reuse is rejected.'
     ),
     z.object({
       operation: z.literal('set_track_instrument'),

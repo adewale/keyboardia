@@ -34,10 +34,6 @@ export function activeStepCount(track: PatternTrack): number {
   return track.steps.slice(0, stepCountOf(track)).filter(Boolean).length;
 }
 
-export function hasActiveSteps(track: PatternTrack): boolean {
-  return activeStepCount(track) > 0;
-}
-
 function gcd(a: number, b: number): number {
   while (b !== 0) {
     [a, b] = [b, a % b];

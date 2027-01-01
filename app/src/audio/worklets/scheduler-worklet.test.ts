@@ -28,7 +28,6 @@ function state(overrides: Partial<WorkletSchedulerState> = {}): WorkletScheduler
     swing: 0,
     tracks: [],
     loopRegion: null,
-    maxSteps: 128,
     defaultStepCount: 16,
     ...overrides,
   };

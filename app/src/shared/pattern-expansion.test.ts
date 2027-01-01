@@ -3,14 +3,13 @@ import {
   PatternExpansionError,
   activeStepCount,
   boundedPatternLength,
-  hasActiveSteps,
   planPatternExpansion,
 } from './pattern-expansion';
 
 describe('pattern expansion invariants', () => {
   it('ignores stored steps beyond the active loop', () => {
     const track = { stepCount: 4, steps: [false, false, false, false, true] };
-    expect(hasActiveSteps(track)).toBe(false);
+    expect(planPatternExpansion([track]).noteEvents).toBe(0);
     expect(activeStepCount(track)).toBe(0);
   });
 

@@ -39,7 +39,8 @@ export const INSTRUMENT_GROUPS = {
   bass: {
     label: "Bass",
     instruments: [
-      { id: "sampled:finger-bass", name: "Finger", type: "sampled" },
+      // Serialized ID predates the distinction between upright and electric bass.
+      { id: "sampled:finger-bass", name: "Upright Bass", type: "sampled" },
       { id: "sampled:slap-bass", name: "Slap", type: "sampled" },
       { id: "bass", name: "Bass", type: "sample" },
       { id: "subbass", name: "Sub", type: "sample" },

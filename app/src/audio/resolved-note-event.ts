@@ -20,6 +20,8 @@ export interface ResolvedNoteEvent {
   midiVelocity: number;
   noteGain: number;
   hasExplicitLock: boolean;
+  /** Scheduler position shared by peers. Unscheduled preview notes may omit it. */
+  globalStep?: number;
   loopIteration: number;
   /** Onset-snapshotted envelope decisions consumed by renderer adapters. */
   playbackMode?: SamplePlaybackMode;

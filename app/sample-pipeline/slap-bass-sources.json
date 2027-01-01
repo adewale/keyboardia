@@ -8,7 +8,7 @@
   "mappingSha256": "2fd01237f0816b3f1f5b68e1bce402c39d2c3b5f40c1705571c80d6fce86b693",
   "articulation": "Karoryfer Lecolds recorded these staccato takes on a Squier Jazz Bass. The Vicious mapping uses the staccato folder. Both takes retain their original sample rate and length.",
   "ffmpeg": "7.1.5-0+deb13u1",
-  "manifestSha256": "b855f06c54d54bebed003e047a92c7a1244c95420d0d59701311af9c69989ff4",
+  "manifestSha256": "aba1bfe70fb3f2f9bb04a5fe9902a764ad7a0b346afe9747f46a594770bada70",
   "samples": [
     {
       "source": "staccato/db2_staccato_rr3.wav",

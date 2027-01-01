@@ -1,6 +1,6 @@
 import type { SchedulerWorkletHost } from './scheduler-worklet-host';
 import type { GridState } from '../types';
-import { MAX_STEPS, DEFAULT_STEP_COUNT } from '../types';
+import { DEFAULT_STEP_COUNT } from '../types';
 import { audioEngine } from './engine';
 import { logger } from '../utils/logger';
 import { startScheduling } from './playback-start';
@@ -62,7 +62,7 @@ export class Scheduler implements IScheduler {
     this.scheduleLoop();
   };
   private nextStepTime: number = 0;
-  private currentStep: number = 0; // Global step counter (0-63 for 4 bars)
+  private currentStep: number = 0; // Wraps only within an explicit loop
   private isRunning: boolean = false;
   private onStepChange: ((step: number) => void) | null = null;
   private onBeat: ((beat: number) => void) | null = null; // Phase 31A: Beat callback for metronome pulse
@@ -202,9 +202,7 @@ export class Scheduler implements IScheduler {
         serverStartTime: serverTimeMs(serverStartTime),
         currentServerTime: serverTimeMs(this.getServerTime()),
         tempo: state.tempo,
-        maxSteps: MAX_STEPS,
-        loopStart: state.loopRegion?.start ?? 0,
-        loopEnd: state.loopRegion?.end,
+        loopRegion: state.loopRegion,
       });
       this.currentStep = currentStep;
       this.loopIteration = loopIteration;
@@ -362,7 +360,7 @@ export class Scheduler implements IScheduler {
       // Phase 31G: Advance to next step - respect loop region if set
       // If loopRegion is defined, playhead stays within [start, end]
       const previousStep = this.currentStep;
-      this.currentStep = advanceStep(this.currentStep, state.loopRegion ?? null, MAX_STEPS);
+      this.currentStep = advanceStep(this.currentStep, loop ?? null);
       if (this.currentStep <= previousStep) this.loopIteration++;
       this.totalStepsScheduled++;
 
@@ -446,7 +444,6 @@ export class Scheduler implements IScheduler {
         anySoloed,
         activeNote: this.activeNotes.get(track.id),
         loopRegion: state.loopRegion ?? null,
-        maxSteps: MAX_STEPS,
         defaultStepCount: DEFAULT_STEP_COUNT,
         defaultGatePercent: DEFAULT_TRACK_GATE,
         defaultPlaybackMode: getEnvelopeCapability(track.sampleId).defaultPlaybackMode ?? 'gate',

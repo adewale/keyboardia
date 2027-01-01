@@ -11,8 +11,9 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { SamplePicker } from './SamplePicker';
+import * as audio from '../audio/audioTriggers';
 import { VALID_SAMPLE_IDS } from './sample-constants';
 
 vi.mock('../audio/prepare-instrument', () => ({
@@ -22,6 +23,7 @@ vi.mock('../audio/prepare-instrument', () => ({
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.restoreAllMocks();
 });
 
 describe('SamplePicker variants', () => {
@@ -38,6 +40,30 @@ describe('SamplePicker variants', () => {
     expect(kick.className).toBe('instrument-btn sample');
     expect(kick.getAttribute('aria-current')).toBeNull();
     expect(document.querySelector('.sample-picker.variant-change')).toBeNull();
+  });
+
+  it('auditions a new track in its starting register and keeps the upright bank ID', () => {
+    const preview = vi.spyOn(audio, 'previewInstrument').mockResolvedValue(true);
+    const add = vi.fn();
+    render(<SamplePicker onSelectSample={add} disabled={false} />);
+    const upright = screen.getByRole('button', { name: 'Upright Bass' });
+    fireEvent.mouseEnter(upright);
+    expect(preview).toHaveBeenCalledWith('preview_hover',
+      expect.objectContaining({ sampleId: 'sampled:finger-bass', pitch: -12 }));
+    fireEvent.click(upright);
+    expect(add).toHaveBeenCalledWith('sampled:finger-bass', 'Upright Bass');
+    fireEvent.mouseEnter(screen.getByTestId('add-track-subbass'));
+    expect(preview).toHaveBeenCalledWith('preview_hover',
+      expect.objectContaining({ sampleId: 'subbass', pitch: -24 }));
+  });
+
+  it.each([0, -7])('auditions replacements at the track’s existing transpose of %i', transpose => {
+    const preview = vi.spyOn(audio, 'previewInstrument').mockResolvedValue(true);
+    render(<SamplePicker variant="change" selectedSampleId="synth:lead" trackTranspose={transpose}
+      onSelectSample={vi.fn()} disabled={false} />);
+    fireEvent.mouseEnter(screen.getByTestId('set-instrument-sampled:finger-bass'));
+    expect(preview).toHaveBeenCalledWith('preview_hover',
+      expect.objectContaining({ sampleId: 'sampled:finger-bass', pitch: transpose }));
   });
 
   it('labels the change variant for replacing a sound', () => {

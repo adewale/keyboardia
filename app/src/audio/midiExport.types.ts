@@ -10,7 +10,7 @@ import type { MidiExportOptions } from '../shared/midi-core';
 export type { MidiExportOptions } from '../shared/midi-core';
 
 export interface MidiWorkerRequest {
-  state: Pick<GridState, 'tracks' | 'tempo' | 'swing'>;
+  state: Pick<GridState, 'tracks' | 'tempo' | 'swing' | 'loopRegion'>;
   options: MidiExportOptions;
 }
 

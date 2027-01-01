@@ -14,7 +14,7 @@ these instruments are four semitones or less and at least two layers.
 | Slap Bass | 4 | 1 → 2 | 0 | 7 |
 | String Section | 3 | 1 → 2 | 0 | 15 |
 | French Horn | 7 → 3 | 2 | 7 | 2 |
-| Finger Bass | 6 → 3 | 4 | 5 | 8 |
+| Upright Bass | 6 → 3 | 4 | 5 | 8 |
 | Marimba | 6 → 3 | 3 | 10 | 6 |
 | Piano | 6 → 3 | 3 | 10 | 6 |
 | Steel Pan | 6 → 4 | 5 | 5 | 10 |
@@ -36,11 +36,11 @@ and one modeled low extension. Velocities 1–7 select the quiet take,
 8–39 blend both takes, and 40–127 retain the Martin selection. The filter
 calibration still probes the original recording at 40. The soft bank has
 a 2.1 second decay window with a 200 ms fade. Neither layer changes the
-playable range. Of the 31 previously single-layer roots, 15 still have one
-layer. The 12 kalimba roots lack verified alternate dynamics. The Kenyan
-VCSL recordings use the same vl3_rr2 dynamic, including alternate takes.
-For flute 96 and French horn 74 and 77, the candidate held notes fell silent
-early. See [the sustain check](../app/sample-pipeline/README.md#upper-wind-sustains).
+playable range. Of the 31 previously single-layer roots, 12 still have one
+layer. The Kenyan kalimba recordings use the same vl3_rr2 dynamic,
+including alternate takes. Three independent TinySOL recordings now
+cover flute 96 and French horn 74 and 77. See
+[upper wind sustains](../app/sample-pipeline/README.md#upper-wind-sustains).
 
 ## Dynamics and adjacent keys
 
@@ -76,7 +76,73 @@ full-scale crossings and still requires absolute headroom at 89 and 90.
 Adding `--check` requires every dry strike below full scale, which exposes
 those existing peaks. Use the master-output tests to assess the final mix.
 
-### Reproduce the per-key comparison
+### Count remaining boundaries
+
+The eight calibrated banks had 56 source-root pairs with at least one
+adjacent-note difference of 3 dB or more on `b760cfc`. The same source
+can play both notes. A different playback rate changes the part of the
+recording that falls inside each window. The table counts each pair once.
+A flag counts an individual window, velocity, take, engine and sample rate.
+
+| Bank | Flagged pairs | Flags across the extended sweep |
+| --- | ---: | ---: |
+| Clarinet | 10 → 10 | 652 → 492 |
+| Upright Bass | 9 → 6 | 655 → 243 |
+| Flute | 6 → 4 | 707 → 189 |
+| French Horn | 7 → 6 | 2,908 → 1,397 |
+| Kalimba | 2 → 0 | 1,524 → 0 |
+| Marimba | 3 → 2 | 282 → 24 |
+| Slap Bass | 5 → 4 | 398 → 270 |
+| String Section | 14 → 11 | 1,415 → 949 |
+| Total | 56 → 43 | 8,541 → 3,564 |
+
+The original 90,420 comparisons produce 6,003 → 2,662 flags and 56 → 42
+pairs. The new wind recordings change the split sweeps. To compare the same
+velocities before and after, add 7,998 measurements at the top of both
+ranges. This catches a soft French Horn jump from key 75 to 76 even though
+the old velocities 89 and 90 now pass. The counter merges duplicates, checks
+the detail rows against the sweep plans and binds the current data to the
+measured manifests and recordings. It rejects new crossings.
+
+Use the same tools on both sets of assets. In Bash from `app/`, set
+`previous` to the directory containing the public banks from `b760cfc`.
+
+```sh
+set -eu
+previous=/path/to/b760cfc/app/public/instruments
+out=$(mktemp -d)
+for state in before after; do
+  root="$previous"
+  if [ "$state" = after ]; then root=public/instruments; fi
+  upper="$out/banks-$state"
+  python3 - "$root" "$upper" <<'PY'
+import json, pathlib, shutil, sys
+for name, minimum in [('flute', 94), ('french-horn', 70)]:
+    target = shutil.copytree(pathlib.Path(sys.argv[1], name), pathlib.Path(sys.argv[2], name))
+    path = target / 'manifest.json'
+    bank = json.loads(path.read_bytes())
+    bank['playableRange']['min'] = minimum
+    path.write_text(json.dumps(bank))
+PY
+  for engine in native chromium webkit; do
+    run=(node --import tsx scripts/velocity-bank.ts)
+    if [ "$engine" != native ]; then run+=(--browser "$engine"); fi
+    opts=(--bank-root "$root" --output "$out/$state/$engine")
+    "${run[@]}" "${opts[@]}" --check clarinet flute french-horn finger-bass marimba slap-bass string-section
+    "${run[@]}" "${opts[@]}" --full-velocity kalimba
+    "${run[@]}" --full-velocity --bank-root "$upper" --output "$out/upper-$state/$engine" flute french-horn
+  done
+done
+node --import tsx scripts/pitch-boundaries.ts "$out/before" "$out/after" \
+  "$out/upper-before" "$out/upper-after" > "$out/boundaries.json"
+```
+
+A change to a recorded layer can alter the onset or tail. Check sustained
+wind notes separately with `node --import tsx scripts/check-wind-sustain.ts`.
+These measurements assess level continuity and usable duration. They do
+not measure listener preference.
+
+### Reproduce the historical per-key comparison
 
 A recording played at a different rate can change its attack and decay by
 different amounts. For example the previous guitar MIDI 50 to 51 step was
@@ -88,8 +154,8 @@ ramps linearly to the body gain at 175 ms. Both are cuts of less than 3 dB.
 Some instruments have one additional offset shared by both endpoints,
 interpolated in dB between velocities 32 and 112.
 
-Use the current tools for both sides. Supply the public banks from
-`6a16fb6` for the earlier side. Run from `app/` in Bash.
+Use the tools and delivered banks from `b760cfc` for this historical
+comparison with `6a16fb6`. Run from `app/` in Bash.
 
 ```sh
 set -eu
@@ -129,7 +195,11 @@ exceeds the available end-to-end gain change. Different velocities or
 windows can also require incompatible changes on the same two keys. The
 tool uses a linear relaxation of the two gain curves to check that case.
 An inconclusive bound is marked unproven. These bounds apply only to the
-current gain policy. Other samples or changes to the envelope shape can
+per-key envelope at `b760cfc`. The current player also applies separate
+attack and body cuts by recorded velocity band. It blends the offsets
+over the same fade as the samples and uses the existing gain node. The
+two stages can combine. The whole-note calibration check requires less
+than 3 dB of combined RMS loss per matched strike. Other samples or changes to the envelope shape can
 produce different results.
 
 ## Reproduce the measurements

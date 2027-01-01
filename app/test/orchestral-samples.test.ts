@@ -6,9 +6,9 @@ import { verifyOrchestralDelivery } from '../scripts/orchestral-samples';
 import { getInstrumentRange } from '../src/audio/instrument-ranges';
 
 const root = path.resolve(import.meta.dirname, '../public/instruments');
-const counts = { flute: 19, clarinet: 33, harp: 23 };
+const counts = { flute: 20, clarinet: 33, harp: 23 };
 
-describe('CC0 orchestral sample delivery', () => {
+describe('VSCO and TinySOL orchestral sample delivery', () => {
   it('binds every MIDI root and encoded note to the pinned source recipe', () => {
     expect(verifyOrchestralDelivery()).toEqual(counts);
   });

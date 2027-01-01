@@ -328,8 +328,20 @@ describe('PitchOverview', () => {
       expect(playingCells.length).toBe(0);
     });
 
+    it('moves a short track’s pitch dots to match its phase on each pass of the longest track', () => {
+      const short = createTestTrack({ id: 'short', stepCount: 12 });
+      short.steps[8] = true;
+      const tracks = [short, createTestTrack({ id: 'long', stepCount: 16 })];
+      const { container, rerender } = render(<PitchOverview tracks={tracks} isPlaying currentStep={0} />);
+      const playingDots = () => container.querySelectorAll('.pitch-bar-cell.playing .pitch-dot');
+      expect(playingDots()).toHaveLength(0);
+      rerender(<PitchOverview tracks={tracks} isPlaying currentStep={128} />);
+      expect(playingDots()).toHaveLength(1);
+      rerender(<PitchOverview tracks={tracks} isPlaying currentStep={144} />);
+      expect(playingDots()).toHaveLength(0);
+    });
+
     it('should wrap playhead when currentStep exceeds maxStepCount (64-step track, step 64)', () => {
-      // BUG REPRODUCTION: 64-step track, but scheduler currentStep goes 0-127
       // When currentStep is 64, it should wrap to highlight step 0
       const steps = Array(MAX_STEPS).fill(false);
       steps[0] = true;

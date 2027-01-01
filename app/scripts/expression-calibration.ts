@@ -3,7 +3,9 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import receipt from '../sample-pipeline/remediation-receipts/expression.json';
+import { getInstrumentName } from '../src/shared/instrument-catalog';
 import type { InstrumentManifest } from '../src/audio/sampled-instrument';
+import { beforeWindDynamics, verifyWindFiles } from './wind-dynamics';
 import { beforeGuitarDynamics } from './guitar-dynamics';
 
 function hash(text: string) {
@@ -37,6 +39,12 @@ export function beforeRootTrims(id: string, text: string, changes = receipt) {
     ? 0 : (byNoteDb[sample.note] ?? 0) + (byLayerDb[layerKey(sample)] ?? 0);
   const bank: InstrumentManifest = JSON.parse(text);
   assert.equal(bank.id, id);
+  // The display-name correction must leave every playback parameter intact.
+  // Revert it before comparing the pre-key-balance digest.
+  if (revision?.previousName) {
+    assert.equal(bank.name, getInstrumentName('sampled:' + id));
+    bank.name = revision.previousName;
+  }
   // Key balance is a playback stage after the sample-level trims. Keep
   // the earlier recipe verifiable down to the exact unmodified bytes.
   if (revision?.beforeKeyBalanceSha256) {
@@ -52,10 +60,27 @@ export function beforeRootTrims(id: string, text: string, changes = receipt) {
         [initial, body, initial + hard, body + hard].every(n => n > -3 && Math.round(n * 10000) <= 1),
       id + ': invalid key balance at MIDI ' + key);
     }
+    if (bank.velocityBalanceDb) {
+      const { splits, roots } = bank.velocityBalanceDb;
+      const max = bank.samples.map(s => s.velocityMax ?? 127);
+      assert.deepEqual(splits, [...new Set(max.filter(n => n < 127))].sort((a, b) => a - b));
+      const width = bank.velocityCrossfade ?? 0;
+      assert(splits.every((v, i) => width > 0 && (i === 0 || v - splits[i - 1] >= width)));
+      assert(Object.keys(roots).length > 0);
+      for (const [key, cuts] of Object.entries(roots)) {
+        assert(bank.samples.some(sample => String(sample.note) === key));
+        assert(Array.isArray(cuts) && cuts.length === 2 * (1 + splits.length));
+        assert(cuts.every((cut, i) => Number.isFinite(cut) && cut > -3 && cut <= 0 &&
+          (i < 2 || Math.abs(cut - cuts[i - 2]) <= .2 * width + .0001)),
+        id + ': invalid velocity balance at root ' + key);
+      }
+      delete bank.velocityBalanceDb;
+    }
     delete bank.keyBalanceDb;
     assert.equal(hash(JSON.stringify(bank, null, 2) + '\n'), revision.beforeKeyBalanceSha256,
       id + ': manifest before key balance mismatch');
   }
+  beforeWindDynamics(bank);
   if (id === 'acoustic-guitar') beforeGuitarDynamics(bank);
   // A layer correction is shared by every alternate take at the same root
   // and velocity. The two hashes also protect the complete take and layer map.
@@ -83,6 +108,7 @@ export function beforeRootTrims(id: string, text: string, changes = receipt) {
 /** Replay the changes backwards. A matching final digest alone cannot prove
  * that a velocity edit kept the old files, pitch map and alternate takes. */
 export function verifyExpressionCalibration(root = 'public/instruments', changes = receipt) {
+  verifyWindFiles(root);
   assert.equal(changes.version, 1);
   assert.equal(changes.sourceCommit, '83caf6db0f26f15b5a4a5568ef613113252f7ec5');
   assert.equal(changes.perceptualPreferenceClaimed, false);

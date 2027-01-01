@@ -13,6 +13,8 @@ import * as resolver from './resolved-note-event-v2';
 import { resetSchedulerTracking } from './playback-state-debug';
 import { aState, aTrackWithSteps } from './__fixtures__/builders';
 import { VALID_SAMPLE_IDS } from '../components/sample-constants';
+import { STEP_COUNT_OPTIONS } from '../types';
+import { resolveHumanizedNoteDynamics } from './note-dynamics';
 import type { GridState } from '../types';
 
 const clock = { currentTime: 0 };
@@ -142,7 +144,7 @@ describe.each(['timer', 'worklet'] as const)('%s transport', mode => {
       track.parameterLocks.fill(null);
     }
     start();
-    expect(dispatch.mock.calls[0][8]).toBe('kick:voice:1:0-loop-0');
+    expect(dispatch.mock.calls[0][8]).toBe('kick:step:0-loop-0');
   });
 
   it('resolves a cold chord during preparation and samples the clock for every renderer', () => {
@@ -242,6 +244,72 @@ describe.each(['timer', 'worklet'] as const)('%s transport', mode => {
     scheduler.setMultiplayerMode(true, () => 1200);
     start(1000);
     expect(times()).toEqual([.125, .04, .05]);
+  });
+
+  it('keeps every track in phase for 512 steps and presents the same unwrapped position', () => {
+    state = aState({ tempo: 120, tracks: STEP_COUNT_OPTIONS.map(stepCount =>
+      aTrackWithSteps({ id: String(stepCount), sampleId: 'synth:lead', stepCount, activeSteps: [0] })
+    ) });
+    const presented: number[] = [];
+    scheduler.setOnStepChange(step => presented.push(step));
+    start();
+    // A sixteenth at 120 BPM is 125 ms. Move the clock half a step per tick
+    // to give every UI callback a frame and stay inside the scheduling window.
+    for (let tickIndex = 1; tickIndex < 1024; tickIndex++) tick(tickIndex / 16);
+    for (const count of STEP_COUNT_OPTIONS) {
+      const actual = synth.mock.calls
+        .filter(args => args[6] === String(count) && Number(args[3]) < 64)
+        .map(args => args[3]);
+      // The dispatcher gives the first note a 40 ms control lead.
+      const expected = Array.from({ length: Math.ceil(512 / count) }, (_, i) => i ? i * count / 8 : .04);
+      expect(actual, `${count}-step track`).toEqual(expected);
+    }
+    expect(presented).toEqual(Array.from({ length: 512 }, (_, i) => i));
+  });
+
+  it.each([false, true])('joins across step 128 with the room phase (explicit full loop %s)', explicit => {
+    state = aState({
+      loopRegion: explicit ? { start: 0, end: 127 } : null,
+      tracks: [aTrackWithSteps({
+        id: 'lead', sampleId: 'synth:lead', stepCount: 12, activeSteps: [0, 8],
+      })],
+    });
+    const presented: number[] = [];
+    scheduler.setOnStepChange(step => presented.push(step));
+    scheduler.setMultiplayerMode(true, () => 15_950);
+    start(0);
+    tick(.075);
+    const step = explicit ? 0 : 128;
+    expect(presented).toEqual([step]);
+    expect(times()).toEqual([.05]);
+    expect(synth.mock.calls[0][5]).toBe(
+      resolveHumanizedNoteDynamics(undefined, 'synth:lead', 'lead', step, explicit ? 1 : 0).noteGain
+    );
+  });
+
+  it('picks the same takes and gain after joining a running room at step 128', () => {
+    state = aState({ tracks: ['kick', 'sampled:piano'].map(sampleId =>
+      aTrackWithSteps({ id: sampleId, sampleId, stepCount: 12, activeSteps: [8] })
+    ) });
+    start();
+    for (let i = 1; i <= 256; i++) tick(i / 16);
+    const before = dispatch.mock.calls.slice(-2);
+    expect(before.map(call => call[0])).toEqual(['sample', 'sampled']);
+    expect(before.map(call => call[call[0] === 'sample' ? 3 : 4])).toEqual([16, 16]);
+    scheduler.stop();
+    dispatch.mockClear();
+    scheduler.setMultiplayerMode(true, () => 15_950);
+    scheduler.start(() => state, 0);
+    const after = dispatch.mock.calls;
+    expect(after).toHaveLength(2);
+    // Voice IDs are local and must remain unique across restarts. The keys
+    // selecting a take and its gain depend only on the shared position.
+    expect(after[1][2]).not.toBe(before[1][2]);
+    for (const [index, gain, key] of [[0, 6, 8], [1, 6, 12]]) {
+      expect(after[index][gain]).toBe(before[index][gain]);
+      expect(before[index][key]).toEqual(expect.any(String));
+      expect(after[index][key]).toBe(before[index][key]);
+    }
   });
 
   it('keeps a mid-step join offset for the next three onsets', () => {

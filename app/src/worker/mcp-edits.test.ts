@@ -61,6 +61,31 @@ describe('MCP rhythm domain', () => {
     expect(retry).toEqual({ state: added.state, events: [], changed: false });
   });
 
+  it('starts an agent-added bass track in the bass register', () => {
+    const added = applyMcpSessionEdit(createInitialSessionState(), {
+      operation: 'add_track',
+      track_id: 'bass-agent-a7f3c29d',
+      sample_id: 'sampled:finger-bass',
+    });
+    expect(added.state.tracks[0]).toMatchObject({
+      sampleId: 'sampled:finger-bass', name: 'Upright Bass', transpose: -12,
+    });
+  });
+
+  it('preserves legacy defaults on a pre-rename retry without tolerating conflicting names', () => {
+    const edit = {
+      operation: 'add_track' as const,
+      track_id: 'bass-agent-a7f3c29d',
+      sample_id: 'sampled:finger-bass',
+    };
+    const track = { ...createDefaultTrack(edit.track_id, edit.sample_id, 'Finger'), transpose: 0 };
+    const state = createInitialSessionState({ tracks: [track] });
+    const retried = applyMcpSessionEdit(state, edit);
+    expect(retried).toEqual({ state, events: [], changed: false });
+    expect(retried.state.tracks[0]).toMatchObject({ name: 'Finger', transpose: 0 });
+    expect(() => applyMcpSessionEdit(state, { ...edit, name: 'Another Bass' })).toThrow(/different track/);
+  });
+
   it('rejects reusing a track ID for a different track', () => {
     const state = applyMcpSessionEdit(createInitialSessionState(), {
       operation: 'add_track',

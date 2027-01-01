@@ -66,7 +66,7 @@ export interface GridState {
   effects?: EffectsState; // Phase 25: Audio effects state (optional for backwards compatibility)
   scale?: ScaleState; // Phase 29E: Scale state for Key Assistant (optional for backwards compatibility)
   isPlaying: boolean;
-  currentStep: number; // Global step counter (0-127 for 8x multiplier)
+  currentStep: number; // Global step, wraps only within an explicit loop region
   // Phase 31F: Multi-select state (local only, not synced)
   selection?: SelectionState | null;
   // Phase 31G: Loop region state (synced to multiplayer)
@@ -95,7 +95,7 @@ export interface Track {
   pan?: number; // Normalized equal-power stereo position [-1, 1], legacy default 0
   muted: boolean;
   soloed: boolean; // When any track is soloed, only soloed tracks play
-  transpose: number; // Semitones offset for entire track (-24 to +24), default 0
+  transpose: number; // Semitone offset (-24 to +24), initialized per instrument on creation
   stepCount: number; // How many steps before loop (1-128), default 16
   fmParams?: FMParams; // Optional FM synth params (only for tone:fm-* presets)
   envelope?: TrackEnvelope; // Optional amplitude envelope override; absent = preset

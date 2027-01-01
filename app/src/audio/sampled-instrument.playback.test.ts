@@ -385,6 +385,48 @@ describe('sample-specific playback metadata (pipeline stages 5-6)', () => {
 });
 
 describe('velocity crossfades and deterministic round robins (pipeline stage 7)', () => {
+  it('repairs a crossfade calibrated with the previous root without changing polarity', async () => {
+    const ctx = new FakeAudioContext(1000);
+    ctx.decodedDuration = .1;
+    const decode = ctx.decodeAudioData.bind(ctx);
+    ctx.decodeAudioData = async data => {
+      const buffer = await decode(data);
+      // Root 50 has a 4:1 level ratio. Root 53 has equal, opposite impulses.
+      buffer.getChannelData(0)[20] = buffer.label === '50-soft.wav' ? .25 :
+        buffer.label === '53-loud.wav' ? -1 : 1;
+      return buffer;
+    };
+    const { instrument } = await loadInstrument({
+      manifest: {
+        velocityBlend: 'paired',
+        velocityCrossfade: 18,
+        samples: [50, 53].flatMap(note => [
+          { note, file: note + '-soft.wav', velocityMin: 0, velocityMax: 80 },
+          { note, file: note + '-loud.wav', velocityMin: 81, velocityMax: 127 },
+        ]),
+      },
+    }, ctx);
+    // Inject the observed stale pair after load-time polarity alignment.
+    const layers = (note: number) => [...instrument['samples'].get(note)!]
+      .sort((a, b) => a.velocityMin - b.velocityMin);
+    const [priorSoft, priorLoud] = layers(50);
+    const [soft, loud] = layers(53);
+    soft.blendCalibration!.set(loud, priorSoft.blendCalibration!.get(priorLoud)!);
+
+    const read = vi.spyOn(soft.buffer, 'getChannelData');
+    for (const time of [0, 1]) {
+      const from = ctx.createdGains.length;
+      instrument.playNote('probe-' + time, 52, time, .25, 1, 80.5);
+      const peaks = ctx.createdGains.slice(from).map(node =>
+        node.gain.eventsOfType('linearRampToValueAtTime')[0]?.value ?? node.gain.value);
+      expect(peaks).toEqual([.5, .5, -1]);
+      if (time === 0) expect(read).toHaveBeenCalled();
+      else expect(read).not.toHaveBeenCalled();
+      read.mockClear();
+    }
+    read.mockRestore();
+  });
+
   it('uses the exact RR pair on both sides of a middle layer and leaves single takes alone', async () => {
     const ctx = new FakeAudioContext(1000);
     ctx.decodedDuration = .1;
@@ -485,6 +527,22 @@ describe('velocity crossfades and deterministic round robins (pipeline stage 7)'
     const attackValues = gains.map(gain => gain.gain.eventsOfType('linearRampToValueAtTime')[0].value);
     expect(attackValues[0] + attackValues[1]).toBeCloseTo(1, 10);
     expect(attackValues.every(value => value > 0 && value < 1)).toBe(true);
+  });
+
+  it('selects takes by room position even for voices with different local IDs', async () => {
+    const { ctx, instrument } = await loadInstrument({ manifest: {
+      samples: [0, 1].map(roundRobinIndex => ({
+        note: 60, file: `take-${roundRobinIndex}.mp3`, roundRobinGroup: 'pair', roundRobinIndex,
+      })),
+    } });
+    const render = (id: string, selectionKey: string) => {
+      instrument.playVoice({ id, selectionKey, time: 0, midiNote: 60, mode: 'gate' });
+      return ctx.lastSource.buffer?.label;
+    };
+    const first = render('peer-1', 'step-128');
+    expect(render('peer-2', 'step-128')).toBe(first);
+    expect(render('peer-3', 'step-129')).not.toBe(first);
+    expect(instrument.getActiveVoiceCount()).toBe(3);
   });
 
   it('cycles round robins before repeating', async () => {

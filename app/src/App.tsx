@@ -326,6 +326,8 @@ export function SessionControls({ children, focusHeadingOnMount = false }: Sessi
       await downloadMidi(state, sessionName);
     } catch (error) {
       logger.error('Failed to export MIDI:', error);
+      const message = error instanceof Error ? error.message : 'Could not export MIDI.';
+      setToasts(prev => [...prev, { id: `midi-${Date.now()}`, type: 'error', message }]);
     }
   }, [sessionName, state]);
 

@@ -16,6 +16,7 @@ import { dirname, extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { orchestralBase, orchestralCatalogFixture } from './orchestral-catalog-fixture.mjs';
+import { uprightBassBase, uprightBassCatalogFixture } from './upright-bass-catalog-fixture.mjs';
 
 function configuredPort(name, fallback) {
   const value = Number(process.env[name] || fallback);
@@ -73,6 +74,7 @@ const protectedHarnessPaths = [
   'app/scripts/orchestral-catalog-fixture.mjs',
   'app/scripts/png-identity.mjs',
   'app/scripts/serve-stack-a-comparison.mjs',
+  'app/scripts/upright-bass-catalog-fixture.mjs',
   'app/scripts/verify-stack-b-evidence.mjs',
   'app/src/stack-a-catalog',
   'app/stack-a.html',
@@ -98,15 +100,19 @@ function assertProtectedHarnessUnchanged(baseSha) {
   // the merged Stack B pilot. This is the immutable merge commit for PR #95;
   // later work receives no harness exception.
   if (baseSha === '8c0049109f5ee5de365eddcf8a0f64084e9817db') return;
-  // During the catalogue migration, only the fixture, its wiring here and
-  // the two validated button counts can differ. Keep every comparator exact.
-  const paths = baseSha === orchestralBase
-    ? protectedHarnessPaths.filter((path) => ![
-      'app/identity/manifest.ts',
-      'app/scripts/orchestral-catalog-fixture.mjs',
-      'app/scripts/serve-stack-a-comparison.mjs',
-    ].includes(path))
-    : protectedHarnessPaths;
+  // Keep the manifests and comparators protected during the label change.
+  // Only the earlier orchestral migration needed new button counts.
+  const permitted = new Set();
+  if (baseSha === orchestralBase) {
+    permitted.add('app/identity/manifest.ts');
+    permitted.add('app/scripts/orchestral-catalog-fixture.mjs');
+    permitted.add('app/scripts/serve-stack-a-comparison.mjs');
+  }
+  if (baseSha === uprightBassBase) {
+    permitted.add('app/scripts/upright-bass-catalog-fixture.mjs');
+    permitted.add('app/scripts/serve-stack-a-comparison.mjs');
+  }
+  const paths = protectedHarnessPaths.filter((path) => !permitted.has(path));
   const result = spawnSync(
     'git',
     ['diff', '--quiet', baseSha, '--', ...paths],
@@ -146,7 +152,7 @@ function cleanup() {
 const baseSha = baseRevision();
 const headSha = git(['rev-parse', 'HEAD']);
 const baseOwnsHarness = harnessExistsAtBase(baseSha);
-const catalogFixture = baseSha === orchestralBase;
+const catalogFixture = baseSha === orchestralBase || baseSha === uprightBassBase;
 try {
   if (process.env.STACK_B_WRITE_EVIDENCE === '1') {
     const sourceChanges = git(['status', '--porcelain', '--untracked-files=no'])
@@ -169,7 +175,8 @@ try {
   if (catalogFixture) {
     const catalog = 'src/shared/instrument-catalog.ts';
     const manifest = 'identity/manifest.ts';
-    const fixture = orchestralCatalogFixture({
+    const buildFixture = baseSha === uprightBassBase ? uprightBassCatalogFixture : orchestralCatalogFixture;
+    const fixture = buildFixture({
       baseSha,
       baseCatalog: readFileSync(join(baseApp, catalog), 'utf8'),
       headCatalog: readFileSync(join(appRoot, catalog), 'utf8'),
@@ -178,7 +185,9 @@ try {
       writeEvidence: process.env.STACK_B_WRITE_EVIDENCE === '1',
     });
     writeFileSync(join(baseApp, catalog), fixture);
-    console.log('Identity input: 102 instruments on both sides (main plus harp, flute and clarinet).');
+    console.log(baseSha === uprightBassBase
+      ? 'Identity input: Upright Bass label on both sides for sampled:finger-bass.'
+      : 'Identity input: 102 instruments on both sides (main plus harp, flute and clarinet).');
   }
   symlinkSync(join(appRoot, 'node_modules'), join(baseApp, 'node_modules'), 'dir');
   build(baseApp, baseDist);

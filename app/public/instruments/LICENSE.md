@@ -25,9 +25,9 @@ from Public Domain to CC0 to permissive free-use terms.
 | Brush Snare (`brushes-snare`) | [Swirly Drums by Karoryfer Samples](https://github.com/sfzinstruments/karoryfer.swirly-drums) | CC0 1.0 |
 | Clarinet (`clarinet`) | [VSCO 2 Community Edition (Clarinet sustain)](https://github.com/sgossner/VSCO-2-CE/tree/52ceb8232052f43e60090dbdccc6eff7d0252ac2) | CC0 1.0 Universal (Public Domain) |
 | Clean Electric Guitar (`clean-guitar`) | [Karoryfer - Black and Green Guitars (Green Gretsch Anniversary)](https://github.com/sfzinstruments/karoryfer.black-and-green-guitars) | CC0 1.0 Universal (Public Domain) |
-| Finger Bass (`finger-bass`) | [Karoryfer Meatbass](https://github.com/sfzinstruments/karoryfer.meatbass) | CC0 1.0 Universal (Public Domain) |
-| Flute (`flute`) | [VSCO 2 Community Edition (Flute non-vibrato sustain)](https://github.com/sgossner/VSCO-2-CE/tree/52ceb8232052f43e60090dbdccc6eff7d0252ac2) | CC0 1.0 Universal (Public Domain) |
-| French Horn (`french-horn`) | [VSCO 2 Community Edition (F Horn Sustain)](https://github.com/sgossner/VSCO-2-CE) | CC0 1.0 Universal (Public Domain) |
+| Upright Bass (`finger-bass`) | [Karoryfer Meatbass](https://github.com/sfzinstruments/karoryfer.meatbass) | CC0 1.0 Universal (Public Domain) |
+| Flute (`flute`) | [VSCO 2 CE and TinySOL 6.0](https://zenodo.org/records/3685367) | CC0 (VSCO) and CC BY 4.0 (TinySOL) |
+| French Horn (`french-horn`) | [VSCO 2 CE and TinySOL 6.0](https://zenodo.org/records/3685367) | CC0 (VSCO) and CC BY 4.0 (TinySOL) |
 | Hammond Organ (`hammond-organ`) | [FreePats Project - Drawbar Organ Emulation (setBfree)](https://freepats.zenvoid.org/Organ/electric-organ.html) | CC0 1.0 Universal (Public Domain) |
 | Harp (`harp`) | [VSCO 2 Community Edition (Concert harp)](https://github.com/sgossner/VSCO-2-CE/tree/52ceb8232052f43e60090dbdccc6eff7d0252ac2) | CC0 1.0 Universal (Public Domain) |
 | Kalimba (`kalimba`) | [VCSL (Kalimba, Kenya) — keys retuned to equal temperament (<=45 cents)](https://github.com/sgossner/VCSL) | CC0 1.0 Universal (Public Domain) |
@@ -108,18 +108,18 @@ from Public Domain to CC0 to permissive free-use terms.
 - **Keyboardia adaptation:** Modeled roots 56 and 84 (MIDI) use spectral translation of the original recordings.
 - **Used by:** `kalimba`, `marimba`, `vibraphone`
 
-### VSCO 2 Community Edition (F Horn Sustain)
+### VSCO 2 Community Edition (Cello & Viola Sections)
 
 - **URL:** https://github.com/sgossner/VSCO-2-CE
 - **License:** CC0 1.0 Universal (Public Domain)
-- **Keyboardia adaptation:** Modeled root 67 (MIDI) use spectral translation of the original recordings.
-- **Used by:** `french-horn`, `string-section`
+- **Keyboardia adaptation:** G5 delivery re-encoded from Strings/Viola Section/susvib/ViolaEns_susvib_G4_v1_1.wav at source revision 440300901dfe9275fd84e0b7763af1f8443ae62e (SHA-256 624a70ef842744cb7847a07fba3115ace5689746a107da91f237bf2534d42b03): trim 19.7505669 ms, +15.5 dB, 44.1 kHz stereo 160 kbps AAC-LC. This avoids decoder-specific MP3 priming. Paired recorded soft and loud bowed notes at each original root, retaining the same section and all prior recordings. Trimmed silence, corrected measured pitch offsets and matched playback levels.
+- **Used by:** `string-section`
 
 ### VSCO 2 Community Edition (Clarinet sustain)
 
 - **URL:** https://github.com/sgossner/VSCO-2-CE/tree/52ceb8232052f43e60090dbdccc6eff7d0252ac2
 - **License:** CC0 1.0 Universal (Public Domain)
-- **Used by:** `clarinet`, `flute`, `harp`
+- **Used by:** `clarinet`, `harp`
 
 ### TR-808 by Michael Fischer (1994), CC0 repackage (cp8/CP.WAV)
 
@@ -138,6 +138,14 @@ from Public Domain to CC0 to permissive free-use terms.
 - **URL:** https://theremin.music.uiowa.edu/MISpiano.html
 - **License:** Free for any projects, without restrictions
 - **Used by:** `piano`
+
+### VSCO 2 CE and TinySOL 6.0
+
+- **URL:** https://zenodo.org/records/3685367
+- **License:** CC0 (VSCO) and CC BY 4.0 (TinySOL) — https://creativecommons.org/licenses/by/4.0/
+- **Attribution:** TinySOL 6.0 by Carmine-Emanuele Cella, Daniele Ghisi, Vincent Lostanlen, Fabien Lévy, Joshua Fineberg and Yan Maresz (2020), from the Studio On Line recordings at IRCAM. The remaining recordings are [VSCO 2 Community Edition](https://github.com/sgossner/VSCO-2-CE) by Versilian Studios, CC0.
+- **Keyboardia adaptation:** Keyboardia trimmed, tuned, faded, leveled and encoded three TinySOL ordinary sustains for French horn (MIDI 74 and 77) and flute (MIDI 96). The horn’s modeled root 67 uses spectral translation of VSCO recordings.
+- **Used by:** `flute`, `french-horn`
 
 ---
 

@@ -10,7 +10,7 @@
  * - Velocity is percentage (0-100) for midi-writer-js, not MIDI value (0-127)
  * - Program numbers are 0-indexed in MIDI, but spec uses 1-indexed GM numbers
  * - Note pitch clamped to 0-127 to prevent wrap-around
- * - Swing applies only to off-beat steps (1, 3, 5, 7...)
+ * - Swing applies only to off-beat steps (1, 3, 5, 7...) of each track's own loop
  */
 
 import MidiWriter from 'midi-writer-js';
@@ -18,13 +18,14 @@ import {
   DEFAULT_STEP_COUNT,
   DEFAULT_STEP_MIDI_VELOCITY,
   MIDI_VELOCITY_MAX,
+  MAX_STEPS,
+  clamp,
 } from './constants';
 import type { ParameterLock } from './sync-types';
-import { instrumentPresetId, isDrumInstrument } from './instrument-classification';
-import {
-  hasActiveSteps,
-  planPatternExpansion,
-} from './pattern-expansion';
+import { isDrumInstrument } from './instrument-classification';
+import type { CatalogInstrument, INSTRUMENT_GROUPS } from './instrument-catalog';
+import { TRACK_GATE_PARAMETER_DESCRIPTOR_V2 } from './envelope-contract-v2';
+import { planPatternExpansion } from './pattern-expansion';
 
 // ============================================================================
 // Constants
@@ -53,6 +54,9 @@ export const DRUM_CHANNEL = 10;
 // ============================================================================
 // Mappings
 // ============================================================================
+
+type DrumId = typeof INSTRUMENT_GROUPS.drums.instruments[number]['id'];
+type PitchedId = Exclude<CatalogInstrument['id'], DrumId>;
 
 /**
  * Drum sample to GM drum note mapping.
@@ -90,34 +94,102 @@ export const DRUM_NOTE_MAP: Record<string, number> = {
   'tone:membrane-tom': 45,
   'tone:metal-cymbal': 49,
   'tone:metal-hihat': 42,
-};
+} satisfies Record<DrumId, number>;
 
 /**
- * Synth preset to GM program number mapping (1-indexed per GM spec).
- * midi-writer-js requires 0-indexed, so subtract 1 when using.
+ * One-based General MIDI programs, indexed by full catalogue ID. New voices
+ * must choose a patch at compile time. GM has no dedicated equivalents for
+ * layered synths, so match oscillator family or playing role. FX use the
+ * closest noises (vinyl and noise → seashore, zap → sci-fi).
  */
 export const SYNTH_PROGRAM_MAP: Record<string, number> = {
-  bass: 33,        // Electric Bass Finger
-  subbass: 39,     // Synth Bass 2
-  lead: 81,        // Lead 1 Square
-  pad: 89,         // Pad 1 New Age
-  chord: 89,       // Pad 1 New Age
-  harp: 47,        // Orchestral Harp
-  clarinet: 72,    // Clarinet
-  flute: 74,       // Flute
-  pluck: 46,       // Orchestral Harp
-  acid: 87,        // Lead 7 Fifths
-  rhodes: 5,       // Electric Piano 1
-  organ: 17,       // Drawbar Organ
-  strings: 49,     // String Ensemble 1
-  brass: 62,       // Brass Section
-  piano: 1,        // Acoustic Grand Piano
-  funkbass: 37,    // Slap Bass 1
-  'fm-epiano': 5,  // Electric Piano 1
-  'am-synth': 81,  // Lead 1 Square
-  membrane: 47,    // Timpani
-  metal: 14,       // Tubular Bells
-  'pluck-synth': 46, // Orchestral Harp
+  // Bass
+  'sampled:finger-bass': 33, // Meatbass upright, retained session ID
+  'sampled:slap-bass': 37,
+  bass: 39,
+  subbass: 40,
+  'synth:bass': 39,
+  'synth:acid': 39,
+  'synth:sub': 40,
+  'synth:funkbass': 37,
+  'synth:discobass': 38,
+  'synth:reese': 40,
+  'synth:hoover': 40,
+  'tone:fm-bass': 40,
+  'advanced:sub-bass': 40,
+  'advanced:wobble-bass': 40,
+  'advanced:acid-bass': 39,
+
+  // Keys
+  'sampled:piano': 1,
+  'sampled:vibraphone': 12,
+  'sampled:marimba': 13,
+  'sampled:kalimba': 109,
+  'sampled:harp': 47,
+  'sampled:steel-drums': 115,
+  'sampled:hammond-organ': 17,
+  'synth:rhodes': 5,
+  'synth:wurlitzer': 5,
+  'synth:epiano': 6,
+  'synth:vibes': 12,
+  'tone:fm-epiano': 5,
+  'synth:organ': 17,
+  'synth:organphase': 18,
+  'synth:clavinet': 8,
+
+  // Leads
+  'sampled:alto-sax': 66,
+  'sampled:flute': 74,
+  'sampled:clarinet': 72,
+  'sampled:clean-guitar': 27,
+  'sampled:acoustic-guitar': 26,
+  lead: 81,
+  pluck: 46,
+  'synth:lead': 81,
+  'synth:pluck': 46,
+  'synth:supersaw': 82,
+  'synth:hypersaw': 82,
+  'tone:pluck-string': 25,
+  'tone:duo-lead': 87,
+  'advanced:supersaw': 82,
+  'advanced:thick-lead': 82,
+  'advanced:vibrato-lead': 81,
+
+  // Pads
+  'sampled:string-section': 49,
+  'sampled:french-horn': 61,
+  pad: 89,
+  chord: 89,
+  'synth:pad': 89,
+  'synth:warmpad': 90,
+  'synth:strings': 49,
+  'synth:shimmer': 99,
+  'synth:dreampop': 89,
+  'synth:glass': 93,
+  'synth:jangle': 26,
+  'synth:evolving': 92,
+  'synth:sweep': 96,
+  'advanced:warm-pad': 90,
+  'advanced:tremolo-strings': 45,
+
+  // FX
+  'sampled:vinyl-crackle': 123,
+  zap: 104,
+  noise: 123,
+  'synth:bell': 15,
+  'synth:stab': 56,
+  'synth:brass': 62,
+  'synth:wobble': 40,
+  'synth:growl': 40,
+  'tone:fm-bell': 15,
+  'tone:am-bell': 15,
+  'tone:am-tremolo': 45,
+} satisfies Record<PitchedId, number>;
+
+// Retired presets can still occur in older sessions.
+const LEGACY_PROGRAMS: Record<string, number> = {
+  'sampled:rhodes-ep': 5, 'synth:rhodes-ep': 5,
+  'tone:am-synth': 81, 'tone:membrane': 48, 'tone:metal': 14, 'tone:pluck-synth': 46,
 };
 
 /** Default GM program when preset not found */
@@ -139,6 +211,9 @@ export interface MidiTrack {
   steps: boolean[];
   parameterLocks: (ParameterLock | null)[];
   volume: number;
+  pan?: number;
+  swing?: number;
+  gate?: number;
   muted: boolean;
   soloed?: boolean;
   transpose: number;
@@ -149,6 +224,7 @@ export interface MidiState {
   tracks: MidiTrack[];
   tempo: number;
   swing: number;
+  loopRegion?: { start: number; end: number } | null;
 }
 
 export interface MidiEncodingResult {
@@ -179,26 +255,19 @@ export function isDrumTrack(track: MidiTrack): boolean {
  * Returns 60 (Middle C) as fallback for unknown drums (e.g., mic recordings).
  */
 export function getDrumNote(track: MidiTrack): number {
-  const sampleId = track.sampleId.toLowerCase();
-
-  // MIDI-specific: Custom mic recordings use Middle C as placeholder
-  if (sampleId.startsWith('mic:')) {
-    return BASE_NOTE;
-  }
-
-  const presetId = instrumentPresetId(sampleId);
-  return DRUM_NOTE_MAP[sampleId] ?? DRUM_NOTE_MAP[presetId] ?? BASE_NOTE;
+  const id = track.sampleId.trim().toLowerCase();
+  return Object.hasOwn(DRUM_NOTE_MAP, id) ? DRUM_NOTE_MAP[id] : BASE_NOTE;
 }
 
-/**
- * Gets the GM program number for a synth track (1-indexed per GM spec).
- * Returns 1 (Acoustic Grand Piano) as fallback.
- */
-export function getSynthProgram(track: MidiTrack): number {
-  const sampleId = track.sampleId.toLowerCase();
-  const presetId = instrumentPresetId(sampleId);
+/** MCP checks the same lookup as the encoder to distinguish piano from fallback. */
+export function mappedSynthProgram(track: MidiTrack): number | undefined {
+  const id = track.sampleId.trim().toLowerCase();
+  if (Object.hasOwn(SYNTH_PROGRAM_MAP, id)) return SYNTH_PROGRAM_MAP[id];
+  if (Object.hasOwn(LEGACY_PROGRAMS, id)) return LEGACY_PROGRAMS[id];
+}
 
-  return SYNTH_PROGRAM_MAP[presetId] ?? DEFAULT_PROGRAM;
+export function getSynthProgram(track: MidiTrack): number {
+  return mappedSynthProgram(track) ?? DEFAULT_PROGRAM;
 }
 
 /**
@@ -211,7 +280,10 @@ export function getSynthNotePitch(
 ): number {
   const transpose = track.transpose ?? 0;
   const pitchOffset = pLock?.pitch ?? 0;
-  const rawPitch = BASE_NOTE + transpose + pitchOffset;
+  // Growlybass samples sound an octave below their written notes.
+  // See docs/SAMPLE-PITCH-AUDIT.md. GM Slap Bass uses concert pitch.
+  const root = track.sampleId.trim().toLowerCase() === 'sampled:slap-bass' ? BASE_NOTE - 12 : BASE_NOTE;
+  const rawPitch = root + transpose + pitchOffset;
 
   // Clamp to valid MIDI range (0-127)
   return Math.max(0, Math.min(127, rawPitch));
@@ -233,14 +305,20 @@ export function getVelocity(pLock: ParameterLock | null): number {
 /**
  * Converts step index to MIDI ticks, applying swing to off-beat steps.
  *
- * @param step - Global step index (0-based)
+ * Whether a step is swung depends on its position in its own track's loop,
+ * as in playback (`calculateSwingDelay`). For an odd-length track the two
+ * differ from the second pass on: a 5-step track's second pass starts at file
+ * step 5, which is the track's step 0 and stays on the beat.
+ *
+ * @param step - Step index from the start of the file (0-based)
  * @param swing - Swing amount (0-100)
+ * @param trackStep - The step's position in its track's loop; defaults to `step`
  */
-export function stepToTicks(step: number, swing: number): number {
+export function stepToTicks(step: number, swing: number, trackStep = step): number {
   const baseTicks = step * TICKS_PER_STEP;
 
-  // Apply swing only to off-beat steps (1, 3, 5, 7...)
-  if (step % 2 === 1 && swing > 0) {
+  // Apply swing only to the track's off-beat steps (1, 3, 5, 7...)
+  if (trackStep % 2 === 1 && swing > 0) {
     // Swing offset: 0-50% of a step (0-16 ticks at 100% swing)
     const swingOffset = (swing / 100) * TICKS_PER_STEP * 0.5;
     return Math.round(baseTicks + swingOffset);
@@ -249,41 +327,138 @@ export function stepToTicks(step: number, swing: number): number {
   return baseTicks;
 }
 
-/**
- * Calculates the pattern length in steps for MIDI export.
- * This is the LCM of all active (exportable) track step counts.
- *
- * Only includes tracks that will be exported (respects mute/solo logic).
- */
-export function calculatePatternLength(tracks: MidiTrack[]): number {
-  // Filter to exportable tracks with active steps
-  const anySoloed = tracks.some((t) => t.soloed);
-  const activeTracks = tracks.filter((track) => {
-    const shouldExport = anySoloed ? track.soloed : !track.muted;
-    return shouldExport && hasActiveSteps(track);
-  });
-
-  if (activeTracks.length === 0) {
-    return 16; // Default to 1 bar
+/** One selection rule for the encoder and MCP's omission report. */
+export function midiOmission(
+  track: MidiTrack,
+  anySoloed: boolean,
+  region?: MidiState['loopRegion'],
+): 'not_soloed' | 'muted' | 'empty' | undefined {
+  if (anySoloed ? !track.soloed : track.muted) return anySoloed ? 'not_soloed' : 'muted';
+  if (region && (!Number.isInteger(region.start) || !Number.isInteger(region.end)
+    || region.start < 0 || region.end >= MAX_STEPS || region.end < region.start)) {
+    throw new RangeError('Invalid MIDI loop region.');
   }
-
-  return planPatternExpansion(activeTracks).patternSteps;
+  const length = region ? region.end - region.start + 1 : track.stepCount ?? DEFAULT_STEP_COUNT;
+  return audibleAttacks(track, region, length).next().done ? 'empty' : undefined;
 }
 
-/** Number of consecutive sounding steps covered by a note and its ties. */
-function tiedStepCount(
-  track: MidiTrack,
-  startStep: number,
-  remainingPatternSteps: number
-): number {
-  const trackStepCount = track.stepCount ?? DEFAULT_STEP_COUNT;
-  let count = 1;
-  while (count < trackStepCount && count < remainingPatternSteps) {
-    const nextStep = (startStep + count) % trackStepCount;
-    if (!track.steps[nextStep] || track.parameterLocks[nextStep]?.tie !== true) break;
-    count++;
+export function calculatePatternLength(tracks: MidiTrack[]): number {
+  const anySoloed = tracks.some(t => t.soloed);
+  return planPatternExpansion(tracks.filter(t => !midiOmission(t, anySoloed))).patternSteps;
+}
+
+/** Controllers are channel-wide. Only a common drum level and pan can be applied directly. */
+export function drumMix(tracks: MidiTrack[]) {
+  const drums = tracks.filter(isDrumTrack);
+  const volume = drums[0]?.volume ?? 1;
+  const pan = drums[0]?.pan ?? 0;
+  return {
+    volume: drums.every(t => t.volume === volume) ? volume : undefined,
+    pan: drums.every(t => (t.pan ?? 0) === pan) ? pan : undefined,
+  };
+}
+
+interface MidiNote {
+  start: number;
+  end: number;
+  pitch: number;
+  velocity: number;
+}
+
+// A volume-zero attack is silent in playback. Consume its entire tie chain
+// before skipping it, or a continuation would become a fresh attack in MIDI.
+function* audibleAttacks(track: MidiTrack, region: MidiState['loopRegion'], length: number) {
+  const count = track.stepCount ?? DEFAULT_STEP_COUNT;
+  const first = region?.start ?? 0;
+  const cycle = region ? length : count;
+  for (let position = 0; position < length;) {
+    const step = (first + position) % count;
+    if (!track.steps[step]) {
+      position++;
+      continue;
+    }
+
+    // Consume ties from this attack. As in playback, a cycle consisting
+    // entirely of ties needs a fresh attack at the next cycle boundary.
+    let span = 1;
+    while (span < cycle && position + span < length) {
+      const next = (step + span) % count;
+      if (!track.steps[next] || !track.parameterLocks[next]?.tie) break;
+      span++;
+    }
+
+    if (track.parameterLocks[step]?.volume !== 0) yield { position, step, span };
+    position += span;
   }
-  return count;
+}
+
+function trackNotes(track: MidiTrack, state: MidiState, length: number): MidiNote[] {
+  const gate = clamp(track.gate ?? TRACK_GATE_PARAMETER_DESCRIPTOR_V2.default, 0, 100);
+  const trackSwing = (track.swing ?? 0) / 100;
+  const swing = state.swing + (100 - state.swing) * trackSwing;
+  const drum = isDrumTrack(track);
+  const notes: MidiNote[] = [];
+
+  for (const { position, step, span } of audibleAttacks(track, state.loopRegion, length)) {
+    const lock = track.parameterLocks[step];
+    const pitch = drum ? getDrumNote(track) : getSynthNotePitch(track, lock);
+    const start = stepToTicks(position, swing, step);
+    const duration = Math.max(1, Math.round((span - 1 + gate / 100) * TICKS_PER_STEP));
+    const end = Math.min(start + duration, length * TICKS_PER_STEP);
+    const previous = notes.at(-1);
+    // MIDI note-off identifies a key, not a voice. A swung release must
+    // never cut off a subsequent attack of the same key.
+    if (previous?.pitch === pitch && previous.end > start) previous.end = start;
+    notes.push({ pitch, start, end, velocity: getVelocity(lock) });
+  }
+  return notes;
+}
+
+export class MidiChannelError extends Error {
+  constructor() {
+    super('General MIDI has 15 pitched channels. Mute a pitched track or export in groups.');
+  }
+}
+
+interface Part {
+  track: MidiTrack;
+  notes: MidiNote[];
+  channel: number;
+}
+
+function assignChannels(parts: Part[]) {
+  const pitched = parts.filter(p => !isDrumTrack(p.track));
+  let shared: [Part, Part] | undefined;
+  // Keyboardia allows 16 tracks. Preserve independent channels unless all
+  // 16 are pitched. Only share when the patch, controls and key lifetimes agree.
+  if (pitched.length === 16) {
+    for (const [i, a] of pitched.entries()) {
+      const b = pitched.slice(i + 1).find(b =>
+        getSynthProgram(a.track) === getSynthProgram(b.track)
+        && a.track.volume === b.track.volume
+        && (a.track.pan ?? 0) === (b.track.pan ?? 0)
+        && canShareChannel(a.notes, b.notes));
+      if (b) {
+        pitched.splice(pitched.indexOf(b), 1);
+        shared = [a, b];
+        break;
+      }
+    }
+  }
+  if (pitched.length > 15) throw new MidiChannelError();
+  pitched.forEach((p, j) => { p.channel = j < DRUM_CHANNEL - 1 ? j + 1 : j + 2; });
+  if (shared) shared[1].channel = shared[0].channel;
+}
+
+function canShareChannel(a: MidiNote[], b: MidiNote[]): boolean {
+  let i = 0;
+  for (const note of a) {
+    while (i < b.length && b[i].end < note.start) i++;
+    for (let j = i; j < b.length && b[j].start <= note.end; j++) {
+      if (note.pitch === b[j].pitch) return false;
+    }
+  }
+  return true;
 }
 
 /**
@@ -325,109 +500,64 @@ export function encodeMidi(
   state: MidiState,
   options: MidiExportOptions = {}
 ): MidiEncodingResult {
-  // Array of midi-writer-js Track instances
-  const tracks: InstanceType<typeof MidiWriter.Track>[] = [];
+  const anySoloed = state.tracks.some(t => t.soloed);
+  const active = state.tracks.filter(t => !midiOmission(t, anySoloed, state.loopRegion));
+  const length = state.loopRegion
+    ? state.loopRegion.end - state.loopRegion.start + 1
+    : calculatePatternLength(active);
+  const parts: Part[] = active.map(track => ({ track, notes: trackNotes(track, state, length), channel: DRUM_CHANNEL }));
+  assignChannels(parts);
+  const mix = drumMix(active);
 
-  // Track 0: Tempo track with time signature and tempo meta events
-  const tempoTrack = new MidiWriter.Track();
-  tempoTrack.setTempo(state.tempo);
-  tempoTrack.setTimeSignature(4, 4, 24, 8);
-  tempoTrack.addTrackName('Tempo');
-  tracks.push(tempoTrack);
-
-  // Calculate pattern length (LCM for polyrhythms)
-  const patternLength = calculatePatternLength(state.tracks);
-
-  // Track selection: MUST match scheduler.ts logic
-  // @spec: track-selection - Same as audio scheduler
-  const anySoloed = state.tracks.some((t) => t.soloed);
-
-  // Channel assignment: synths use 1-9, 11-16 (skip 10 for drums)
-  let synthChannelCounter = 1;
-  const getNextSynthChannel = (): number => {
-    const channel = synthChannelCounter;
-    synthChannelCounter++;
-    if (synthChannelCounter === DRUM_CHANNEL) {
-      synthChannelCounter++; // Skip drum channel
-    }
-    if (synthChannelCounter > 16) {
-      synthChannelCounter = 1; // Wrap around (shouldn't happen with 16 tracks max)
-    }
-    return channel;
-  };
-
-  // Export each track
-  for (const keyboardiaTrack of state.tracks) {
-    // Track selection: solo wins over mute
-    const shouldExport = anySoloed
-      ? keyboardiaTrack.soloed
-      : !keyboardiaTrack.muted;
-    if (!shouldExport) continue;
-
-    // Skip empty tracks
-    if (!hasActiveSteps(keyboardiaTrack)) continue;
-
+  const tempo = new MidiWriter.Track();
+  tempo.setTempo(state.tempo);
+  tempo.setTimeSignature(4, 4, 24, 8);
+  tempo.addTrackName('Tempo');
+  // Retain trailing rests even when the last note ends well before the loop.
+  tempo.addEvent(new MidiWriter.EndTrackEvent({ delta: length * TICKS_PER_STEP }));
+  const tracks = [tempo];
+  const initialized = new Set<number>();
+  for (const { track, notes, channel } of parts) {
     const midiTrack = new MidiWriter.Track();
-    midiTrack.addTrackName(keyboardiaTrack.name);
-
-    const isDrum = isDrumTrack(keyboardiaTrack);
-    const channel = isDrum ? DRUM_CHANNEL : getNextSynthChannel();
-
-    // Add program change for synth tracks (0-indexed for MIDI)
-    if (!isDrum) {
-      const program = getSynthProgram(keyboardiaTrack);
-      midiTrack.addEvent(
-        new MidiWriter.ProgramChangeEvent({
-          instrument: program - 1, // Convert 1-indexed GM to 0-indexed MIDI
-          channel,
-        })
-      );
-    }
-
-    // Calculate how many times this track loops
-    const trackStepCount = keyboardiaTrack.stepCount ?? DEFAULT_STEP_COUNT;
-    const loopCount = patternLength / trackStepCount;
-
-    // Add notes for each loop iteration
-    for (let loop = 0; loop < loopCount; loop++) {
-      for (let step = 0; step < trackStepCount; step++) {
-        if (!keyboardiaTrack.steps[step]) continue;
-
-        const pLock = keyboardiaTrack.parameterLocks[step];
-        const absoluteStep = loop * trackStepCount + step;
-
-        // A tied step continues the immediately preceding active step. The
-        // first step in the file still needs an attack because MIDI has no note
-        // before tick zero to continue from.
-        const previousTrackStep = (step - 1 + trackStepCount) % trackStepCount;
-        if (
-          absoluteStep > 0 &&
-          pLock?.tie === true &&
-          keyboardiaTrack.steps[previousTrackStep]
-        ) {
-          continue;
-        }
-
-        const startTick = stepToTicks(absoluteStep, state.swing);
-        const velocity = getVelocity(pLock);
-        const pitch = isDrum
-          ? getDrumNote(keyboardiaTrack)
-          : getSynthNotePitch(keyboardiaTrack, pLock);
-
-        midiTrack.addEvent(
-          new MidiWriter.NoteEvent({
-            pitch: [pitch],
-            velocity,
-            startTick,
-            duration: `T${
-              tiedStepCount(keyboardiaTrack, step, patternLength - absoluteStep) * TICKS_PER_STEP - 1
-            }`,
-            channel,
-          })
-        );
+    midiTrack.addTrackName(track.name);
+    const drum = channel === DRUM_CHANNEL;
+    if (!initialized.has(channel)) {
+      initialized.add(channel);
+      if (!drum) {
+        // Only ProgramChangeEvent expects a zero-based channel. Notes and
+        // ControllerChangeEvent both subtract one inside midi-writer-js.
+        midiTrack.addEvent(new MidiWriter.ProgramChangeEvent({
+          instrument: getSynthProgram(track) - 1,
+          channel: channel - 1,
+        }));
       }
+      const volume = drum ? mix.volume ?? 1 : track.volume;
+      const pan = drum ? mix.pan ?? 0 : track.pan ?? 0;
+      midiTrack.controllerChange(7, Math.round(clamp(volume, 0, 1) * 127), channel, 0);
+      midiTrack.controllerChange(10, Math.round((clamp(pan, -1, 1) + 1) * 63.5), channel, 0);
     }
 
+    // Absolute-start NoteEvent makes midi-writer-js merge the events twice
+    // and emit duplicate end-of-track markers. Feed it ordered deltas instead.
+    // Resolve simultaneous releases before attacks, keeping other keys held.
+    const edges = notes.flatMap(note => [
+      { tick: note.start, on: true, note },
+      { tick: note.end, on: false, note },
+    ]);
+    edges.sort((a, b) => a.tick - b.tick || Number(a.on) - Number(b.on));
+    const scale = drum && mix.volume === undefined ? track.volume : 1;
+    let tick = 0;
+    for (const edge of edges) {
+      if (scale === 0) break;
+      const delta = `T${edge.tick - tick}`;
+      const pitch = edge.note.pitch;
+      const velocity = Math.max(1, edge.note.velocity * scale);
+      midiTrack.addEvent(edge.on
+        ? new MidiWriter.NoteOnEvent({ channel, pitch, velocity, wait: delta })
+        : new MidiWriter.NoteOffEvent({ channel, pitch, velocity, duration: delta }));
+      tick = edge.tick;
+    }
+    midiTrack.addEvent(new MidiWriter.EndTrackEvent({ delta: length * TICKS_PER_STEP - tick }));
     tracks.push(midiTrack);
   }
 

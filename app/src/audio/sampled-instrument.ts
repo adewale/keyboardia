@@ -245,6 +245,9 @@ export interface InstrumentManifest {
   /** Per played MIDI key, after layer blending and filtering. Values in dB
    * are the attack and body trims and an optional shared hard-strike offset. */
   keyBalanceDb?: Partial<Record<number, [number, number, number?]>>;
+  /** Alternating attack/body cuts for each velocity band of a recorded root.
+   * Splits follow the bank's velocity fades, even on single-take reference keys. */
+  velocityBalanceDb?: { splits: number[]; roots: Partial<Record<number, number[]>> };
   /** Shared non-destructive decode-onset trim (for codec encoder delay). */
   startOffset?: number;
   /**
@@ -304,6 +307,12 @@ export interface SampleMapping {
   articulation?: string;
 }
 
+interface CachedVelocityBlend extends VelocityBlendCalibration {
+  readonly soft: LoadedSample;
+  readonly loud: LoadedSample;
+  readonly inverted: VelocityBlendCalibration;
+}
+
 /**
  * Loaded sample with its audio buffer and optional timing.
  */
@@ -316,7 +325,7 @@ interface LoadedSample {
   duration?: number;
   velocityMin: number;
   velocityMax: number;
-  blendCalibration?: Map<LoadedSample, VelocityBlendCalibration>;
+  blendCalibration?: Map<LoadedSample, CachedVelocityBlend>;
   polarity: number;
   loop: LoopSpec | null;
   gainDb: number;
@@ -378,6 +387,8 @@ export type SampleEnvelopeInput = TrackEnvelope | TrackEnvelopeV2 | ResolvedEnve
 
 export interface PlaySampleVoiceOptions {
   id: string;
+  /** Shared round-robin seed for attack and release. Direct callers default to id. */
+  selectionKey?: string;
   midiNote: number;
   time: number;
   /** Scheduler note-off duration. Ignored by trigger playback. */
@@ -661,6 +672,25 @@ export class SampledInstrument {
     return !priorityFailed;
   }
 
+  private cacheVelocityBlend(
+    soft: LoadedSample, loud: LoadedSample, mode: 'paired' | 'measured', outputGain: number,
+    windows?: Map<LoadedSample, Float32Array>,
+  ): CachedVelocityBlend | undefined {
+    const pair = measureVelocityBlend(soft, loud, mode, outputGain, windows);
+    if (!pair) {
+      soft.blendCalibration?.delete(loud);
+      return;
+    }
+    // Polarity may change as more takes arrive. Keep both signs so playing
+    // a calibrated pair needs no temporary calibration object or PCM reads.
+    const cached = {
+      soft, loud, ...pair,
+      inverted: { levelRatio: pair.levelRatio, correlation: -pair.correlation },
+    };
+    (soft.blendCalibration ??= new Map()).set(loud, cached);
+    return cached;
+  }
+
   private installLoadedSample(sample: LoadedSample, windows?: Map<LoadedSample, Float32Array>): void {
     const existing = this.samples.get(sample.note) ?? [];
     const duplicate = existing.some(candidate =>
@@ -673,7 +703,7 @@ export class SampledInstrument {
     );
     if (duplicate) return;
     // Progressive loads can finish in either order. Measure each adjacent
-    // pair once, retaining only the two scalars for the exact selected takes.
+    // pair once and retain the identities of both measured takes.
     const mode = this.manifest?.velocityBlend;
     if (mode === 'paired' || (mode === 'measured' && existing.length === 1)) {
       const outputGain = dbToGain(sampledInstrumentOutputGainDb(this.instrumentId, this.manifest?.gainDb));
@@ -682,8 +712,7 @@ export class SampledInstrument {
         const [soft, loud] = other.velocityMin < sample.velocityMin ? [other, sample] : [sample, other];
         if (soft.velocityMax + 1 !== loud.velocityMin) continue;
         if (mode === 'measured' && soft.tuneCents !== loud.tuneCents) continue;
-        const pair = measureVelocityBlend(soft, loud, mode, outputGain, windows);
-        if (pair) (soft.blendCalibration ??= new Map()).set(loud, pair);
+        this.cacheVelocityBlend(soft, loud, mode, outputGain, windows);
       }
     }
     existing.push(sample);
@@ -1113,11 +1142,12 @@ export class SampledInstrument {
     }
 
     const velocity = options.velocity ?? DEFAULT_MIDI_VELOCITY;
+    const selectionKey = options.selectionKey ?? options.id;
     const sampleInfos = this.findNearestSamples(
       adjustedMidiNote,
       velocity,
       options.articulation ?? 'default',
-      options.legacyRoundRobin ? undefined : options.id,
+      options.legacyRoundRobin ? undefined : selectionKey,
     );
     if (sampleInfos.length === 0) return null;
     const loopCapable = sampleInfos.every(info =>
@@ -1188,15 +1218,31 @@ export class SampledInstrument {
     // range. Correct the played key, never a temporary fallback sample.
     // Keep the two takes on the same curve, including during a crossfade.
     const levels = calibrationNote === undefined ? undefined : this.manifest.keyBalanceDb?.[calibrationNote];
+    const profile = this.manifest.velocityBalanceDb;
+    const cuts = calibrationNote === undefined ? undefined : profile?.roots[selectedSourceNote];
     let balance: GainNode | undefined;
-    if (levels) {
-      const [attack, body, hard = 0] = levels;
+    if (levels || cuts) {
+      const [attack, body, hard = 0] = levels ?? [0, 0];
       const delta = hard * Math.max(0, Math.min(1, (velocity - 32) / 80));
-      const initial = dbToGain(Math.min(0, attack + delta));
+      let initialDb = Math.min(0, attack + delta);
+      let heldDb = Math.min(0, body + delta);
+      if (profile && cuts) {
+        const width = this.manifest.velocityCrossfade ?? 0;
+        let band = 0;
+        // Stay constant between fades. Inside a fade interpolate the two
+        // envelopes in dB, independently of the waveforms' phase and weights.
+        while (band < profile.splits.length && velocity >= profile.splits[band] + .5 + width / 2) band++;
+        const i = 2 * band;
+        const mix = band < profile.splits.length && width > 0
+          ? Math.max(0, .5 + (velocity - profile.splits[band] - .5) / width) : 0;
+        initialDb += (1 - mix) * cuts[i] + mix * (cuts[i + 2] ?? 0);
+        heldDb += (1 - mix) * cuts[i + 1] + mix * (cuts[i + 3] ?? 0);
+      }
+      const initial = dbToGain(Math.min(0, initialDb));
       balance = this.audioContext.createGain();
       balance.gain.setValueAtTime(initial, startTime);
       balance.gain.setValueAtTime(initial, startTime + .075);
-      balance.gain.linearRampToValueAtTime(dbToGain(Math.min(0, body + delta)), startTime + .175);
+      balance.gain.linearRampToValueAtTime(dbToGain(Math.min(0, heldDb)), startTime + .175);
       balance.connect(dest);
     }
     let velocityFilter: BiquadFilterNode | null = null;
@@ -1223,7 +1269,7 @@ export class SampledInstrument {
         voiceDestination,
         when,
         heldSeconds,
-        options.id,
+        selectionKey,
       ),
       onComplete: () => {
         velocityFilter?.disconnect();
@@ -1369,10 +1415,20 @@ export class SampledInstrument {
     });
     if (selected.length === 2) {
       const [soft, loud] = selected;
-      const pair = soft.sample.blendCalibration?.get(loud.sample);
-      if (pair && this.manifest?.velocityBlend === 'paired') {
-        const correlation = pair.correlation * soft.sample.polarity * loud.sample.polarity;
-        [soft.weight, loud.weight] = pairedVelocityWeights({ ...pair, correlation }, loud.weight);
+      let pair = soft.sample.blendCalibration?.get(loud.sample);
+      const mode = this.manifest?.velocityBlend;
+      // A stale pair alters only the crossfade. Endpoints still sound correct.
+      // Repair a mismatched entry once, keeping missing pairs on the normal
+      // uncalibrated path (e.g. signals below the measurement floor).
+      if (pair && (mode === 'paired' || mode === 'measured')
+        && (pair.soft !== soft.sample || pair.loud !== loud.sample)) {
+        const gain = dbToGain(sampledInstrumentOutputGainDb(this.instrumentId, this.manifest?.gainDb));
+        pair = this.cacheVelocityBlend(soft.sample, loud.sample, mode, gain);
+        if (mode === 'paired') alignTakePolarity(allLayers);
+      }
+      if (pair && mode === 'paired') {
+        const aligned = soft.sample.polarity === loud.sample.polarity ? pair : pair.inverted;
+        [soft.weight, loud.weight] = pairedVelocityWeights(aligned, loud.weight);
       } else if (pair) {
         const gain = velocityBlendGain(pair, loud.weight);
         soft.weight *= gain;

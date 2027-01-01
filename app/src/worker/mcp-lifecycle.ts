@@ -6,13 +6,15 @@
  */
 
 import {
-  SYNTH_PROGRAM_MAP,
+  DRUM_NOTE_MAP,
+  MidiChannelError,
+  drumMix,
+  midiOmission,
+  mappedSynthProgram,
   encodeMidi,
   isDrumTrack,
 } from '../shared/midi-core';
-import { instrumentPresetId } from '../shared/instrument-classification';
 import type { Session, SessionTrack } from '../shared/state';
-import { hasActiveSteps } from '../shared/pattern-expansion';
 import { McpSessionEditError } from './mcp-edits';
 
 /**
@@ -88,33 +90,14 @@ export interface McpMidiExport {
   unsupported: McpMidiUnsupportedFeature[];
 }
 
-/**
- * Mirrors the track selection in exportToMidi(), which in turn mirrors the
- * audio scheduler: solo wins over mute, and silent tracks are skipped.
- */
-function classifyTracks(tracks: SessionTrack[]): {
-  exported: SessionTrack[];
-  omitted: McpMidiOmittedTrack[];
-} {
+function classifyTracks({ tracks, loopRegion }: Session['state']) {
   const anySoloed = tracks.some((track) => track.soloed);
   const exported: SessionTrack[] = [];
   const omitted: McpMidiOmittedTrack[] = [];
-
   for (const track of tracks) {
-    const shouldExport = anySoloed ? Boolean(track.soloed) : !track.muted;
-    if (!shouldExport) {
-      omitted.push({
-        track_id: track.id,
-        name: track.name,
-        reason: anySoloed ? 'not_soloed' : 'muted',
-      });
-      continue;
-    }
-    if (!hasActiveSteps(track)) {
-      omitted.push({ track_id: track.id, name: track.name, reason: 'empty' });
-      continue;
-    }
-    exported.push(track);
+    const reason = midiOmission(track, anySoloed, loopRegion);
+    if (reason) omitted.push({ track_id: track.id, name: track.name, reason });
+    else exported.push(track);
   }
 
   return { exported, omitted };
@@ -130,43 +113,60 @@ export function describeUnsupportedMidiFeatures(
 ): McpMidiUnsupportedFeature[] {
   const unsupported: McpMidiUnsupportedFeature[] = [];
 
-  const perTrackSwing = exportedTracks.filter((track) => (track.swing ?? 0) > 0);
-  if (perTrackSwing.length > 0) {
-    unsupported.push({
-      feature: 'per_track_swing',
-      detail: 'Only the session-wide swing is applied to note timing; per-track swing is not represented.',
-      track_ids: perTrackSwing.map((track) => track.id),
-    });
-  }
-
-  const mixedTracks = exportedTracks.filter((track) => track.volume !== 1);
-  if (mixedTracks.length > 0) {
+  const drums = exportedTracks.filter(isDrumTrack);
+  const mix = drumMix(drums);
+  if (mix.volume === undefined) {
     unsupported.push({
       feature: 'track_volume',
-      detail: 'Note velocity comes from per-step parameter locks only; track mix levels are not exported.',
-      track_ids: mixedTracks.map((track) => track.id),
+      detail: 'Drums share channel 10. Different drum levels scale note velocity, which may also affect timbre.',
+      track_ids: drums.map(t => t.id),
     });
   }
-
-  const recordings = exportedTracks.filter((track) => track.sampleId.toLowerCase().startsWith('mic:'));
-  if (recordings.length > 0) {
+  if (mix.pan === undefined) {
+    unsupported.push({
+      feature: 'track_pan',
+      detail: 'Drums share channel 10. Conflicting pan positions are centered.',
+      track_ids: drums.map(t => t.id),
+    });
+  }
+  const recordings = drums.filter(t => !Object.hasOwn(DRUM_NOTE_MAP, t.sampleId.trim().toLowerCase()));
+  if (recordings.length) {
     unsupported.push({
       feature: 'custom_recordings',
-      detail: 'A microphone recording has no General MIDI equivalent; these tracks are written as Middle C on the drum channel.',
-      track_ids: recordings.map((track) => track.id),
+      detail: 'Recordings and slices use placeholder note 60 on the drum channel.',
+      track_ids: recordings.map(t => t.id),
     });
   }
 
-  const unmappedInstruments = exportedTracks.filter((track) => {
-    if (isDrumTrack(track)) return false;
-    const presetId = instrumentPresetId(track.sampleId);
-    return !(presetId in SYNTH_PROGRAM_MAP);
-  });
-  if (unmappedInstruments.length > 0) {
+  const pitched = exportedTracks.filter(t => !isDrumTrack(t));
+  const missing = pitched.filter(t => mappedSynthProgram(t) === undefined);
+  if (missing.length) {
     unsupported.push({
       feature: 'instrument_program',
-      detail: 'These instruments have no General MIDI program mapping and fall back to Acoustic Grand Piano.',
-      track_ids: unmappedInstruments.map((track) => track.id),
+      detail: 'Unknown instruments fall back to Acoustic Grand Piano.',
+      track_ids: missing.map(t => t.id),
+    });
+  }
+  if (pitched.length) {
+    unsupported.push({
+      feature: 'instrument_timbre',
+      detail: 'General MIDI patches approximate the instruments. Sample recordings, synth settings and articulation depend on the receiving device.',
+      track_ids: pitched.map(t => t.id),
+    });
+  }
+  if (pitched.length > 15) {
+    unsupported.push({
+      feature: 'shared_channel',
+      detail: 'Two compatible pitched tracks share one channel. Editing its program, volume or pan affects both.',
+    });
+  }
+  const envelopes = exportedTracks.filter(t => t.envelope || t.envelopeV2 || t.samplePlaybackMode
+    || t.parameterLocks.some(lock => lock && Object.keys(lock).some(k => !['volume', 'pitch', 'tie'].includes(k))));
+  if (envelopes.length) {
+    unsupported.push({
+      feature: 'envelope',
+      detail: 'Gate and ties set note durations. Envelope stages and sample playback modes are not encoded.',
+      track_ids: envelopes.map(t => t.id),
     });
   }
 
@@ -179,8 +179,8 @@ export function describeUnsupportedMidiFeatures(
 
   if (session.state.loopRegion) {
     unsupported.push({
-      feature: 'loop_region',
-      detail: 'The export always covers the full pattern; the editor loop region is not applied.',
+      feature: 'loop_repetition',
+      detail: 'The selected loop is exported once. Enable repeat in the receiving application.',
     });
   }
 
@@ -206,7 +206,7 @@ export function toBase64(bytes: Uint8Array): string {
  * identical state.
  */
 export function exportSessionToMidi(session: Session): McpMidiExport {
-  const { exported, omitted } = classifyTracks(session.state.tracks);
+  const { exported, omitted } = classifyTracks(session.state);
 
   if (exported.length === 0) {
     throw new McpSessionEditError(
@@ -216,14 +216,16 @@ export function exportSessionToMidi(session: Session): McpMidiExport {
     );
   }
 
-  const { filename, midiData } = encodeMidi(
-    {
-      tracks: session.state.tracks,
-      tempo: session.state.tempo,
-      swing: session.state.swing,
-    },
-    { sessionName: session.name }
-  );
+  let result;
+  try {
+    result = encodeMidi(session.state, { sessionName: session.name });
+  } catch (error) {
+    if (error instanceof MidiChannelError) {
+      throw new McpSessionEditError(error.message, 'MIDI_CHANNEL_LIMIT', 409);
+    }
+    throw error;
+  }
+  const { filename, midiData } = result;
 
   return {
     session_id: session.id,

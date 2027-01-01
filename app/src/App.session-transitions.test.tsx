@@ -152,6 +152,16 @@ describe('App session transition ownership', () => {
     view.unmount();
   });
 
+  it('shows the MIDI channel limit if the export worker rejects', async () => {
+    const message = 'General MIDI has 15 pitched channels. Mute a pitched track or export in groups.';
+    mocks.downloadMidi.mockRejectedValueOnce(new Error(message));
+    const view = render(<SessionControls><div>content</div></SessionControls>);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Export MIDI' }));
+    expect(await screen.findByText(message)).toBeTruthy();
+    view.unmount();
+  });
+
   it('invalidates a stale share completion when the session changes', async () => {
     const sharing = deferred<string>();
     mocks.share.mockReturnValueOnce(sharing.promise);

@@ -133,6 +133,7 @@ describe('scheduler instrument matrix — every valid step dispatches to an audi
           undefined,
           playbackMode,
           resolvedEnvelope,
+          `${track.id}:step:0-loop-0`,
         );
         expect(playSample).not.toHaveBeenCalled();
         break;

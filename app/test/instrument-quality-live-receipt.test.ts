@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   LIVE_ACTIVE_STEP,
@@ -31,6 +31,9 @@ import {
   validateLiveQualityReport,
   type LiveQualityReport,
 } from '../scripts/instrument-quality-live-receipt';
+import { audioTime, seconds } from '../src/audio/audio-time';
+import { createInstrumentRendererRegistry, type AudioEngineRendererPort } from '../src/audio/instrument-renderer';
+import { getEnvelopeCapability } from '../src/shared/envelope-capabilities';
 import { liveReceiptFixture } from './fixtures/live-receipt';
 
 const SUBJECT = 'a'.repeat(40);
@@ -345,8 +348,8 @@ describe('live instrument-quality receipt', () => {
         durationSlot: 4,
         midiVelocitySlot: 7,
         noteGainSlot: 5,
-        variationKeySlot: null,
-        argumentCount: 11,
+        variationKeySlot: 11,
+        argumentCount: 12,
       },
       playToneSynth: {
         trackIdSlot: 5,
@@ -396,7 +399,7 @@ describe('live instrument-quality receipt', () => {
         noteGain: 1,
         durationSeconds: expectedLiveNoteDurationSeconds(result!),
         argumentCount: LIVE_ENGINE_DISPATCH_LAYOUT_BY_METHOD[expected.method].argumentCount,
-        variationKey: null,
+        variationKey: type === 'sampled' ? `${result!.trackId}:step:4-loop-0` : null,
       });
     }
 
@@ -408,6 +411,65 @@ describe('live instrument-quality receipt', () => {
     expect(expectedLiveNoteDurationSeconds(transientTone!)).toBe(LIVE_STEP_DURATION_SECONDS);
 
     expect(validateLiveQualityReport(receipt, SUBJECT)).toBe(receipt);
+  });
+
+  it('observes the live argument slots on the production renderer with a locked first-pass step', () => {
+    const engine = {
+      playSample: vi.fn(),
+      playSampledInstrument: vi.fn(),
+      playSynthNote: vi.fn(),
+      playToneSynth: vi.fn(),
+      playAdvancedSynth: vi.fn(),
+      isSampledInstrumentReady: () => true,
+      isToneSynthReady: () => true,
+    } satisfies AudioEngineRendererPort;
+    const registry = createInstrumentRendererRegistry(engine);
+    for (const trial of validReceipt().instruments) {
+      const expected = trial.observedEngineDispatches[0];
+      const layout = LIVE_ENGINE_DISPATCH_LAYOUT_BY_METHOD[expected.method];
+      const method = engine[expected.method];
+      method.mockClear();
+      registry.schedule({
+        type: 'note', instrumentType: trial.type, sampleId: trial.sampleId, presetId: trial.presetId,
+        trackId: trial.trackId, noteId: 'local-voice', pitchSemitones: trial.pitch,
+        when: audioTime(expected.eventTimeSeconds), duration: seconds(expected.durationSeconds),
+        midiVelocity: LIVE_MIDI_VELOCITY, noteGain: LIVE_NOTE_GAIN,
+        playbackMode: getEnvelopeCapability(trial.sampleId).defaultPlaybackMode ?? 'gate',
+        hasExplicitLock: true, globalStep: LIVE_ACTIVE_STEP, loopIteration: 0,
+      });
+      expect(method, trial.sampleId).toHaveBeenCalledOnce();
+      const args = method.mock.calls[0];
+      expect(args, trial.sampleId).toHaveLength(expected.argumentCount);
+      expect(args[layout.trackIdSlot]).toBe(trial.trackId);
+      expect(args[layout.instrumentOrPresetIdSlot]).toBe(trial.presetId);
+      expect(args[layout.pitchSlot]).toBe(expected.musicalPitch);
+      expect(args[layout.eventTimeSlot]).toBe(expected.eventTimeSeconds);
+      expect(args[layout.durationSlot]).toBe(expected.durationSeconds);
+      expect(args[layout.noteGainSlot]).toBe(expected.noteGain);
+      expect(args[layout.midiVelocitySlot]).toBe(expected.midiVelocity);
+      if (layout.variationKeySlot !== null) {
+        expect(args[layout.variationKeySlot]).toBe(expected.variationKey ?? undefined);
+      }
+    }
+  });
+
+  it.each([
+    ['old argument count', { argumentCount: 11 }, /mismatched argumentCount/],
+    ['missing key', { variationKey: null }, /mismatched variationKey/],
+    ['local voice ID', { variationKey: 'local-voice-loop-0' }, /mismatched variationKey/],
+    ['wrong track', { variationKey: 'another-track:step:4-loop-0' }, /mismatched variationKey/],
+  ] as const)('rejects a sampled dispatch with %s', (_, edits, error) => {
+    const receipt = validReceipt();
+    const snare = receipt.instruments.find(item => item.sampleId === 'sampled:acoustic-snare')!;
+    Object.assign(snare.observedEngineDispatches[0], edits);
+    expect(() => validateLiveQualityReport(receipt, SUBJECT)).toThrow(error);
+  });
+
+  it.each(['step:5-loop-0', 'step:4-loop-1'])('rejects a sampled selector from %s', position => {
+    const receipt = validReceipt();
+    const snare = receipt.instruments.find(item => item.sampleId === 'sampled:acoustic-snare')!;
+    snare.observedEngineDispatches[0].variationKey = `${snare.trackId}:${position}`;
+    expect(() => validateLiveQualityReport(receipt, SUBJECT)).toThrow(/mismatched variationKey/);
   });
 
   it.each([

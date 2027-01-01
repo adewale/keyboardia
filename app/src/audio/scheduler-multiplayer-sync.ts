@@ -18,8 +18,8 @@ import {
   type AudioTime,
   type ServerTimeMs,
 } from './audio-time';
-
-const STEPS_PER_BEAT = 4;
+import { STEPS_PER_BEAT } from './timing-calculations';
+import { MAX_STEPS } from '../shared/constants';
 
 export interface JoinOffsetInput {
   /** audioContext.currentTime when start was called locally. */
@@ -29,10 +29,8 @@ export interface JoinOffsetInput {
   /** Server wall-clock (ms) right now. */
   currentServerTime: ServerTimeMs;
   tempo: number;
-  maxSteps: number;
-  /** Inclusive loop bounds. The entire grid is the default. */
-  loopStart: number;
-  loopEnd?: number;
+  /** Only an explicitly selected region repeats. Bounds are inclusive. */
+  loopRegion?: { start: number; end: number } | null;
 }
 
 export interface JoinOffsetResult {
@@ -43,18 +41,21 @@ export interface JoinOffsetResult {
 
 export function computeJoinOffset(input: JoinOffsetInput): JoinOffsetResult {
   const elapsedMs = Math.max(0, differenceInMilliseconds(input.currentServerTime, input.serverStartTime));
-  const first = Math.max(0, Math.min(input.loopStart, input.maxSteps - 1));
-  const last = Math.max(first, Math.min(input.loopEnd ?? input.maxSteps - 1, input.maxSteps - 1));
-  const length = last - first + 1;
 
   // Divide last so exact boundaries stay exact even when the number of
   // milliseconds per step is fractional (e.g. 90 BPM after 15 seconds).
   const stepsPerMinute = input.tempo * STEPS_PER_BEAT;
   const ordinal = Math.ceil(elapsedMs * stepsPerMinute / 60_000);
   const delay = milliseconds(Math.max(0, ordinal * 60_000 / stepsPerMinute - elapsedMs));
+  const nextStepTime = addAudioTime(input.audioStartTime, millisecondsToSeconds(delay));
+  if (!input.loopRegion) return { currentStep: ordinal, nextStepTime, loopIteration: 0 };
+
+  const first = Math.max(0, Math.min(input.loopRegion.start, MAX_STEPS - 1));
+  const last = Math.max(first, Math.min(input.loopRegion.end, MAX_STEPS - 1));
+  const length = last - first + 1;
   return {
     currentStep: first + ordinal % length,
-    nextStepTime: addAudioTime(input.audioStartTime, millisecondsToSeconds(delay)),
+    nextStepTime,
     loopIteration: Math.floor(ordinal / length),
   };
 }
