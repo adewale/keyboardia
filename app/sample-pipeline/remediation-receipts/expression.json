@@ -178,7 +178,7 @@
     {
       "id": "kalimba",
       "baseManifestSha256": "4f4ac68b7bd605915eb4bf324aed9a2e4d71318c4c46f0a4d114e242b7d5d9bf",
-      "manifestSha256": "9fd0b3bc1103d0bb943e9913120d1cfd479c2e22804099ee23557b29377ea636",
+      "manifestSha256": "710f01e70be4ac2d14cf464d86b88980b716070fc306f3a9740fdd51deccbf55",
       "previousWidth": null,
       "width": null,
       "gains": [
@@ -209,6 +209,13 @@
           "velocityMin": 0,
           "previousGainDb": 0.101,
           "gainDb": 1.151
+        },
+        {
+          "file": "modeled-84-A5.mp3",
+          "note": 84,
+          "velocityMin": 0,
+          "previousGainDb": 0.581,
+          "gainDb": 1.631
         }
       ]
     },
