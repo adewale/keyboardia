@@ -24,6 +24,7 @@ describe('MCP rhythm domain', () => {
       session_id: '00000000-0000-4000-8000-000000000001',
       immutable: false,
       tempo: 120,
+      swing: 0,
       tracks: [{
         track_id: 'kick-1',
         name: 'Kick',
@@ -361,6 +362,33 @@ describe('MCP rhythm domain', () => {
 
       expect(result.state.tracks[1]).toBe(theirs);
       expect(result.state.tracks.map((t) => t.id)).toEqual(['lead-1', 'snare-1']);
+    });
+  });
+
+  describe('set_swing', () => {
+    it.each([0, 0.1, 62.5, 100])('assigns %s percent once without changing tracks', swing => {
+      const track = createDefaultTrack('kick-1', 'kick', 'Kick');
+      track.swing = 25;
+      const initial = createInitialSessionState({ tempo: 98, swing: 40, tracks: [track] });
+      const before = structuredClone(initial);
+      const edit = { operation: 'set_swing' as const, swing };
+      const first = applyMcpSessionEdit(initial, edit);
+      expect(initial).toEqual(before);
+      expect(first).toEqual({
+        changed: true,
+        state: { ...before, swing },
+        events: [{ type: 'swing_changed', swing }],
+      });
+
+      const replay = applyMcpSessionEdit(first.state, edit);
+      expect(replay.state).toBe(first.state);
+      expect(replay.changed).toBe(false);
+      expect(replay.events).toEqual([]);
+    });
+
+    it.each([-0.1, 100.1, NaN, Infinity])('rejects %s without clamping', swing => {
+      expect(() => applyMcpSessionEdit(createInitialSessionState(), { operation: 'set_swing', swing }))
+        .toThrow(expect.objectContaining({ code: 'INVALID_SWING', status: 400 }));
     });
   });
 

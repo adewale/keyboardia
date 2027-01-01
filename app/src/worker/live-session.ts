@@ -501,6 +501,7 @@ export class LiveSessionDurableObject extends DurableObject<Env> {
         this.broadcast({ ...event, playerId: MCP_ACTOR_ID });
         break;
       case 'tempo_changed':
+      case 'swing_changed':
         this.broadcast({ ...event, playerId: MCP_ACTOR_ID });
         break;
     }

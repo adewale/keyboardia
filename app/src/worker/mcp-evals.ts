@@ -1,8 +1,10 @@
 import {
   DEFAULT_STEP_COUNT,
   MAX_STEPS,
+  MAX_SWING,
   MAX_TEMPO,
   MAX_TRACKS,
+  MIN_SWING,
   MIN_TEMPO,
 } from '../shared/constants';
 import {
@@ -30,6 +32,7 @@ export type McpRhythmEvalTrackExpectation = {
 
 export interface McpRhythmEvalExpectation {
   tempo?: number;
+  swing?: number;
   tracks: McpRhythmEvalTrackExpectation[];
   preserve_track_ids?: string[];
 }
@@ -37,10 +40,7 @@ export interface McpRhythmEvalExpectation {
 export interface McpRhythmEvalCase {
   id: string;
   prompt: string;
-  baseline: {
-    tempo: number;
-    tracks: CompactMcpTrack[];
-  };
+  baseline: Pick<CompactMcpSession, 'tempo' | 'swing' | 'tracks'>;
   expectation: McpRhythmEvalExpectation;
 }
 
@@ -54,7 +54,7 @@ export const MCP_RHYTHM_EVAL_CASES: McpRhythmEvalCase[] = [
   {
     id: 'four-on-the-floor',
     prompt: 'Add a kick playing four on the floor at 124 BPM.',
-    baseline: { tempo: 120, tracks: [] },
+    baseline: { tempo: 120, swing: 0, tracks: [] },
     expectation: {
       tempo: 124,
       tracks: [{
@@ -70,6 +70,7 @@ export const MCP_RHYTHM_EVAL_CASES: McpRhythmEvalCase[] = [
     prompt: 'Keep the existing snare exactly as it is and add closed hi-hats on every even step.',
     baseline: {
       tempo: 120,
+      swing: 0,
       tracks: [{
         track_id: 'existing-snare',
         name: 'Snare',
@@ -94,6 +95,7 @@ export const MCP_RHYTHM_EVAL_CASES: McpRhythmEvalCase[] = [
     prompt: 'On the existing kick track, add step 12 and leave its other hits and the tempo alone.',
     baseline: {
       tempo: 112,
+      swing: 0,
       tracks: [{
         track_id: 'existing-kick',
         name: 'Kick',
@@ -118,6 +120,7 @@ export const MCP_RHYTHM_EVAL_CASES: McpRhythmEvalCase[] = [
     prompt: 'Clear step 6 on the existing hi-hat track. Do not change any other step.',
     baseline: {
       tempo: 120,
+      swing: 0,
       tracks: [{
         track_id: 'existing-hats',
         name: 'Hi-Hat',
@@ -142,6 +145,7 @@ export const MCP_RHYTHM_EVAL_CASES: McpRhythmEvalCase[] = [
     prompt: 'Clear the only active step on the existing clap track and leave it silent.',
     baseline: {
       tempo: 120,
+      swing: 0,
       tracks: [{
         track_id: 'existing-clap',
         name: 'Clap',
@@ -166,6 +170,7 @@ export const MCP_RHYTHM_EVAL_CASES: McpRhythmEvalCase[] = [
     prompt: 'Set the tempo to 98 BPM and leave the existing pattern untouched.',
     baseline: {
       tempo: 120,
+      swing: 0,
       tracks: [{
         track_id: 'existing-rim',
         name: 'Rim',
@@ -178,9 +183,15 @@ export const MCP_RHYTHM_EVAL_CASES: McpRhythmEvalCase[] = [
     expectation: { tempo: 98, tracks: [] },
   },
   {
+    id: 'session-swing',
+    prompt: 'Set session swing to 10% and leave tempo alone.',
+    baseline: { tempo: 98, swing: 25, tracks: [] },
+    expectation: { swing: 10, tracks: [] },
+  },
+  {
     id: 'two-hi-hat-patterns',
     prompt: 'Add two closed hi-hat tracks: one on steps 0, 4, 8, and 12; the other on steps 2, 6, 10, and 14.',
-    baseline: { tempo: 120, tracks: [] },
+    baseline: { tempo: 120, swing: 0, tracks: [] },
     expectation: {
       tracks: [
         {
@@ -341,8 +352,8 @@ export function validateMcpRhythmEvalCase(evalCase: McpRhythmEvalCase): string[]
     }
   }
 
-  const { tempo, tracks } = evalCase.expectation;
-  if (tempo === undefined && tracks.length === 0) {
+  const { tempo, swing, tracks } = evalCase.expectation;
+  if (tempo === undefined && swing === undefined && tracks.length === 0) {
     errors.push(`Eval ${evalCase.id} has no task objective.`);
   }
   if (tempo !== undefined) {
@@ -351,6 +362,14 @@ export function validateMcpRhythmEvalCase(evalCase: McpRhythmEvalCase): string[]
     } else if (tempo === evalCase.baseline.tempo) {
       errors.push(`Eval ${evalCase.id} asks for the tempo it already has.`);
     }
+  }
+
+  const validSwing = (value: number) =>
+    Number.isFinite(value) && value >= MIN_SWING && value <= MAX_SWING;
+  if (!validSwing(evalCase.baseline.swing)) errors.push(`Eval ${evalCase.id} has an invalid baseline swing.`);
+  if (swing !== undefined) {
+    if (!validSwing(swing)) errors.push(`Eval ${evalCase.id} has an invalid expected swing.`);
+    else if (swing === evalCase.baseline.swing) errors.push(`Eval ${evalCase.id} asks for its current swing.`);
   }
 
   const targetedExistingIds = new Set<string>();
@@ -444,12 +463,13 @@ export function scoreMcpRhythmResult(
   component('preserve_immutable', result.immutable === baseline.immutable ? 1 : 0);
   if (components.preserve_immutable === 0) fail('The session publication state changed.');
 
-  if (expectation.tempo !== undefined) {
-    component('tempo', result.tempo === expectation.tempo ? 1 : 0, true);
-  } else {
-    component('preserve_tempo', result.tempo === baseline.tempo ? 1 : 0);
-    if (components.preserve_tempo === 0) {
-      fail('The tempo changed even though the prompt did not name it.');
+  for (const field of ['tempo', 'swing'] as const) {
+    if (expectation[field] !== undefined) {
+      component(field, result[field] === expectation[field] ? 1 : 0, true);
+    } else {
+      const preserved = result[field] === baseline[field];
+      component(`preserve_${field}`, preserved ? 1 : 0);
+      if (!preserved) fail(`The ${field} changed even though the prompt did not name it.`);
     }
   }
 

@@ -6,7 +6,7 @@
     {
       "name": "get_session",
       "title": "Get Keyboardia session",
-      "description": "Read the current tempo and compact track patterns from an existing Keyboardia session.",
+      "description": "Read the current tempo, session swing in percent (0–100), and compact track patterns.",
       "inputSchema": {
         "type": "object",
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -33,7 +33,7 @@
     {
       "name": "edit_session",
       "title": "Edit Keyboardia session",
-      "description": "Make one narrow, retry-safe edit to an existing collaborative session. After every attempt, the next Keyboardia call must be get_session for the same session. A successful call includes a backwards-compatible compact snapshot plus an acknowledgement. That snapshot is not authoritative verification; do not make another edit or finish from it. Read with get_session next. Supported operations: add_track, set_track_instrument, set_track_pan, set_steps, and set_tempo. set_steps changes only the named steps; it never replaces a track or session. set_track_instrument replaces only a track's sound source, keeping its pattern, mix, timing, and custom name.",
+      "description": "Make one narrow, retry-safe edit to an existing collaborative session. After every attempt, the next Keyboardia call must be get_session for the same session. A successful call includes a backwards-compatible compact snapshot plus an acknowledgement. That snapshot is not authoritative verification; do not make another edit or finish from it. Read with get_session next. Supported operations: add_track, set_track_instrument, set_track_pan, set_steps, set_tempo, and set_swing. set_steps changes only the named steps; it never replaces a track or session. set_track_instrument replaces only a track's sound source, keeping its pattern, mix, timing, and custom name.",
       "inputSchema": {
         "type": "object",
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -404,6 +404,27 @@
                 "required": [
                   "operation",
                   "tempo"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "description": "Set session swing without changing per-track swing or tempo.",
+                "properties": {
+                  "operation": {
+                    "type": "string",
+                    "const": "set_swing"
+                  },
+                  "swing": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100,
+                    "description": "Session swing in percent (0–100). Use 10 for 10%. A value of 0.1 means 0.1%."
+                  }
+                },
+                "required": [
+                  "operation",
+                  "swing"
                 ],
                 "additionalProperties": false
               }

@@ -14,6 +14,7 @@ const baseline: CompactMcpSession = {
   session_id: SESSION_ID,
   immutable: false,
   tempo: 120,
+  swing: 0,
   tracks: [{
     track_id: 'existing-snare',
     name: 'Snare',
@@ -204,6 +205,15 @@ describe('MCP rhythm eval scorer', () => {
     expect(scored.hard_failures).toHaveLength(1);
   });
 
+  it('requires the requested swing and protects it during an unrelated tempo edit', () => {
+    const changed = { ...baseline, tempo: 110, swing: 0.1 };
+    const scored = scoreMcpRhythmResult(baseline, changed, { tempo: 110, tracks: [] });
+    expect(scored.score).toBe(0);
+    expect(scored.hard_failures).toContain('The swing changed even though the prompt did not name it.');
+    expect(scoreMcpRhythmResult(baseline, { ...baseline, swing: 0.1 }, { swing: 10, tracks: [] }).score)
+      .toBe(0);
+  });
+
   it('uses the globally best assignment for two tracks with one instrument', () => {
     const result: CompactMcpSession = {
       ...baseline,
@@ -256,6 +266,7 @@ describe('MCP rhythm eval cases', () => {
       session_id: SESSION_ID,
       immutable: false,
       tempo: evalCase.baseline.tempo,
+      swing: evalCase.baseline.swing,
       tracks: structuredClone(evalCase.baseline.tracks),
     };
   }
@@ -286,6 +297,7 @@ describe('MCP rhythm eval cases', () => {
     return {
       ...start,
       tempo: evalCase.expectation.tempo ?? start.tempo,
+      swing: evalCase.expectation.swing ?? start.swing,
       tracks,
     };
   }
@@ -321,6 +333,7 @@ describe('MCP rhythm eval cases', () => {
       prompt: 'Add step 12 to this eight-step track.',
       baseline: {
         tempo: 120,
+        swing: 0,
         tracks: [track({
           track_id: 'short-track',
           step_count: 8,

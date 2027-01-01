@@ -1,5 +1,5 @@
 import { VALID_SAMPLE_IDS, getInstrumentName } from '../shared/instrument-catalog';
-import { DEFAULT_STEP_COUNT, MAX_STEPS, MAX_TRACKS, MAX_TEMPO, MIN_TEMPO } from '../shared/constants';
+import { DEFAULT_STEP_COUNT, MAX_STEPS, MAX_TRACKS, MAX_SWING, MAX_TEMPO, MIN_SWING, MIN_TEMPO } from '../shared/constants';
 import type { Session, SessionState, SessionTrack } from '../shared/state';
 import { createDefaultTrack } from '../shared/state-mutations';
 import { setTrackInstrument } from '../shared/track-instrument';
@@ -48,6 +48,10 @@ export type McpSessionEdit =
   | {
       operation: 'set_tempo';
       tempo: number;
+    }
+  | {
+      operation: 'set_swing';
+      swing: number;
     };
 
 export type McpEditEvent =
@@ -55,7 +59,8 @@ export type McpEditEvent =
   | { type: 'track_instrument_set'; trackId: string; sampleId: string; name: string }
   | { type: 'track_pan_set'; trackId: string; pan: number }
   | { type: 'step_toggled'; trackId: string; step: number; value: boolean }
-  | { type: 'tempo_changed'; tempo: number };
+  | { type: 'tempo_changed'; tempo: number }
+  | { type: 'swing_changed'; swing: number };
 
 export interface CompactMcpTrack {
   track_id: string;
@@ -70,6 +75,7 @@ export interface CompactMcpSession {
   session_id: string;
   immutable: boolean;
   tempo: number;
+  swing: number;
   tracks: CompactMcpTrack[];
 }
 
@@ -89,6 +95,7 @@ export function compactMcpSession(session: Pick<Session, 'id' | 'immutable' | 's
     session_id: session.id,
     immutable: session.immutable,
     tempo: session.state.tempo,
+    swing: session.state.swing,
     tracks: session.state.tracks.map((track) => {
       const stepCount = track.stepCount ?? DEFAULT_STEP_COUNT;
       return {
@@ -178,6 +185,23 @@ export function applyMcpSessionEdit(
     return {
       state: { ...state, tempo: edit.tempo },
       events: [{ type: 'tempo_changed', tempo: edit.tempo }],
+      changed: true,
+    };
+  }
+
+  if (edit.operation === 'set_swing') {
+    const { swing } = edit;
+    if (!Number.isFinite(swing) || swing < MIN_SWING || swing > MAX_SWING) {
+      throw new McpSessionEditError(
+        `swing must be between ${MIN_SWING} and ${MAX_SWING} percent.`,
+        'INVALID_SWING',
+        400
+      );
+    }
+    if (state.swing === swing) return { state, events: [], changed: false };
+    return {
+      state: { ...state, swing },
+      events: [{ type: 'swing_changed', swing }],
       changed: true,
     };
   }
