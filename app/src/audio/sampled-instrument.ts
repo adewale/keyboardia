@@ -14,6 +14,7 @@
  */
 
 import { conditionSample, type SampleConditioning } from './sample-conditioning';
+import { canResumeAudioContext } from './audio-context-parking';
 import { logger } from '../utils/logger';
 import { sampleCache } from './lru-sample-cache';
 import { SCHEDULER_BASE_MIDI_NOTE } from './constants';
@@ -1104,8 +1105,7 @@ export class SampledInstrument {
     // Ensure a live AudioContext is running (required for iOS/mobile).
     // OfflineAudioContext is intentionally suspended until startRendering();
     // calling resume() on it either throws or creates an unhandled rejection.
-    const isOfflineContext = 'startRendering' in this.audioContext;
-    if (!isOfflineContext && this.audioContext.state !== 'running') {
+    if (this.audioContext.state !== 'running' && canResumeAudioContext(this.audioContext)) {
       void this.audioContext.resume().catch(() => {});
     }
 

@@ -387,10 +387,30 @@ For example, in a WebKit snare sweep one take paused for 128 frames and
 resumed late. Its measured detour was 1.366 radians. An isolated render
 of the same velocities measured less than 0.000002 radians. The flag is
 evidence of inconsistent output. It cannot by itself distinguish a browser
-rendering problem from a player bug. Use `--output` to preserve every row
-including failures, then isolate the MIDI key, split and alternate takes
-reported by the check. Never adjust a recording solely to offset a missing
-block of audio.
+rendering problem from a player bug. Use `--output` to preserve the rows
+of completed renders, including failed level checks. Isolate the MIDI key,
+split and alternate takes reported by the check. Never adjust a recording
+solely to offset a missing block of audio.
+
+The WebKit sweep now schedules the whole voice, including note-off, then
+hands ownership to the offline audio graph. This releases JavaScript
+references to the source nodes before rendering. The graph still uses
+the browser's decoder, sample playback, envelopes, filters and pitch.
+Live voices keep their handles for release, choking and voice stealing.
+
+Each WebKit batch renders up to eight stereo strikes alongside eight
+independent copies with the same voice IDs. The tool compares every
+sample in both channels before measuring loudness or correlation.
+A mismatch stops the sweep and reports the voice, channel and first
+disagreeing frame. Neither copy is substituted for the other. The
+`verifiedStereoPairs` count must match `renders`. This comparison also
+covers single-layer keys. It cannot detect identical corruption in both
+copies, so the arc and level checks still apply.
+
+Run `node scripts/audit-webkit-offline.mjs` to exercise the source cursor
+at 44.1 and 48 kHz. It checks exact synthetic ramps and a production
+clarinet sweep, then injects the [captured 128-frame interruption](../../docs/webkit-offline/README.md)
+into one channel of the comparison to verify rejection.
 
 `remediation-receipts/expression.json` records the changed widths, trims
 and tuning. The curation verifier reverses the changes and checks the old
@@ -414,3 +434,40 @@ only. Percussion, noise and complex spectra retain envelope and brightness
 diagnostics. Their periodicities are unsuitable for automatic retuning.
 Multi-note cases keep the matrix's own checks. Missing or ambiguous pitch
 observations remain explicit in the report.
+
+### Comparing gain changes on individual velocity layers
+
+A common gain correction for a recorded pitch moves the soft attack and
+the sustained loud note equally. They can need opposite corrections.
+For example, on finger bass a common trim reduced full-note jumps but
+introduced jumps during the first 125 ms or during the rest of the note.
+The `layerTrims` entries in `remediation-receipts/expression.json` record
+the additional dB change for each MIDI root and minimum velocity. Every
+alternate take in the layer receives the same change. Reversing those
+edits must restore the exact preceding manifest before undoing root trims.
+
+For gain-only work, collect `audit:velocity-bank -- --output DIR` reports
+before and after the change. Use separate `native`, `chromium` and `webkit`
+directories under each report tree. The two browser runs use
+`--browser chromium` and `--browser webkit`. From `app/`, run the following
+against the delivered manifests.
+
+```sh
+node --import tsx scripts/check-layer-calibration.ts before after \
+  finger-bass string-section flute clarinet marimba french-horn slap-bass piano
+```
+
+The comparison requires every planned note, split, velocity and reachable
+take pair at both rates. It checks mono and stereo level, the first 125 ms
+and the remaining 525 ms independently. A new 3 dB crossing fails even if
+the total drops. Mean and maximum steps and peak headroom must each stay
+within 0.001 dB of their previous values or improve. A silent tail carries
+no body-level measurement.
+
+At the recorded pitch the paired blend targets a linear interpolation
+in dB. The tool compares each measured level change with the interpolated
+endpoint changes. More than 0.1 dB of unexplained drift fails the check.
+This catches an incorrect gain curve even if all normalized PCM vectors
+trace the expected arc. WebKit candidates also require a stereo witness
+for every measured strike. These checks measure continuity. They do not
+measure musical preference.

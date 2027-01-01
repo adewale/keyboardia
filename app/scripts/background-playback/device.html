@@ -44,6 +44,7 @@
   const link = document.querySelector('a');
   try {
     if (!isSecureContext) throw Error('Use localhost or a trusted HTTPS origin for audio worklets.');
+    const { assessPlayback } = await import('./assess.mjs');
     const { measure } = await import('./probe.mjs');
     button.disabled = false;
     status.textContent = 'Ready.';
@@ -68,11 +69,12 @@
             : 'Playing. Background the window now and return after 12 seconds.';
         }, trace);
         const markers = trace.beats.filter(b => b.peaks[3] === .5).length;
-        const hidden = trace.events.some(e => e.visibility === 'hidden');
+        trace.assessment = assessPlayback(trace);
         trace.complete = true;
         status.textContent = [
           trace.calls.length + ' of 64 renderer calls, ' + trace.metrics.droppedNoteCount + ' dropped notes.',
-          markers + ' of 32 clock markers. ' + (hidden ? 'Hidden interval recorded.' : 'No hidden interval recorded.'),
+          markers + ' of 32 clock markers. ' + trace.assessment.hiddenBeats + ' complete hidden beats.',
+          ...(trace.assessment.faults.length ? trace.assessment.faults : ['Continuous playback verified at the audio graph.']),
           'Scheduler · ' + trace.start + ' → ' + trace.implementation,
         ].join('\n');
       } catch (error) {

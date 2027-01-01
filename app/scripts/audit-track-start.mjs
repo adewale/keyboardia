@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { chromium, webkit } from 'playwright';
 import { createServer } from 'vite';
 
-async function measure(sampleRate) {
+async function measure({ sampleRate, handoff }) {
   const { TrackBusManager } = await import('/src/audio/track-bus-manager.ts');
   const { TRACK_SAMPLE_PEAK_CEILING } = await import('/src/audio/constants.ts');
   const { LATE_NOTE_CONTROL_LEAD } = await import('/src/audio/lateness-policy.ts');
@@ -26,14 +26,17 @@ async function measure(sampleRate) {
       const hat = new SampledInstrument(kind);
       hat.initialize(context, bus.getInput());
       if (!await hat.ensureLoaded()) throw new Error('Could not load closed hat');
-      for (const time of times) {
+      const voices = times.map(time => {
         // MIDI 60 from the scheduler plays the unshifted sample at its own root.
         const voice = hat.playVoice({
           id: 'strike-' + time, midiNote: 60, time, mode: 'trigger', velocity: 127,
           envelope: getPresetTrackEnvelopeV2('sampled:' + kind),
         });
         if (!voice) throw new Error('Could not schedule closed hat');
-      }
+        return voice;
+      });
+      // The second strike can schedule a choke on the first one.
+      if (handoff) for (const voice of voices) voice.handoffToOfflineContext(context);
     } else {
       const impulse = context.createBuffer(1, 1, sampleRate);
       impulse.getChannelData(0)[0] = kind === 'quiet' ? 0.1 : 10;
@@ -50,7 +53,8 @@ async function measure(sampleRate) {
       let energy = 0;
       const start = Math.round(time * sampleRate);
       for (let channel = 0; channel < 2; channel++) {
-        const pcm = rendered.getChannelData(channel);
+        const pcm = new Float32Array(rendered.length);
+        rendered.copyFromChannel(pcm, channel);
         for (let i = start; i < start + Math.round(sampleRate * 0.15); i++) {
           peak = Math.max(peak, Math.abs(pcm[i]));
           energy += pcm[i] * pcm[i];
@@ -92,7 +96,7 @@ try {
       for (const rate of [44_100, 48_000]) {
         const page = await browser.newPage();
         await page.goto(server.resolvedUrls.local[0] + 'audit');
-        const rows = await page.evaluate(measure, rate);
+        const rows = await page.evaluate(measure, { sampleRate: rate, handoff: type === webkit });
         await page.close();
         for (const row of rows) {
           const label = [type.name(), rate, row.kind, row.lead * 1000 + 'ms'].join(' ');

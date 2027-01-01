@@ -4,6 +4,28 @@
 WebKitGTK reproduces timer throttling. A real iPhone and a Mac still need to
 show what happens during the Safari lifecycle transitions in the issue.
 
+## Playback contract
+
+Keep playing while the browser provides a running audio clock and can
+dispatch voices. Request the playback audio session where the browser
+supports it and its current type is automatic. Keep that request across
+a processor failure and release it on Stop. Do not replace an explicit
+recording route. Media Session controls and Silent Mode routing are separate.
+
+The audio worklet drives normal playback. If it cannot start or fails,
+a hidden page asks a silent constant source to signal the next scheduling
+pass after 25 ms of audio time. This avoids relying on throttled DOM timers.
+Only one wakeup is pending. Visibility changes, Stop and restart invalidate
+old wakeups. A visible fallback uses the ordinary timer.
+
+On a page freeze or entry into the back-forward cache, suspend the native
+context. Resume from that audio time after restoration to a visible page.
+Queued notes, their envelope positions and the next transport step all
+stay on the same clock. Restoring one of two overlapping events must leave
+the other suspension in force. An interrupted system clock can also resume
+on visibility, state change or a user gesture. A browser that stops JavaScript
+without a lifecycle signal while advancing audio time can still starve dispatch.
+
 ## What the automated test establishes
 
 At 120 BPM a kick and a sampled snare play together every 500 ms. The test
@@ -22,12 +44,11 @@ pulse. The pre-scheduled pulse bypasses the sequencer and never reaches the
 speakers. These levels apply to this fixture only. An isolated peak could
 be the preceding note's decay, so the test also checks the dispatches.
 
-In one controlled pair on Debian 13, Playwright 1.57.0 WebKit build 2227
-at 44.1 kHz observed 23 hidden beats in each run. The timer lost both notes
-on 22 beats, while all 32 reference pulses survived. The worklet sent all
-46 hidden notes 138–145 ms early and rendered all 64 notes. This pair is a
-reproduction, not an estimate of failure frequency. A frozen main thread
-can still block voice dispatch even when the audio clock is running.
+On Debian 13, Playwright 1.57.0 WebKit build 2227 at 44.1 kHz observed
+23 complete hidden beats. Blocking the scheduler module with HTTP 503
+lost 46 of 64 notes before the wakeup fix. Throwing in the processor during
+hidden playback lost 18. In the corresponding fixed runs, both delivered
+64 of 64. Each comparison is a reproduction, not an estimate of failure rate.
 
 Run from `app/` on Linux with Python 3 and the locked Playwright browsers.
 
@@ -35,13 +56,16 @@ Run from `app/` on Linux with Python 3 and the locked Playwright browsers.
 npx playwright install --with-deps chromium webkit
 npm run audit:scheduler-recovery
 xvfb-run -a npm run audit:background-playback
+xvfb-run -a npm run audit:background-playback -- module-error
+xvfb-run -a npm run audit:background-playback -- processor-error
 ```
 
-The last command saves the observation to `test-results/background-playback.json`
-before checking it. To reproduce the earlier timer behavior, prefix the
-command with `VITE_FEATURE_WORKLET_SCHEDULER=false`. This control intentionally
-cannot pass the worklet requirement. Inspect dropped notes and output peaks
-to determine whether the browser actually throttled the timer.
+The first audit injects freeze and cache transitions in Chromium and WebKit,
+observes actual context suspension and checks note intervals through
+restoration, mute and tempo changes. The three GTK runs hide a native window.
+Each writes its trace under `test-results/background-playback*.json` before
+checking it. Tests assert which backend ran and that the injected failure
+took effect. The regular test requires a functioning scheduler worklet.
 
 ## Evidence still needed on Apple hardware
 
@@ -63,11 +87,6 @@ audio time. A running clock with missing dispatches suggests a scheduling
 gap. A stopped clock suggests suspension. A healthy mix tap cannot prove
 that audio reached an external output. Retain device output evidence
 separately from Silent Mode, output latency and interruption recovery.
-
-The tested target is continuous playback over the measured interval.
-A platform that suspends audio needs a product decision and a separate
-test for a clean pause and a defined resume position. Intermittently
-dropping beats satisfies neither contract.
 
 The [offline WebKit reproduction](webkit-offline/README.md) demonstrates
 a separate source cursor stall in a fully pre-scheduled, visible context.

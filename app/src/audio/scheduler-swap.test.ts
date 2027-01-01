@@ -23,6 +23,7 @@ vi.mock('./engine', () => ({
   audioEngine: {
     isInitialized: () => true,
     getCurrentTime: () => now,
+    getAudioContext: vi.fn(),
   },
 }));
 
@@ -36,6 +37,7 @@ vi.mock('../config/features', () => ({
 }));
 
 import { Scheduler, scheduler as exportedScheduler, releaseWorkletScheduler, upgradeToWorkletScheduler } from './scheduler';
+import { audioEngine } from './engine';
 import { loadWorkletModule } from './worklet-support';
 import { audioMetrics } from './metrics/audio-metrics';
 import type { GridState } from '../types';
@@ -232,6 +234,22 @@ describe('Worklet lifecycle', () => {
     expect(exportedScheduler.isPlaying()).toBe(true);
   });
 
+  it('does not release the audio session during a processor handoff', async () => {
+    const changes: string[] = [];
+    let type = 'auto';
+    const audioSession = {
+      get type() { return type; },
+      set type(value: string) { type = value; changes.push(type); },
+    };
+    vi.stubGlobal('navigator', { audioSession });
+    expect(await upgradeToWorkletScheduler(ctx())).toBe(true);
+    exportedScheduler.start(grid);
+    nodes[0].onprocessorerror!();
+    expect(changes).toEqual(['playback']);
+    exportedScheduler.stop();
+    expect(changes).toEqual(['playback', 'auto']);
+  });
+
   it('keeps queued playhead updates and emits each metronome beat once across failure', async () => {
     const context = { ...ctx(), get currentTime() { return now; } } as AudioContext;
     const step = vi.fn();
@@ -250,6 +268,75 @@ describe('Worklet lifecycle', () => {
     }
     expect(step.mock.calls).toEqual([[0], [1], [2], [3], [4]]);
     expect(beat.mock.calls).toEqual([[0], [1]]);
+  });
+
+  it('replaces the hidden wakeup on visibility changes and rejects completions after stop or restart', () => {
+    const wakes: { onended: (() => void) | null; disconnect: ReturnType<typeof vi.fn> }[] = [];
+    const context = {
+      ...ctx(),
+      createConstantSource: () => {
+        const node = {
+          onended: null, offset: { value: 1 }, connect: vi.fn(),
+          start: vi.fn(), stop: vi.fn(), disconnect: vi.fn(),
+        };
+        wakes.push(node);
+        return node;
+      },
+    } as unknown as AudioContext;
+    vi.mocked(audioEngine.getAudioContext).mockReturnValue(context);
+    const visibility = vi.spyOn(document, 'visibilityState', 'get');
+    const change = (value: DocumentVisibilityState) => {
+      visibility.mockReturnValue(value);
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+    try {
+      change('visible');
+      exportedScheduler.start(grid);
+      expect(wakes).toHaveLength(0);
+      change('hidden');
+      expect(wakes).toHaveLength(1);
+      const first = wakes[0].onended!;
+      now = .05;
+      first();
+      expect(wakes).toHaveLength(2);
+      const second = wakes[1].onended!;
+      change('visible');
+      expect(wakes[1].disconnect).toHaveBeenCalledOnce();
+      second();
+      expect(wakes).toHaveLength(2);
+      change('hidden');
+      const third = wakes[2].onended!;
+      exportedScheduler.stop();
+      expect(wakes[2].onended).toBeNull();
+      expect(wakes[2].disconnect).toHaveBeenCalledOnce();
+      exportedScheduler.start(grid);
+      third();
+      expect(wakes).toHaveLength(4);
+      exportedScheduler.stop();
+      change('hidden');
+      expect(wakes).toHaveLength(4);
+    } finally {
+      visibility.mockRestore();
+      vi.mocked(audioEngine.getAudioContext).mockReset();
+    }
+  });
+
+  it('keeps scheduling if a hidden browser refuses the audio wakeup', () => {
+    const createConstantSource = vi.fn(() => { throw new Error('Unavailable'); });
+    const context = { ...ctx(), createConstantSource } as unknown as AudioContext;
+    vi.mocked(audioEngine.getAudioContext).mockReturnValue(context);
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    try {
+      exportedScheduler.start(grid);
+      expect(createConstantSource).toHaveBeenCalledOnce();
+      now = .05;
+      vi.advanceTimersByTime(25);
+      expect(createConstantSource).toHaveBeenCalledTimes(2);
+    } finally {
+      exportedScheduler.stop();
+      visibility.mockRestore();
+      vi.mocked(audioEngine.getAudioContext).mockReset();
+    }
   });
 
   it('keeps the timer usable when a browser rejects the worklet', async () => {

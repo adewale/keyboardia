@@ -177,7 +177,7 @@ function variantPairs(midi: number, lower: Layer, upper: Layer, length: number, 
   return [...pairs.values()].sort((x, y) => x.lowerVariant - y.lowerVariant || x.upperVariant - y.upperVariant);
 }
 
-export function planDynamicTransitions(manifest: InstrumentManifest, onlyMidi?: number): Sweep[] {
+export function planDynamicTransitions(manifest: InstrumentManifest, onlyMidi?: number, fullVelocity = false): Sweep[] {
   const { playableRange, samples, velocityCrossfade: width = 0 } = manifest;
   if (!playableRange || !Number.isInteger(playableRange.min) || !Number.isInteger(playableRange.max)
       || playableRange.min < 0 || playableRange.max > 127 || playableRange.min > playableRange.max
@@ -206,14 +206,17 @@ export function planDynamicTransitions(manifest: InstrumentManifest, onlyMidi?: 
     }
     const zones = [...layers.values()].sort((a, b) => a.min - b.min);
     if (zones[0].min > 1 || zones.at(-1)!.max !== 127) throw Error('Incomplete velocity map at MIDI ' + midi);
+    if (fullVelocity && zones.length !== 1) throw Error('Full velocity requires a single layer at MIDI ' + midi);
     if (zones.length === 1) singleLayers.set(midi, { root, layer: zones[0] });
     for (let i = 0; i < Math.max(1, zones.length - 1); i++) {
       const lower = zones[i], upper = zones[i + 1] ?? lower;
       const split = upper === lower ? null : lower.max;
       // Single-layer notes have no crossfade. Exercise the sequencer's
       // filter bypass step separately and mark it explicitly in the report.
-      const first = split === null ? VELOCITY_FILTER_BYPASS_VELOCITY - 1 : Math.floor(split + .5 - width / 2);
-      const last = split === null ? VELOCITY_FILTER_BYPASS_VELOCITY : Math.ceil(split + .5 + width / 2);
+      const first = split === null
+        ? (fullVelocity ? 1 : VELOCITY_FILTER_BYPASS_VELOCITY - 1) : Math.floor(split + .5 - width / 2);
+      const last = split === null
+        ? (fullVelocity ? 127 : VELOCITY_FILTER_BYPASS_VELOCITY) : Math.ceil(split + .5 + width / 2);
       if (first < 1 || last > 127 || (split !== null && (upper.min !== split + 1 ||
           (i > 0 && first < lower.min - .5 + width / 2) ||
           (i + 2 < zones.length && last > upper.max + .5 - width / 2)))) {
@@ -363,6 +366,22 @@ export function summarizeDynamicTransitions(rows: readonly Row[]) {
   };
 }
 
+/**
+ * Compare raw stereo samples before doing any averaging. In WebKit a single
+ * source can pause for a render quantum then continue at the old cursor.
+ * Independent voices in the same render must agree, including natural rests.
+ */
+export function verifyOfflineChannel(
+  measured: Float32Array, witness: Float32Array, voice: string, channel: number,
+) {
+  if (measured.length !== witness.length) throw Error('Offline channel length mismatch for ' + voice);
+  for (let i = 0; i < measured.length; i++) {
+    if (measured[i] !== witness[i] || !Number.isFinite(measured[i])) {
+      throw Error(`Offline source mismatch for ${voice}, channel ${channel}, frame ${i}: ${measured[i]} vs ${witness[i]}`);
+    }
+  }
+}
+
 /** Run serially in an isolated measurement context. Cache keys omit decode rate. */
 export async function renderDynamicTransitions(
   manifest: InstrumentManifest,
@@ -370,11 +389,18 @@ export async function renderDynamicTransitions(
   AudioOffline = OfflineAudioContext,
   baseUrl = '/instruments',
   onlyMidi?: number,
+  mode: 'single' | 'webkit-paired' = 'single',
+  fullVelocity = false,
 ) {
   const { id, playbackNote, chokeGroup } = manifest;
-  const plan = planDynamicTransitions(manifest, onlyMidi);
+  const plan = planDynamicTransitions(manifest, onlyMidi, fullVelocity);
   const registry = new ChokeGroupRegistry();
-  const instrument = new SampledInstrument(id, baseUrl, { chokeRegistry: registry });
+  // Two independent instruments share the decoder cache. The same voice ID
+  // selects the same take on both, with separate voice and source lifetimes.
+  const copies = mode === 'webkit-paired' ? 2 : 1;
+  const instruments = Array.from({ length: copies }, () =>
+    new SampledInstrument(id, baseUrl, { chokeRegistry: registry }));
+  const batchSize = CHANNEL_PAIRS / copies;
   sampleCache.clear();
   const rows: Row[] = [];
   try {
@@ -383,16 +409,21 @@ export async function renderDynamicTransitions(
     })));
     let arc = new VelocityArc();
     let points: Strike[] = [];
-    for (let start = 0; start < strikes.length; start += CHANNEL_PAIRS) {
-      const batch = strikes.slice(start, start + CHANNEL_PAIRS);
-      const context = new AudioOffline(batch.length * 2, Math.round(sampleRate * HELD_SECONDS), sampleRate);
-      instrument.initialize(context as unknown as AudioContext, context.destination);
-      if (!instrument.isReady() && (!await instrument.ensureLoaded() || await instrument.waitForBackgroundLoad() !== 'complete')) {
-        throw new Error('Incomplete sample set for ' + id);
+    for (let start = 0; start < strikes.length; start += batchSize) {
+      const batch = strikes.slice(start, start + batchSize);
+      const channels = batch.length * 2 * copies;
+      const context = new AudioOffline(channels, Math.round(sampleRate * HELD_SECONDS), sampleRate);
+      for (const instrument of instruments) {
+        instrument.initialize(context as unknown as AudioContext, context.destination);
+        if (!instrument.isReady() && (!await instrument.ensureLoaded() || await instrument.waitForBackgroundLoad() !== 'complete')) {
+          throw new Error('Incomplete sample set for ' + id);
+        }
       }
-      const merger = context.createChannelMerger(batch.length * 2);
+      const merger = context.createChannelMerger(channels);
       merger.connect(context.destination);
-      for (const [i, { sweep, voiceId, velocity }] of batch.entries()) {
+      for (let i = 0; i < batch.length * copies; i++) {
+        const { sweep, voiceId, velocity } = batch[i % batch.length];
+        const instrument = instruments[Math.floor(i / batch.length)];
         const dest = context.createGain();
         dest.channelCountMode = 'explicit';
         dest.channelCount = 2;
@@ -411,15 +442,24 @@ export async function renderDynamicTransitions(
         }
         // These are independent strikes, not a simultaneous hi-hat pattern.
         if (chokeGroup) registry.remove(chokeGroup, voice);
+        if (mode === 'webkit-paired') voice.handoffToOfflineContext(context);
       }
       const rendered = await context.startRendering();
       // In long WebKit sweeps a hot getChannelData callback could return a
       // previous batch's samples. Read each pair into owned storage.
       const left = new Float32Array(rendered.length);
       const right = new Float32Array(rendered.length);
-      for (const [i, { sweep, velocity }] of batch.entries()) {
+      const witness = mode === 'webkit-paired' ? new Float32Array(rendered.length) : null;
+      for (const [i, { sweep, voiceId, velocity }] of batch.entries()) {
         rendered.copyFromChannel(left, i * 2);
         rendered.copyFromChannel(right, i * 2 + 1);
+        if (witness) {
+          const index = (batch.length + i) * 2;
+          rendered.copyFromChannel(witness, index);
+          verifyOfflineChannel(left, witness, voiceId, 0);
+          rendered.copyFromChannel(witness, index + 1);
+          verifyOfflineChannel(right, witness, voiceId, 1);
+        }
         const { point, pcm } = measure(left, right, velocity, sampleRate, playbackNote !== undefined);
         arc.add(velocity, pcm);
         points.push(point);
@@ -437,12 +477,14 @@ export async function renderDynamicTransitions(
       }
     }
   } finally {
-    instrument.dispose();
+    for (const instrument of instruments) instrument.dispose();
     sampleCache.clear();
   }
   if (rows.length !== plan.length) throw Error('Incomplete sweep');
   const summary = {
     ...summarizeDynamicTransitions(rows),
+    ...(fullVelocity ? { fullVelocity: true as const } : {}),
+    ...(mode === 'webkit-paired' ? { verifiedStereoPairs: plan.reduce((n, row) => n + row.ids.length, 0) } : {}),
     ...(onlyMidi === undefined ? {} : { scope: 'key-only', midi: onlyMidi }),
   };
   return { instrumentId: id, sampleRate, rows, summary, velocityBlend: describeVelocityBlend(rows) };

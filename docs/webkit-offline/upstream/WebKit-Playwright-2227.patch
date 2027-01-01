@@ -1,0 +1,87 @@
+diff --git a/Source/WebCore/Modules/webaudio/AudioBufferSourceNode.cpp b/Source/WebCore/Modules/webaudio/AudioBufferSourceNode.cpp
+--- a/Source/WebCore/Modules/webaudio/AudioBufferSourceNode.cpp
++++ b/Source/WebCore/Modules/webaudio/AudioBufferSourceNode.cpp
+@@ -108,7 +108,15 @@
+
+-    // The audio thread can't block on this lock, so we use tryLock() instead.
++    // A setter or the GC visitor can hold the process lock even when the
++    // buffer is unchanged. Skipping a quantum then loses samples because
++    // the context advances but the source read position does not.
+     if (!m_processLock.tryLock()) {
+-        // Too bad - tryLock() failed. We must be in the middle of changing buffers and were already outputting silence anyway.
+-        outputBus.zero();
+-        return;
++        if (!context().isOfflineContext()) {
++            outputBus.zero();
++            return;
++        }
++
++        // An offline render has no device deadline. Parking a contended
++        // thread may allocate, so permit it only for this slow path.
++        DisableMallocRestrictionsForCurrentThreadScope allowAllocation;
++        m_processLock.lock();
+     }
+diff --git a/LayoutTests/webaudio/offline-buffer-source-contention.html b/LayoutTests/webaudio/offline-buffer-source-contention.html
+new file mode 100644
+--- /dev/null
++++ b/LayoutTests/webaudio/offline-buffer-source-contention.html
+@@ -0,0 +1,53 @@
++<!doctype html>
++<meta charset="utf-8">
++<title>OfflineAudioContext renders every frame while an unused loop point is set</title>
++<pre id="result"></pre>
++<script>
++if (window.testRunner) {
++    testRunner.dumpAsText();
++    testRunner.waitUntilDone();
++}
++
++async function render() {
++    // A loop point has no effect on a non-looping source. Reassign it during
++    // rendering to exercise contention without changing the expected signal.
++    const frames = 1048576;
++    const context = new OfflineAudioContext(2, frames, 48000);
++    const buffer = context.createBuffer(1, frames, context.sampleRate);
++    const input = buffer.getChannelData(0);
++    for (let i = 0; i < frames; ++i)
++        input[i] = (i + 1) / frames;
++
++    const merger = context.createChannelMerger(2);
++    merger.connect(context.destination);
++    const sources = [0, 1].map(index => {
++        const source = context.createBufferSource();
++        source.buffer = buffer;
++        source.connect(merger, 0, index);
++        source.start();
++        return source;
++    });
++
++    const rendering = context.startRendering();
++    for (let i = 0; i < 400000; ++i)
++        sources[0].loopStart = 0;
++    const output = await rendering;
++    const samples = new Float32Array(frames);
++    for (let channel = 0; channel < 2; ++channel) {
++        output.copyFromChannel(samples, channel);
++        for (let i = 0; i < frames; ++i) {
++            if (samples[i] !== (i + 1) / frames)
++                throw new Error('channel ' + channel + ' frame ' + i + ' rendered ' + samples[i]);
++        }
++    }
++}
++
++render().then(() => {
++    document.querySelector('#result').textContent = 'PASS All source frames rendered in order.';
++}, error => {
++    document.querySelector('#result').textContent = 'FAIL ' + error;
++}).finally(() => {
++    if (window.testRunner)
++        testRunner.notifyDone();
++});
++</script>
+diff --git a/LayoutTests/webaudio/offline-buffer-source-contention-expected.txt b/LayoutTests/webaudio/offline-buffer-source-contention-expected.txt
+new file mode 100644
+--- /dev/null
++++ b/LayoutTests/webaudio/offline-buffer-source-contention-expected.txt
+@@ -0,0 +1 @@
++PASS All source frames rendered in order.

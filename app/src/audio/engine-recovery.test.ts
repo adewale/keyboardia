@@ -28,6 +28,8 @@ vi.mock('tone', async (importOriginal) => {
 
 import * as Tone from 'tone';
 import { AudioEngine, waitForLiveAudioClock } from './engine';
+import { FakeAudioContext, makeSampleFetchStub } from './__fakes__/FakeWebAudio';
+import { SampledInstrument } from './sampled-instrument';
 
 type RecoveryEngine = {
   audioContext: AudioContext | null;
@@ -160,6 +162,156 @@ describe('audio-context recovery', () => {
 
     await expect(recovery).resolves.toBe(true);
     expect(context.resume).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['freeze', 'pagehide'])('parks the native timeline on %s until the matching restoration', async event => {
+    let state = 'running';
+    let time = 4;
+    const context = {
+      get state() { return state; },
+      get currentTime() { return state === 'running' ? time += .01 : time; },
+      suspend: vi.fn(async () => { state = 'suspended'; }),
+      resume: vi.fn(async () => { state = 'running'; }),
+    } as unknown as AudioContext;
+    const engine = new AudioEngine() as unknown as RecoveryEngine;
+    engine.audioContext = context;
+    const freeze = () => event === 'freeze'
+      ? document.dispatchEvent(new Event('freeze'))
+      : window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+    const restore = () => event === 'freeze'
+      ? document.dispatchEvent(new Event('resume'))
+      : window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    engine.attachUnlockListeners();
+    try {
+      freeze();
+      freeze();
+      expect(context.suspend).toHaveBeenCalledOnce();
+      await expect(engine.resumeAllAudioContexts('statechange')).resolves.toBe(false);
+      expect(context.resume).not.toHaveBeenCalled();
+      restore();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(context.resume).toHaveBeenCalledOnce();
+      expect(context.state).toBe('running');
+    } finally {
+      engine.dispose();
+    }
+    freeze();
+    expect(context.suspend).toHaveBeenCalledOnce();
+  });
+
+  it('keeps queued notes on the parked clock through overlapping freezes and a pending suspension', async () => {
+    let finish!: () => void;
+    const context = Object.assign(new FakeAudioContext(), {
+      suspend: () => new Promise<void>(resolve => { finish = resolve; }),
+    });
+    const instrument = new SampledInstrument('frozen', '/instruments');
+    vi.stubGlobal('fetch', makeSampleFetchStub({
+      id: 'frozen', name: 'Fixture', type: 'sampled', releaseTime: .1,
+      samples: [{ note: 60, file: 'fixture.mp3' }],
+    }));
+    const engine = new AudioEngine();
+    const gain = context.createGain();
+    Object.assign(engine, {
+      audioContext: context,
+      masterGain: gain,
+      samples: new Map([['kick', { buffer: context.createBuffer(1, 44100, 44100) }]]),
+      trackBusManager: { getBusInput: () => gain, dispose: vi.fn() },
+    });
+    instrument.initialize(context.asAudioContext(), gain as unknown as AudioNode);
+    try {
+      expect(await instrument.ensureLoaded()).toBe(true);
+      (engine as unknown as RecoveryEngine).attachUnlockListeners();
+      document.dispatchEvent(new Event('freeze'));
+      window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+      context.state = 'suspended';
+      document.dispatchEvent(new Event('resume'));
+      engine.playSample('kick', 'track', 1);
+      expect(context.lastSource.startCalls[0].when).toBe(1);
+      expect(context.resumeCalls).toBe(0);
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+      instrument.playVoice({ id: 'queued', midiNote: 60, mode: 'trigger', time: 2 });
+      expect(context.lastSource.startCalls[0].when).toBe(2);
+      expect(context.resumeCalls).toBe(0);
+      finish();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(context.resumeCalls).toBe(1);
+    } finally {
+      instrument.dispose();
+      engine.dispose();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('defers Tone startup when a page freezes before a context switch retry', async () => {
+    const context = new FakeAudioContext();
+    const engine = new AudioEngine() as unknown as RecoveryEngine;
+    engine.audioContext = context.asAudioContext();
+    engine.audioGraph = {
+      assertCurrent: vi.fn(), getOutputInput: vi.fn(), unlock: vi.fn(), dispose: vi.fn(),
+    };
+    toneHarness.rawContext = { state: 'running' } as BaseAudioContext;
+    toneHarness.acceptSetContext = false;
+    engine.attachUnlockListeners();
+    try {
+      const starting = engine.initializeTone();
+      context.state = 'suspended';
+      document.dispatchEvent(new Event('freeze'));
+      await expect(starting).rejects.toThrow(/context switch failed/);
+      expect(Tone.start).toHaveBeenCalledOnce();
+      await expect(engine.initializeTone()).rejects.toThrow(/context switch failed/);
+      expect(Tone.start).toHaveBeenCalledOnce();
+    } finally {
+      engine.dispose();
+    }
+  });
+
+  it('restores the clock even if a pre-freeze Tone recovery has not returned', async () => {
+    let finish!: () => void;
+    const context = new FakeAudioContext();
+    const engine = new AudioEngine() as unknown as RecoveryEngine;
+    engine.audioContext = context.asAudioContext();
+    engine.audioContext.suspend = async () => { context.state = 'suspended'; };
+    toneHarness.rawContext = engine.audioContext;
+    engine.toneInitialized = true;
+    vi.mocked(Tone.start).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    engine.attachUnlockListeners();
+    try {
+      const stale = engine.resumeAllAudioContexts('before-freeze');
+      document.dispatchEvent(new Event('freeze'));
+      document.dispatchEvent(new Event('resume'));
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(context.resumeCalls).toBe(1);
+      finish();
+      await expect(stale).resolves.toBe(false);
+    } finally {
+      engine.dispose();
+    }
+  });
+
+  it('ignores an outstanding page restoration after disposal, even when the context is reused', async () => {
+    let finish!: () => void;
+    const context = {
+      state: 'running',
+      suspend: () => new Promise<void>(resolve => { finish = resolve; }),
+      resume: vi.fn(),
+    };
+    const engine = new AudioEngine() as unknown as RecoveryEngine;
+    engine.audioContext = context as unknown as AudioContext;
+    engine.attachUnlockListeners();
+    document.dispatchEvent(new Event('freeze'));
+    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+    document.dispatchEvent(new Event('resume'));
+    await expect(engine.resumeAllAudioContexts('statechange')).resolves.toBe(false);
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    engine.dispose();
+    context.state = 'suspended';
+    finish();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(context.resume).not.toHaveBeenCalled();
   });
 
   it('attempts recovery when an interrupted visible page changes state', async () => {

@@ -2,7 +2,7 @@ import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from '
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { planDynamicTransitions, summarizeDynamicTransitions, VelocityArc } from '../scripts/render-dynamic-transition';
+import { planDynamicTransitions, summarizeDynamicTransitions, VelocityArc, verifyOfflineChannel } from '../scripts/render-dynamic-transition';
 import { measureDynamicTransitions } from '../scripts/sample-dynamic-transition';
 import { checkVelocityBankReport } from '../scripts/velocity-bank';
 import type { InstrumentManifest } from '../src/audio/sampled-instrument';
@@ -172,4 +172,20 @@ it('distinguishes a linear fade from a single delayed source quantum', () => {
   expect(delayed.metrics().correlation).toBe(clean.metrics().correlation);
   expect(delayed.metrics().minAdjacentCorrelation).toBeGreaterThan(0);
   expect(delayed.metrics().angularExcessRadians).toBeGreaterThan(.05);
+});
+
+it('rejects the first mismatched frame from the captured WebKit interruption', () => {
+  const captured = readFileSync('../docs/webkit-offline/interrupted.f32');
+  const samples = Float32Array.from({ length: 31_200 }, (_, i) => captured.readFloatLE(4 * i));
+  const expected = Float32Array.from({ length: samples.length }, (_, i) => (i + 1) / 65_536);
+  expect(samples[1664]).toBe(expected[1536]);
+  expect(() => verifyOfflineChannel(samples, expected, 'marker', 1))
+    .toThrow(/marker, channel 1, frame 1536/);
+  expect(() => verifyOfflineChannel(expected, samples, 'marker', 0))
+    .toThrow(/marker, channel 0, frame 1536/);
+  expect(() => verifyOfflineChannel(samples.slice(1), samples, 'short', 0)).toThrow(/length/);
+  expected.fill(0, 128, 256);
+  expect(() => verifyOfflineChannel(expected, expected.slice(), 'legitimate rest', 1)).not.toThrow();
+  expected[1024] = Infinity;
+  expect(() => verifyOfflineChannel(expected, expected.slice(), 'overflow', 0)).toThrow(/frame 1024/);
 });

@@ -5,37 +5,28 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { webkit } from '@playwright/test';
 import { createServer } from 'vite';
+import { assessPlayback } from './assess.mjs';
 
-function verify({ start, implementation, metrics, calls, beats, events, blocks, rate }) {
-  const [begin, hide, show, end] = events;
-  const missing = beats.filter(({ peaks: [kick, snare, master, reference] }) =>
-    !(kick > .02 && snare > .008 && master > .02 && reference === .5));
-  const hidden = beats.filter(b => b.when >= hide?.audio && b.when + .17 <= show?.audio);
-  console.log({ start, implementation, rate, events, metrics, hiddenBeats: hidden.length,
-    rendered: calls.length, missing: missing.map(b => b.index) });
+const mode = process.argv[2] ?? 'regular';
+assert(['regular', 'module-error', 'processor-error'].includes(mode), 'Unknown background test mode');
+let faultServed = false;
+function verify(trace) {
+  const { start, implementation, metrics, calls, events, rate } = trace;
+  const assessment = assessPlayback(trace);
+  console.log({ start, implementation, rate, events, metrics, rendered: calls.length, ...assessment });
+  assert.deepEqual(assessment.faults, []);
   assert.deepEqual(events.map(e => e.visibility), ['visible', 'hidden', 'visible', 'visible']);
-  assert(events.every(e => e.state === 'running'));
-  assert(show.ms - hide.ms > 10000 && show.audio - hide.audio > 10 && hidden.length >= 20);
-  assert.equal(beats.length, 32);
-  assert(blocks[0][0] / rate <= begin.audio && blocks.at(-1)[0] / rate >= end.audio - .05);
-  for (let i = 1; i < blocks.length; i++) {
-    assert.equal(blocks[i][0], blocks[i - 1][0] + blocks[i - 1][1], 'Discontinuous audio clock');
-  }
-  assert.equal(metrics.rendererUnavailableCount, 0);
-  assert.equal(metrics.droppedNoteCount, 0);
-  assert.deepEqual(missing, []);
-  assert.equal(calls.length, 64);
-  for (const name of ['kick', 'acoustic-snare']) {
-    const notes = calls.filter(call => call.instrument === name);
-    assert.equal(notes.length, 32);
-    for (const beat of beats) {
-      const { when, received } = notes[beat.index];
-      assert(Math.abs(when - beat.when) < .06, 'Off-grid ' + name + ' at beat ' + beat.index);
-      if (hidden.includes(beat)) assert(received < beat.when, 'Late hidden ' + name);
-    }
-  }
-  assert.equal(start, 'worklet');
-  assert.equal(implementation, 'worklet');
+  assert.equal(events[1].implementation, start, 'Scheduler changed before hiding the window');
+  assert.equal(events[2].implementation, implementation, 'Scheduler changed after restoring the window');
+  // The signal and dispatch checks must each be able to reject a real trace.
+  const damaged = structuredClone(trace);
+  damaged.beats[8].peaks[1] = 0;
+  assert.deepEqual(assessPlayback(damaged).missed, [8]);
+  damaged.calls.splice(16, 1);
+  assert(assessPlayback(damaged).faults.includes('Incomplete note delivery'));
+  assert.equal(faultServed, mode !== 'regular');
+  assert.equal(start, mode === 'module-error' ? 'main-thread' : 'worklet');
+  assert.equal(implementation, mode === 'regular' ? 'worklet' : 'main-thread');
 }
 
 let view, result, error;
@@ -55,31 +46,55 @@ const page = `<!doctype html><title>Keyboardia background playback</title><scrip
 const server = await createServer({
   configFile: false, appType: 'custom', logLevel: 'warn', cacheDir: 'node_modules/.vite-hidden',
   server: { host: '127.0.0.1', port: 0, hmr: false },
-  plugins: [{ name: 'playback-probe', configureServer(server) {
-    server.middlewares.use((req, res, next) => {
-      if (req.url === '/') {
-        res.setHeader('Content-Type', 'text/html');
-        return res.end(page);
-      }
-      if (req.method !== 'POST' || !req.url.startsWith('/probe/')) return next();
-      let body = '';
-      req.setEncoding('utf8');
-      req.on('data', chunk => { body += chunk; });
-      req.on('end', () => {
-        res.end('ok');
-        console.log(req.url);
-        if (req.url === '/probe/ready') return view.stdin.write('p');
-        if (req.url === '/probe/start') {
-          timers.push(setTimeout(() => view.stdin.write('h'), 1800));
-          timers.push(setTimeout(() => view.stdin.write('s'), 13400));
-          return;
+  plugins: [{ name: 'playback-probe', enforce: 'pre',
+    transform(source, id) {
+      if (mode !== 'processor-error' || !id.split('?')[0].endsWith('/worklets/scheduler.worklet.ts')
+          || id.includes('worker&url')) return;
+      // Fail in the native processor, after the window has been hidden.
+      faultServed = true;
+      return `const registerProcessor = (name, Base) => globalThis.registerProcessor(name, class extends Base {
+        constructor() {
+          super();
+          const post = this.port.postMessage.bind(this.port);
+          this.port.postMessage = event => {
+            if (event.type === 'step' && event.totalStepsScheduled === 29) throw Error('Injected processor failure');
+            post(event);
+          };
         }
-        if (req.url === '/probe/done') result = JSON.parse(body);
-        else error = Error(body);
-        view.stdin.end('q');
+      });` + source;
+    },
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        if (mode === 'module-error' && req.url.startsWith('/src/audio/worklets/scheduler.worklet.ts?')
+            && req.url.includes('worker_file')) {
+          faultServed = true;
+          res.writeHead(503);
+          return res.end('Scheduler unavailable');
+        }
+        if (req.url === '/') {
+          res.setHeader('Content-Type', 'text/html');
+          return res.end(page);
+        }
+        if (req.method !== 'POST' || !req.url.startsWith('/probe/')) return next();
+        let body = '';
+        req.setEncoding('utf8');
+        req.on('data', chunk => { body += chunk; });
+        req.on('end', () => {
+          res.end('ok');
+          console.log(req.url);
+          if (req.url === '/probe/ready') return view.stdin.write('p');
+          if (req.url === '/probe/start') {
+            timers.push(setTimeout(() => view.stdin.write('h'), 1800));
+            timers.push(setTimeout(() => view.stdin.write('s'), 13400));
+            return;
+          }
+          if (req.url === '/probe/done') result = JSON.parse(body);
+          else error = Error(body);
+          view.stdin.end('q');
+        });
       });
-    });
-  } }],
+    },
+  }],
 });
 
 try {
@@ -101,7 +116,8 @@ try {
   });
   if (error) throw error;
   mkdirSync('test-results', { recursive: true });
-  writeFileSync('test-results/background-playback.json', JSON.stringify(result));
+  const suffix = mode === 'regular' ? '' : '-' + mode;
+  writeFileSync(`test-results/background-playback${suffix}.json`, JSON.stringify({ mode, faultServed, ...result }));
   verify(result);
 } finally {
   timers.forEach(clearTimeout);

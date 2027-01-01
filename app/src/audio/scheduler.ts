@@ -55,6 +55,12 @@ const LOOKAHEAD_MS = 25; // How often to check (ms)
 
 export class Scheduler implements IScheduler {
   private timerId: number | null = null;
+  private clockWake: ConstantSourceNode | null = null;
+  private readonly visibilityChanged = () => {
+    if (!this.isRunning) return;
+    this.cancelWake();
+    this.scheduleLoop();
+  };
   private nextStepTime: number = 0;
   private currentStep: number = 0; // Global step counter (0-63 for 4 bars)
   private isRunning: boolean = false;
@@ -145,6 +151,7 @@ export class Scheduler implements IScheduler {
         else this.onStepChange?.(value);
       }, value);
     }
+    globalThis.document?.addEventListener('visibilitychange', this.visibilityChanged);
     this.scheduleLoop();
     setMediaSessionPlaybackState('playing');
   }
@@ -211,6 +218,7 @@ export class Scheduler implements IScheduler {
     // Phase 22: Initialize lastTempo to prevent false BPM change detection on first loop
     this.lastTempo = state.tempo;
 
+    globalThis.document?.addEventListener('visibilitychange', this.visibilityChanged);
     this.scheduleLoop();
     setMediaSessionPlaybackState('playing');
   }
@@ -228,16 +236,54 @@ export class Scheduler implements IScheduler {
     this.lastTempo = 0; // Phase 22: Reset tempo tracking for clean restart
     this.lastNotifiedBeat = -1; // Phase 31A: Reset beat tracking
     this.activeNotes.clear(); // Phase 29B: Clear tied note tracking
-    if (this.timerId !== null) {
-      clearTimeout(this.timerId);
-      this.timerId = null;
-    }
+    globalThis.document?.removeEventListener('visibilitychange', this.visibilityChanged);
+    this.cancelWake();
     this.presentationClock.clear();
 
     // Debug: Verify invariants and assert clean stop
     verifySchedulerInvariants(this.isRunning, this.timerId, this.presentationClock.pendingCount, this.getState);
     assertPlaybackStopped(this.isRunning, this.timerId, this.presentationClock.pendingCount);
     logStateSnapshot(this, this.presentationClock.pendingCount, this.timerId);
+  }
+
+  private cancelWake(): void {
+    if (this.timerId !== null) {
+      clearTimeout(this.timerId);
+      this.timerId = null;
+    }
+    if (this.clockWake) {
+      this.clockWake.onended = null;
+      this.clockWake.disconnect();
+      this.clockWake = null;
+    }
+  }
+
+  // WebKit can batch hidden DOM timers at intervals much longer than our
+  // 150 ms scheduling window. When the worklet is unavailable, request the
+  // next pass with a silent node's audio-clock completion instead. This
+  // also parks the wakeup with the context when WebKit suspends audio.
+  private armAudioWake(): boolean {
+    const context = audioEngine.getAudioContext();
+    if (!context?.createConstantSource || context.state === 'closed') return false;
+    try {
+      const wake = context.createConstantSource();
+      this.clockWake = wake;
+      wake.offset.value = 0;
+      wake.connect(context.destination);
+      wake.onended = () => {
+        if (this.clockWake !== wake) return;
+        this.cancelWake();
+        this.scheduleLoop();
+      };
+      const now = context.currentTime;
+      wake.start(now);
+      wake.stop(now + LOOKAHEAD_MS / 1000);
+      return true;
+    } catch {
+      // Keep the ordinary timer alive when node allocation is unavailable.
+      this.cancelWake();
+      return false;
+    }
   }
 
   private scheduleLoop(): void {
@@ -253,6 +299,8 @@ export class Scheduler implements IScheduler {
 
     const state = this.getState();
     this.scheduler(state);
+    if (!this.isRunning) return;
+    if (globalThis.document?.visibilityState === 'hidden' && this.armAudioWake()) return;
     this.timerId = window.setTimeout(this.scheduleLoop, LOOKAHEAD_MS);
   }
 
@@ -484,7 +532,7 @@ function activate(next: typeof scheduler): void {
 }
 
 /** Invalidate pending imports before disconnecting the current context. */
-export function releaseWorkletScheduler(): void {
+export function releaseWorkletScheduler(continuePlayback = false): void {
   owner = undefined;
   const previous = scheduler;
   if (previous instanceof Scheduler) {
@@ -492,7 +540,7 @@ export function releaseWorkletScheduler(): void {
     return;
   }
   activate(timer);
-  previous.dispose();
+  previous.dispose(continuePlayback);
 }
 
 export function upgradeToWorkletScheduler(ctx: AudioContext): Promise<boolean> {
@@ -538,8 +586,11 @@ async function loadScheduler(request: SchedulerOwner): Promise<boolean> {
     const ok = await candidate.initialize(ctx, () => {
       if (scheduler !== candidate) return;
       const playback = candidate.getPlaybackState();
-      releaseWorkletScheduler();
-      if (playback && ctx.state !== 'closed') timer.resumePlayback(playback);
+      // Releasing Safari's playback session here can interrupt the very
+      // context the timer is about to inherit while the page is hidden.
+      const resume = playback && ctx.state !== 'closed';
+      releaseWorkletScheduler(!!resume);
+      if (resume) timer.resumePlayback(playback);
       logger.audio.warn('Scheduler processor failed, using the timer');
     });
     if (!ok || owner !== request || ctx.state === 'closed' || scheduler.isPlaying()) return false;

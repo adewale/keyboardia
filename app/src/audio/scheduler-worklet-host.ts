@@ -187,12 +187,12 @@ export class SchedulerWorkletHost implements IScheduler {
     logger.audio.log('SchedulerWorkletHost started');
   }
 
-  stop(): void {
+  stop(continuePlayback = false): void {
     if (!this.isRunning) return;
     this.isRunning = false;
     this.checkpoint = null;
     this.getState = null;
-    setMediaSessionPlaybackState('paused');
+    if (!continuePlayback) setMediaSessionPlaybackState('paused');
     this.node?.port.postMessage({ type: 'stop' });
 
     this.presentationClock.clear();
@@ -336,8 +336,8 @@ export class SchedulerWorkletHost implements IScheduler {
 
   // ─── Cleanup ───────────────────────────────────────────────────────────
 
-  dispose(): void {
-    this.stop();
+  dispose(continuePlayback = false): void {
+    this.stop(continuePlayback);
     if (this.node) {
       this.node.onprocessorerror = null;
       this.node.port.onmessage = null;

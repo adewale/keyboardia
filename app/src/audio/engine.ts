@@ -56,6 +56,7 @@ import {
 import type { AudioTime } from './audio-time';
 import type { TimestampedParameterUpdate } from './parameter-automation';
 import { AudioGraphOwner } from './audio-graph-owner';
+import { canResumeAudioContext, setAudioContextParked } from './audio-context-parking';
 
 export type AutomatableSynthParameter =
   | 'filterFrequency'
@@ -150,6 +151,10 @@ export class AudioEngine {
   private unlockHandler: (() => Promise<void>) | null = null; // Store reference for cleanup
   private visibilityHandler: (() => void) | null = null;
   private stateChangeHandler: (() => void) | null = null;
+  private removeLifecycleListeners: (() => void) | null = null;
+  private pageParked = false;
+  private parkEpoch = 0;
+  private parking: Promise<void> | null = null;
 
   // Promise lock prevents overlapping gesture/visibility/state recoveries.
   private resumePromise: Promise<boolean> | null = null;
@@ -430,15 +435,17 @@ export class AudioEngine {
     this.audioContext = new AudioContextClass();
     this.audioGraph?.dispose();
     this.audioGraph = new AudioGraphOwner(this.audioContext, generation);
+    this.attachLifecycleListeners();
 
     // Resume if suspended or interrupted (iOS-specific state)
     // iOS can put the context in 'interrupted' state
-    if (this.audioContext.state === 'suspended' || (this.audioContext.state as string) === 'interrupted') {
+    if (!this.pageParked && isRecoverableContextState(this.audioContext.state)) {
       logger.audio.log('AudioContext state:', this.audioContext.state, '- attempting resume');
       await this.audioContext.resume();
       this.assertRuntimeGeneration(generation);
       logger.audio.log('AudioContext state after resume:', this.audioContext.state);
     }
+    if (this.pageParked) this.parkAudioClock();
 
     // Create master gain
     this.masterGain = this.audioContext.createGain();
@@ -603,10 +610,12 @@ export class AudioEngine {
         // Safe to use ! here because we checked this.audioContext exists above
         Tone.setContext(this.audioContext!);
 
-        // Start Tone.js audio context (now using our context)
-        await Tone.start();
+        // Tone.start() resumes the shared native clock. The graph can be
+        // prepared while parked, but only restoration may start it then.
+        const startTone = () => canResumeAudioContext(this.audioContext!) ? Tone.start() : undefined;
+        await startTone();
         this.assertRuntimeGeneration(generation, graph);
-        logger.audio.log('Tone.js started, context state:', Tone.getContext().state);
+        logger.audio.log('Tone.js context state:', Tone.getContext().state);
 
         // SAFEGUARD: Verify Tone.js is using our AudioContext
         // This catches HMR issues where Tone.js might have a stale context
@@ -622,7 +631,7 @@ export class AudioEngine {
           // Instead of throwing, try to force Tone.js to use our context
           logger.audio.log('Attempting to force Tone.js context switch...');
           Tone.setContext(this.audioContext!);
-          await Tone.start();
+          await startTone();
           this.assertRuntimeGeneration(generation, graph);
           logger.audio.log('Tone.js context after force switch:', Tone.getContext().state);
           if (Tone.getContext().rawContext !== this.audioContext) {
@@ -806,10 +815,13 @@ export class AudioEngine {
       }
     };
     document.addEventListener('visibilitychange', this.visibilityHandler);
+    this.attachLifecycleListeners();
 
     this.stateChangeHandler = () => {
       const state = this.audioContext?.state as string | undefined;
       logger.audio.log('AudioContext statechange event, state:', state);
+      // A resume already in flight when the page froze may finish late.
+      if (state === 'running' && this.pageParked) this.parkAudioClock();
       if (
         state
         && isRecoverableContextState(state)
@@ -823,12 +835,72 @@ export class AudioEngine {
     logger.audio.log('Audio unlock listeners attached');
   }
 
+  // A hidden page can keep playing. A frozen or cached page cannot service
+  // the renderer. Park the audio clock itself so queued voices, envelopes
+  // and the next unsent step keep their relative positions across restoration.
+  private attachLifecycleListeners(): void {
+    if (this.removeLifecycleListeners) return;
+    let cached = false;
+    let frozen = false;
+    const synchronize = (event: Event) => {
+      if (event.type === 'pagehide' || event.type === 'pageshow') {
+        if (!(event as PageTransitionEvent).persisted) return;
+        cached = event.type === 'pagehide';
+      } else {
+        frozen = event.type === 'freeze';
+      }
+      if (this.pageParked === (cached || frozen)) return;
+      this.pageParked = cached || frozen;
+      if (!this.pageParked) {
+        if (document.visibilityState === 'visible') void this.resumeAllAudioContexts(event.type);
+        return;
+      }
+      // A pending Tone.start() may outlive this freeze. Restoration must
+      // start its own recovery even if the old request never completes.
+      this.parkEpoch++;
+      this.resumePromise = null;
+      this.parkAudioClock();
+    };
+    window.addEventListener('pagehide', synchronize);
+    window.addEventListener('pageshow', synchronize);
+    document.addEventListener('freeze', synchronize);
+    document.addEventListener('resume', synchronize);
+    this.removeLifecycleListeners = () => {
+      window.removeEventListener('pagehide', synchronize);
+      window.removeEventListener('pageshow', synchronize);
+      document.removeEventListener('freeze', synchronize);
+      document.removeEventListener('resume', synchronize);
+    };
+  }
+
+  private parkAudioClock(): void {
+    const context = this.audioContext;
+    if (!context) return;
+    setAudioContextParked(context, true);
+    if (context.state !== 'running') return;
+    this.parking = context.suspend().catch(error => {
+      logger.audio.warn('Unable to park audio for page suspension', error);
+    });
+  }
+
   /** Resume native and Tone contexts, then prove that the shared clock is live. */
   private async resumeAllAudioContexts(trigger: string): Promise<boolean> {
+    const context = this.audioContext;
+    const generation = this.runtimeReadiness.getState().generation;
+    const epoch = this.parkEpoch;
+    const current = () => !this.pageParked && epoch === this.parkEpoch
+      && this.audioContext === context && this.runtimeReadiness.isCurrent(generation);
+    if (!context || !current()) return false;
+    if (this.parking) {
+      const parking = this.parking;
+      await parking;
+      if (!current() || (this.parking && this.parking !== parking)) return false;
+      this.parking = null;
+    }
+    setAudioContextParked(context, false);
     if (this.resumePromise) return this.resumePromise;
 
-    const context = this.audioContext;
-    if (!context || (context.state as string) === 'closed') return false;
+    if ((context.state as string) === 'closed') return false;
 
     const resumeAttempt = async (): Promise<boolean> => {
       // The media-element route can only begin inside a user gesture. Calling
@@ -849,9 +921,11 @@ export class AudioEngine {
         await context.resume();
       }
 
+      if (!current()) return false;
       if (!this.toneInitialized) return true;
 
       await Tone.start();
+      if (!current()) return false;
 
       // Tone.start() has historically missed WebKit's non-standard
       // "interrupted" state. Resume the underlying context as a fallback.
@@ -872,13 +946,15 @@ export class AudioEngine {
         logger.audio.log(`Resuming audio (trigger: ${trigger}), state:`, context.state);
         if (!await resumeAttempt()) return false;
         if ((context.state as string) !== 'running') return false;
-        if (await waitForLiveAudioClock(context)) return true;
+        if (await waitForLiveAudioClock(context)) return current();
+        if (!current()) return false;
 
         // Some Safari versions resolve resume() while currentTime remains
         // parked. A second direct resume under the current gesture/lifecycle
         // event gives WebKit one bounded recovery attempt.
         logger.audio.warn(`AudioContext clock remained parked after ${trigger}; retrying resume`);
         await context.resume();
+        if (!current()) return false;
         if (this.toneInitialized) {
           if (Tone.getContext().rawContext !== context) {
             logger.audio.error('Tone.js/native AudioContext mismatch during retry; playback remains blocked');
@@ -890,7 +966,7 @@ export class AudioEngine {
         if (!live) {
           logger.audio.error(`AudioContext clock did not recover after ${trigger}`);
         }
-        return live;
+        return live && current();
       } catch (error) {
         logger.audio.error(`Failed to resume AudioContext (trigger: ${trigger}):`, error);
         return false;
@@ -1341,7 +1417,7 @@ export class AudioEngine {
     // Note: We don't await here because playSample is sync and called from scheduler
     // The ensureAudioReady() call in handlePlayPause awaits resume before playback starts
     // Offline contexts must stay suspended while queuing notes for startRendering().
-    if (this.audioContext.state === 'suspended' && !('startRendering' in this.audioContext)) {
+    if (this.audioContext.state === 'suspended' && canResumeAudioContext(this.audioContext)) {
       logger.audio.log('Resuming suspended AudioContext');
       this.audioContext.resume().catch(err => {
         logger.audio.error('Failed to resume AudioContext:', err);
@@ -1483,6 +1559,11 @@ export class AudioEngine {
       }
       source.stop(releaseStart + release + RELEASE_TAIL_GUARD_SEC);
     }
+
+    // Offline contexts own their graph for a single render, including the
+    // pitch shifter's tail. Retaining a source in an ended callback can
+    // stall its read cursor in WebKit during that render.
+    if ('startRendering' in this.audioContext) return;
 
     // Memory leak fix: disconnect nodes when playback ends. When the pitch
     // worklet is engaged, buffered grains keep emitting for one latency
@@ -2375,6 +2456,11 @@ export class AudioEngine {
       document.removeEventListener('visibilitychange', this.visibilityHandler);
       this.visibilityHandler = null;
     }
+    this.removeLifecycleListeners?.();
+    this.removeLifecycleListeners = null;
+    if (this.audioContext) setAudioContextParked(this.audioContext, false);
+    this.pageParked = false;
+    this.parking = null;
 
     if (this.stateChangeHandler) {
       this.audioContext?.removeEventListener?.('statechange', this.stateChangeHandler);

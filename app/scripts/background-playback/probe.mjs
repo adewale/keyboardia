@@ -19,9 +19,13 @@ export async function measure(started, trace = {}) {
   const ctx = engine.getAudioContext();
   if (ctx.state !== 'running') throw Error('Context ' + ctx.state);
   const events = [], lifecycle = [], calls = [];
+  const session = () => {
+    try { return navigator.audioSession?.type ?? null; } catch { return 'unavailable'; }
+  };
   const stamp = event => ({
     event, ms: performance.now(), audio: ctx.currentTime,
     visibility: document.visibilityState, state: ctx.state, step: scheduler.getCurrentStep(),
+    audioSessionType: session(), implementation: audioMetrics.getSnapshot().implementation,
     scheduler: audioMetrics.getSnapshot().scheduler,
   });
   const mark = event => events.push(stamp(event));

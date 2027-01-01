@@ -581,11 +581,17 @@ jobs:
       - name: Compare cold track transients and repeats at both sample rates
         run: node scripts/audit-track-start.mjs
 
+      - name: Check offline WebKit source cursors and validate stereo comparisons
+        run: node scripts/audit-webkit-offline.mjs
+
       - name: Check scheduler activation and processor recovery
         run: npm run audit:scheduler-recovery
 
-      - name: Verify playback while a native WebKit window is hidden
-        run: xvfb-run -a npm run audit:background-playback
+      - name: Verify hidden WebKit playback with and without a working scheduler processor
+        run: |
+          xvfb-run -a npm run audit:background-playback
+          xvfb-run -a npm run audit:background-playback -- module-error
+          xvfb-run -a npm run audit:background-playback -- processor-error
 
       - name: Run CPU-bound audio matrix
         shell: bash

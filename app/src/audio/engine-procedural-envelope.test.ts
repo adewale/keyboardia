@@ -61,7 +61,7 @@ describe('procedural sample envelope', () => {
       getBusInput: () => trackInput,
     };
 
-    return { engine, context, automationOrder, source, gainParam };
+    return { engine, context, automationOrder, source, gainParam, envelopeGain };
   }
 
   it.each([
@@ -75,6 +75,30 @@ describe('procedural sample envelope', () => {
     expect(context.resume).toHaveBeenCalledTimes(resumes);
     expect(automationOrder).toEqual(['value:0', 'set:0.0001', 'ramp:1']);
     expect(source.start).toHaveBeenCalledWith(2);
+  });
+
+  it('preserves pitch and gate automation without retaining an offline source for cleanup', () => {
+    const { engine, source, gainParam } = fixture(1, 'suspended', true);
+    engine.playSample('snare', 'track-1', 2, 0.25, -5, 1, 90, undefined, undefined, {
+      model: 'ar', attackSeconds: .0625, releaseSeconds: .125,
+    }, 'gate');
+    expect(source.start).toHaveBeenCalledWith(2);
+    expect(source.playbackRate.value).toBeCloseTo(2 ** (-5 / 12), 10);
+    expect(gainParam.exponentialRampToValueAtTime).toHaveBeenCalledWith(.0001, 2.375);
+    expect(source.stop).toHaveBeenCalledOnce();
+    expect(source.onended).toBeNull();
+    expect(source.disconnect).not.toHaveBeenCalled();
+  });
+
+  it('retains cleanup of live sources and envelopes after playback ends', () => {
+    const { engine, source, envelopeGain } = fixture(1);
+    engine.playSample('snare', 'track-1', 2, 0.25, -5);
+    expect(source.disconnect).not.toHaveBeenCalled();
+    expect(envelopeGain.disconnect).not.toHaveBeenCalled();
+    expect(source.onended).toBeTypeOf('function');
+    source.onended!();
+    expect(source.disconnect).toHaveBeenCalledOnce();
+    expect(envelopeGain.disconnect).toHaveBeenCalledOnce();
   });
 
   it.each([0.5, 1.25])('retains source gain %f at the end of a trigger hold', playbackGain => {

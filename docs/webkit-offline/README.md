@@ -31,3 +31,20 @@ A separate comparison of 19 graph and sample-rate combinations found 41 interrup
 One possible explanation is the [early return in AudioBufferSourceNode::process](https://github.com/WebKit/WebKit/blob/486de399887bc8fa8a69e2f194ebc9476589a08a/Source/WebCore/Modules/webaudio/AudioBufferSourceNode.cpp#L100-L149). A failed tryLock can zero a block before the read cursor advances. The [GC visitor](https://github.com/WebKit/WebKit/blob/486de399887bc8fa8a69e2f194ebc9476589a08a/Source/WebCore/bindings/js/JSAudioBufferSourceNodeCustom.cpp#L37-L47) can take the same lock. Can this path be instrumented during offline rendering? These captures cannot identify a lock owner.
 
 The test runs in foreground Linux browsers. It leaves Safari on Apple hardware and live background playback untested.
+
+## Keyboardia mitigation and WebKit change
+
+Keyboardia drops offline source references once the graph is completely
+scheduled. Live voices retain their normal release, choke and cleanup paths.
+WebKit transition measurements also render the same take on two isolated
+stereo pairs and compare every sample before measuring the note. A mismatch
+fails the measurement. Equal corruption of both copies could escape this
+comparison, so a separate marker test checks exact positions against a
+known ramp at 44.1 and 48 kHz. From `app/` run
+`node scripts/audit-webkit-offline.mjs`. The test injects a one-channel
+128-frame slip in a second pass and requires the detector to reject it.
+
+A controlled stress run on Linux WebKit found 33 interrupted source channels
+out of 122,880 with the old references and zero out of 122,880 with handoff.
+This measures one workload. See [the WebKit patches](upstream/README.md)
+for the proposed browser change, controls and remaining validation.

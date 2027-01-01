@@ -341,7 +341,17 @@ describe('managed SampledInstrument v2 voices', () => {
 });
 
 describe('ManagedSampleVoice real Web Audio contract', () => {
-  it('renders a 300ms AR release and completes from the audio clock', async () => {
+  it('rejects an offline handoff on a live context without disturbing the voice', async () => {
+    const { context, instrument } = await loadedInstrument({ samples: [{ note: 60, file: 'piano.mp3' }] });
+    const voice = instrument.playVoice({ id: 'live', midiNote: 60, time: 0, mode: 'trigger' }) as ManagedSampleVoice;
+    const source = voice.primarySource!;
+    expect(() => voice.handoffToOfflineContext(context.asAudioContext() as unknown as OfflineAudioContext))
+      .toThrow(/offline context/);
+    expect(voice.primarySource).toBe(source);
+    expect(source.onended).toBeTypeOf('function');
+  });
+
+  it.each([false, true])('renders the 300ms AR release and completes from the audio clock (offline handoff %s)', async handoff => {
     // Fail, never skip, when the native renderer cannot load.
     const { OfflineAudioContext } = await requireOfflineAudio();
     const sampleRate = 48_000;
@@ -361,7 +371,19 @@ describe('ManagedSampleVoice real Web Audio contract', () => {
     });
     voice.addPrimaryComponent({ source, gain, peak: 1, naturalEndSeconds: 0.7 });
     source.start(0.01);
+    if (handoff) expect(() => voice.handoffToOfflineContext(context)).toThrow(/schedule/);
     voice.gate(0.1);
+    if (handoff) {
+      const other = new OfflineAudioContext(1, 128, sampleRate);
+      expect(() => voice.handoffToOfflineContext(other)).toThrow(/offline context/);
+      expect(voice.primarySource).toBe(source);
+      voice.handoffToOfflineContext(context);
+      expect(voice.primarySource).toBeNull();
+      expect(source.onended).toBeNull();
+      expect(voice.sourceCount).toBe(0);
+      expect(voice.state).toBe('released');
+      expect(() => voice.handoffToOfflineContext(context)).toThrow();
+    }
 
     const rendered = await context.startRendering();
     const pcm = rendered.getChannelData(0);

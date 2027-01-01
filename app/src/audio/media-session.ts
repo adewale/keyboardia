@@ -41,10 +41,32 @@ function mediaSessionOf(nav: Navigator | undefined): MediaSessionLike | null {
   return nav.mediaSession as MediaSessionLike;
 }
 
+// WebKit checks Audio Session when deciding whether to interrupt audio on
+// entering the background. Media Session controls the lock screen separately.
+const playbackRequests = new WeakSet<object>();
+
+function updateAudioSession(nav: Navigator | undefined, playing: boolean): void {
+  try {
+    const session = (nav as { audioSession?: { type: string } } | undefined)?.audioSession;
+    if (!session) return;
+    if (playing) {
+      // Preserve an explicit route, especially play-and-record.
+      if (session.type !== 'auto') return;
+      session.type = 'playback';
+      playbackRequests.add(session);
+    } else if (playbackRequests.delete(session) && session.type === 'playback') {
+      session.type = 'auto';
+    }
+  } catch {
+    // An unsupported type or a denied policy must not disable playback.
+  }
+}
+
 export function setMediaSessionPlaybackState(
   state: MediaSessionPlaybackState,
   nav: Navigator | undefined = typeof navigator === 'undefined' ? undefined : navigator,
 ): void {
+  updateAudioSession(nav, state === 'playing');
   const session = mediaSessionOf(nav);
   if (!session) return;
   try {

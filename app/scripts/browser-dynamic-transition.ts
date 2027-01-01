@@ -16,6 +16,7 @@ export async function* browserVelocityReports(
   engine: 'chromium' | 'webkit',
   banks: readonly { id: string; directory: string }[],
   midi?: number,
+  fullVelocity = false,
 ) {
   const assets = new Map<string, string>();
   for (const { id, directory } of banks) {
@@ -54,11 +55,12 @@ export async function* browserVelocityReports(
           page.on('pageerror', e => errors.push(e.message));
           await page.goto('http://127.0.0.1:' + address.port);
           for (const rate of [44100, 48000]) {
-            const report = await page.evaluate(async ({ file, id, rate, midi }) => {
+            const report = await page.evaluate(async ({ file, id, rate, midi, engine, fullVelocity }) => {
               const module: typeof import('./render-dynamic-transition') = await import(file);
               const bank = await fetch('/instruments/' + id + '/manifest.json').then(r => r.json());
-              return module.renderDynamicTransitions(bank, rate, undefined, undefined, midi);
-            }, { file: '/scripts/render-dynamic-transition.ts', id, rate, midi });
+              return module.renderDynamicTransitions(bank, rate, undefined, undefined, midi,
+                engine === 'webkit' ? 'webkit-paired' : 'single', fullVelocity);
+            }, { file: '/scripts/render-dynamic-transition.ts', id, rate, midi, engine, fullVelocity });
             if (errors.length) throw new Error(errors.join('\n'));
             yield { browser: engine, version: browser.version(), ...report };
           }

@@ -119,6 +119,21 @@ async function installProbe(mode) {
       transport.scheduler.start(() => state, 1000);
       const after = stamp();
       const synchronous = calls.map(call => call.id);
+      // Inject the page events, then observe a real suspension of the browser
+      // clock. The interval oracle below also spans this wall-clock gap.
+      await reach(6);
+      const context = engine.getAudioContext();
+      const freeze = mode === 'regular';
+      const transition = entering => {
+        if (freeze) document.dispatchEvent(new Event(entering ? 'freeze' : 'resume'));
+        else window.dispatchEvent(new PageTransitionEvent(entering ? 'pagehide' : 'pageshow', { persisted: true }));
+      };
+      transition(true);
+      await wait(100);
+      const parked = { time: stamp(), state: context.state, notes: calls.length };
+      await wait(250);
+      const held = { time: stamp(), state: context.state, notes: calls.length };
+      transition(false);
       const muted = await reach(7);
       state = { ...state, tempo: 90, tracks: [anchor, { ...probe, muted: true }] };
       engine.syncGridAudioState(state);
@@ -134,7 +149,7 @@ async function installProbe(mode) {
       await wait(200);
       await engine.shutdown();
       return { loads, initial, active, playing, disposed: implementation(), synchronous, before, after,
-        muted, restored, requests, calls, steps, beats, stopped };
+        parked, held, muted, restored, requests, calls, steps, beats, stopped };
     })();
   };
 }
@@ -142,6 +157,8 @@ async function installProbe(mode) {
 function verify(mode, data) {
   const { requests, calls, steps, beats, muted, restored } = data;
   assert.equal(data.loads, 1);
+  assert.equal(data.parked.state, 'suspended');
+  assert.deepEqual(data.held, data.parked);
   assert.equal(data.initial, mode === 'module-error' ? 'main-thread' : 'worklet');
   assert.equal(data.active, mode === 'regular' ? 'worklet' : 'main-thread');
   assert.equal(data.playing, true);
