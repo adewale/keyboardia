@@ -100,7 +100,10 @@ test('browser decodeAudioData decodes every referenced sampled-instrument file',
   const startingSubject = subjectState();
   if (requireCleanSubject) assertCleanEvidenceSubject(startingSubject, 'start');
   const samples = loadReferencedSamples();
-  await page.goto('/');
+  // Use a static document on the actual asset origin, as in the capture
+  // probe. Starting the editor here loads hundreds of extra resources
+  // and runs its UI and session creation alongside 700+ codec checks.
+  await page.goto('/keyboardia.svg');
 
   // Codec precondition.
   //
@@ -114,7 +117,7 @@ test('browser decodeAudioData decodes every referenced sampled-instrument file',
   // Playwright's bundled Chromium ships the codecs; a system/open-source build
   // may not. If this fails, the environment is wrong, not the samples.
   const codecSupport = await page.evaluate(() => {
-    const probe = document.createElement('audio');
+    const probe = new Audio();
     return {
       mp3: probe.canPlayType('audio/mpeg'),
       aac: probe.canPlayType('audio/mp4; codecs="mp4a.40.2"'),
@@ -157,24 +160,26 @@ test('browser decodeAudioData decodes every referenced sampled-instrument file',
           return;
         }
         const buffer = await response.arrayBuffer();
-        const decoded = await context.decodeAudioData(buffer.slice(0));
+        // decodeAudioData takes ownership of this response's only copy.
+        const decoded = await context.decodeAudioData(buffer);
+        // Keep this an independent check of the runtime onset detector.
+        // Acquire each native channel view once and scan its typed array
+        // directly. The earliest crossing across channels wins.
+        const channels = Array.from({ length: decoded.numberOfChannels }, (_, c) => decoded.getChannelData(c));
         let peak = 0;
-        for (let channel = 0; channel < decoded.numberOfChannels; channel++) {
-          for (const value of decoded.getChannelData(channel)) peak = Math.max(peak, Math.abs(value));
+        for (const data of channels) {
+          for (let frame = 0; frame < data.length; frame++) {
+            peak = Math.max(peak, Math.abs(data[frame]));
+          }
         }
         const threshold = Math.max(10 ** (-70 / 20), peak * 10 ** (-50 / 20));
         let onsetFrame = decoded.length;
-        for (let frame = 0; frame < decoded.length; frame++) {
-          let active = false;
-          for (let channel = 0; channel < decoded.numberOfChannels; channel++) {
-            if (Math.abs(decoded.getChannelData(channel)[frame]) > threshold) {
-              active = true;
+        for (const data of channels) {
+          for (let frame = 0; frame < onsetFrame; frame++) {
+            if (Math.abs(data[frame]) > threshold) {
+              onsetFrame = frame;
               break;
             }
-          }
-          if (active) {
-            onsetFrame = frame;
-            break;
           }
         }
         out[index] = {
