@@ -1,5 +1,6 @@
 import { midiToFrequency } from '../src/audio/instrument-ranges';
 import { fft } from './sample-analysis-fft';
+import { estimateModalEvidence } from './modal-pitch-evidence';
 import { estimateAbsolutePitch } from './sample-quality-core';
 
 interface Peak { hz: number; power: number }
@@ -113,6 +114,19 @@ function spectralPitch(id: string, pcm: Float32Array, rate: number): Observation
   const lower = peaks.some(p => p.power >= 0.2 * main.power &&
     [2, 3, 4, 5, 6].some(h => Math.abs(cents(main.hz / p.hz / h)) < 30));
   if (lower) return null;
+  if (id === 'sampled:steel-drums') {
+    // The requested key must not decide which ringing mode to follow. Seed
+    // phase tracking with the strongest measured line. Demand a resolved
+    // octave, then recheck that line in three independently shifted windows.
+    const octave = peaks.find(p => p.power >= 0.002 && Math.abs(cents(p.hz / (2 * main.hz))) < 20);
+    if (!octave) return null;
+    const observedMidi = 69 + 12 * Math.log2(main.hz / 440);
+    const phase = estimateModalEvidence(pcm, rate, observedMidi);
+    if (phase?.method !== 'modal-phase' || !phase.frequencyHz ||
+        Math.abs(cents(phase.frequencyHz / main.hz)) >= 8) return null;
+    const error = Math.abs(cents(octave.hz / (2 * phase.frequencyHz)));
+    return { hz: phase.frequencyHz, confidence: Math.min(phase.confidence, 1 - error / 100) };
+  }
   if (movingFilters.has(id)) {
     // A moving cutoff and sidebands can disrupt cycle correlation. Require
     // the strongest line and a separate resolved overtone at 2x or 3x.
@@ -146,6 +160,15 @@ export function matrixPitch(id: string, mono: Float32Array, rate: number, midi: 
   const baseline = estimateAbsolutePitch(mono, rate, midi, start, end);
   if (start === null || end === null) return baseline;
   const active = mono.subarray(start, end + 1);
+  if (id === 'sampled:steel-drums' && baseline.frequencyHz && baseline.confidence < 0.8) {
+    // An inharmonic decay can obscure periodicity. Only corroborate a
+    // frequency the time-domain estimator already found in the same octave.
+    const mode = spectralPitch(id, active, rate);
+    if (mode && mode.confidence >= 0.8 && Math.abs(cents(mode.hz / baseline.frequencyHz)) < 20) {
+      return { rawCents: cents(mode.hz / midiToFrequency(midi)), confidence: mode.confidence };
+    }
+    return baseline;
+  }
   const bass = id === 'sampled:finger-bass' || id === 'sampled:slap-bass';
   const bar = id === 'sampled:vibraphone' || id === 'sampled:kalimba';
   if (!intervals.has(id) && !movingFilters.has(id) && !bar && !(bass && baseline.confidence < 0.8)) {

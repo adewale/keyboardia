@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { matrixPitch, observeBass } from '../scripts/matrix-pitch-evidence';
+import { estimateAbsolutePitch } from '../scripts/sample-quality-core';
 import { midiToFrequency } from '../src/audio/instrument-ranges';
 import { createSynthesizedSamples, selectTonalOctave } from '../src/audio/samples';
 import { FakeAudioContext } from '../src/audio/__fakes__/FakeWebAudio';
@@ -34,6 +35,31 @@ describe('dry matrix pitch evidence', () => {
       expect(result?.confidence).toBeGreaterThanOrEqual(0.8);
       expect(Math.abs(result!.rawCents! + shift * 100)).toBeLessThan(2);
     }
+  });
+
+  it.each([44100, 48000])('corroborates a noisy pan mode without using the target at %i Hz', sampleRate => {
+    const strike = (octave: number) => {
+      const rng = mulberry32(234);
+      return Float32Array.from({ length: sampleRate * 0.8 }, (_, i) => {
+        const t = 2 * Math.PI * i / sampleRate;
+        return 0.25 * (Math.sin(t * 494) + octave * Math.sin(t * 990)
+          + 0.18 * Math.sin(t * 367) + 0.8 * (2 * rng() - 1));
+      });
+    };
+    const pcm = strike(0.72);
+    const last = pcm.length - 1;
+    const baseline = estimateAbsolutePitch(pcm, sampleRate, 71, 0, last);
+    expect(baseline.confidence).toBeLessThan(0.8);
+    for (const shift of [-12, -1, 0, 1, 12]) {
+      const result = matrixPitch('sampled:steel-drums', pcm, sampleRate, 71 + shift, 0, last);
+      expect(result?.confidence).toBeGreaterThanOrEqual(0.8);
+      expect(Math.abs(result!.rawCents! + shift * 100)).toBeLessThan(1);
+    }
+    const isolated = strike(0);
+    const control = estimateAbsolutePitch(isolated, sampleRate, 71, 0, last);
+    expect(control.confidence).toBeLessThan(0.8);
+    expect(matrixPitch('sampled:steel-drums', isolated, sampleRate, 71, 0, last)).toEqual(control);
+    expect(matrixPitch('sampled:flute', pcm, sampleRate, 71, 0, last)).toEqual(baseline);
   });
 
   it('retains the observed octave when a lower fundamental has a louder second harmonic', () => {
