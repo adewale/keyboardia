@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import receipt from '../sample-pipeline/remediation-receipts/expression.json';
 import { getInstrumentName } from '../src/shared/instrument-catalog';
 import type { InstrumentManifest } from '../src/audio/sampled-instrument';
+import { beforeWindDynamics, verifyWindFiles } from './wind-dynamics';
 import { beforeGuitarDynamics } from './guitar-dynamics';
 
 function hash(text: string) {
@@ -79,6 +80,7 @@ export function beforeRootTrims(id: string, text: string, changes = receipt) {
     assert.equal(hash(JSON.stringify(bank, null, 2) + '\n'), revision.beforeKeyBalanceSha256,
       id + ': manifest before key balance mismatch');
   }
+  beforeWindDynamics(bank);
   if (id === 'acoustic-guitar') beforeGuitarDynamics(bank);
   // A layer correction is shared by every alternate take at the same root
   // and velocity. The two hashes also protect the complete take and layer map.
@@ -106,6 +108,7 @@ export function beforeRootTrims(id: string, text: string, changes = receipt) {
 /** Replay the changes backwards. A matching final digest alone cannot prove
  * that a velocity edit kept the old files, pitch map and alternate takes. */
 export function verifyExpressionCalibration(root = 'public/instruments', changes = receipt) {
+  verifyWindFiles(root);
   assert.equal(changes.version, 1);
   assert.equal(changes.sourceCommit, '83caf6db0f26f15b5a4a5568ef613113252f7ec5');
   assert.equal(changes.perceptualPreferenceClaimed, false);

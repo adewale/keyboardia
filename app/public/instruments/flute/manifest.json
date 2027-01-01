@@ -7,9 +7,12 @@
   "gainDb": 1.933,
   "velocityCrossfade": 24,
   "credits": {
-    "source": "VSCO 2 Community Edition (Flute non-vibrato sustain)",
-    "url": "https://github.com/sgossner/VSCO-2-CE/tree/52ceb8232052f43e60090dbdccc6eff7d0252ac2",
-    "license": "CC0 1.0 Universal (Public Domain)"
+    "source": "VSCO 2 CE and TinySOL 6.0",
+    "url": "https://zenodo.org/records/3685367",
+    "license": "CC0 (VSCO) and CC BY 4.0 (TinySOL)",
+    "attribution": "TinySOL 6.0 by Carmine-Emanuele Cella, Daniele Ghisi, Vincent Lostanlen, Fabien Lévy, Joshua Fineberg and Yan Maresz (2020), from the Studio On Line recordings at IRCAM. The remaining recordings are [VSCO 2 Community Edition](https://github.com/sgossner/VSCO-2-CE) by Versilian Studios, CC0.",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "changes": "Keyboardia trimmed, tuned, faded, leveled and encoded three TinySOL ordinary sustains for French horn (MIDI 74 and 77) and flute (MIDI 96). The horn’s modeled root 67 uses spectral translation of VSCO recordings."
   },
   "playableRange": {
     "min": 60,
@@ -145,7 +148,16 @@
     {
       "note": 96,
       "file": "96-1.m4a",
-      "gainDb": -2.99
+      "gainDb": -4.09,
+      "velocityMin": 0,
+      "velocityMax": 76
+    },
+    {
+      "note": 96,
+      "file": "tinysol-96-mf.mp3",
+      "velocityMin": 77,
+      "velocityMax": 127,
+      "gainDb": -1.639
     }
   ],
   "velocityBlend": "paired",
@@ -309,8 +321,8 @@
       -0.0351
     ],
     "94": [
-      0,
-      0,
+      -0.32,
+      -0.1,
       -0.1465
     ],
     "95": [

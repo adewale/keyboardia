@@ -18,9 +18,9 @@ it('rejects a loud take that passes the early window but ends after two seconds'
     cpSync('public/instruments/flute', join(dir, 'flute'), { recursive: true });
     const path = join(dir, 'flute/manifest.json');
     const manifest: InstrumentManifest = JSON.parse(readFileSync(path, 'utf8'));
-    const take = manifest.samples.find(s => s.note === 96)!;
-    take.velocityMax = 76;
-    manifest.samples.push({ ...take, velocityMin: 77, velocityMax: 127, startOffset: 0, endOffset: 2 });
+    const take = manifest.samples.find(s => s.note === 96 && s.velocityMin === 77)!;
+    take.startOffset = 0;
+    take.endOffset = 2;
     writeFileSync(path, JSON.stringify(manifest));
     const row = await measureWindSustain({ instrument: 'flute', note: 96 }, 44_100, dir);
     expect(row.earlyDbfs).toBeGreaterThan(-70);

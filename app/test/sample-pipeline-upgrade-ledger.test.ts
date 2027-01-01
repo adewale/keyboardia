@@ -66,7 +66,8 @@ describe('existing-instrument upgrade disposition ledger', () => {
     expect(ids).toEqual(Object.keys(instruments).sort());
     for (const { id, evidence } of added) {
       const manifest = `public/instruments/${id}/manifest.json`;
-      expect(evidence).toEqual([recipe, manifest, 'public/instruments/LICENSE.md']);
+      const additional = id === 'flute' ? ['sample-pipeline/wind-dynamics.json'] : [];
+      expect(evidence).toEqual([recipe, ...additional, manifest, 'public/instruments/LICENSE.md']);
       expect(createHash('sha256').update(fs.readFileSync(manifest)).digest('hex'))
         .toBe(instruments[id].manifestSha256);
     }

@@ -7,10 +7,12 @@
   "gainDb": 7.25,
   "velocityCrossfade": 18,
   "credits": {
-    "source": "VSCO 2 Community Edition (F Horn Sustain)",
-    "url": "https://github.com/sgossner/VSCO-2-CE",
-    "license": "CC0 1.0 Universal (Public Domain)",
-    "changes": "Modeled root 67 (MIDI) use spectral translation of the original recordings."
+    "source": "VSCO 2 CE and TinySOL 6.0",
+    "url": "https://zenodo.org/records/3685367",
+    "license": "CC0 (VSCO) and CC BY 4.0 (TinySOL)",
+    "attribution": "TinySOL 6.0 by Carmine-Emanuele Cella, Daniele Ghisi, Vincent Lostanlen, Fabien Lévy, Joshua Fineberg and Yan Maresz (2020), from the Studio On Line recordings at IRCAM. The remaining recordings are [VSCO 2 Community Edition](https://github.com/sgossner/VSCO-2-CE) by Versilian Studios, CC0.",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "changes": "Keyboardia trimmed, tuned, faded, leveled and encoded three TinySOL ordinary sustains for French horn (MIDI 74 and 77) and flute (MIDI 96). The horn’s modeled root 67 uses spectral translation of VSCO recordings."
   },
   "playableRange": {
     "min": 33,
@@ -130,12 +132,30 @@
     {
       "note": 74,
       "file": "D5-soft.m4a",
-      "gainDb": -6.255
+      "gainDb": -7.955,
+      "velocityMin": 0,
+      "velocityMax": 80
+    },
+    {
+      "note": 74,
+      "file": "tinysol-74-ff.mp3",
+      "velocityMin": 81,
+      "velocityMax": 127,
+      "gainDb": -11.791
     },
     {
       "note": 77,
       "file": "F5-soft.m4a",
-      "gainDb": -3.936
+      "gainDb": -5.636,
+      "velocityMin": 0,
+      "velocityMax": 80
+    },
+    {
+      "note": 77,
+      "file": "tinysol-77-ff.mp3",
+      "velocityMin": 81,
+      "velocityMax": 127,
+      "gainDb": -10.865
     }
   ],
   "velocityBlend": "paired",
@@ -299,7 +319,7 @@
       -0.0097
     ],
     "71": [
-      -2.975,
+      -2.57,
       -1.846
     ],
     "72": [
@@ -318,7 +338,7 @@
       -0.0249
     ],
     "75": [
-      -2.975,
+      -2.57,
       -1.1674
     ],
     "76": [
@@ -394,7 +414,7 @@
       "74": [
         -2.8265,
         -0.6666,
-        -2.8265,
+        0,
         -0.1684
       ],
       "77": [

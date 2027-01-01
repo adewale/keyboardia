@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { planDynamicTransitions, summarizeDynamicTransitions, VelocityArc, verifyOfflineChannel } from '../scripts/render-dynamic-transition';
 import { measureDynamicTransitions } from '../scripts/sample-dynamic-transition';
+import { beforeWindDynamics } from '../scripts/wind-dynamics';
 import { checkVelocityBankReport } from '../scripts/velocity-bank';
 import type { InstrumentManifest } from '../src/audio/sampled-instrument';
 
@@ -11,8 +12,17 @@ function bank(id: string): InstrumentManifest {
   return JSON.parse(readFileSync(join('public/instruments', id, 'manifest.json'), 'utf8'));
 }
 
+// Retain the mixed-coverage regression after filling the upper wind layers.
+function mixedBank(id: string) {
+  const current = bank(id);
+  delete current.keyBalanceDb;
+  delete current.velocityBalanceDb;
+  beforeWindDynamics(current);
+  return current;
+}
+
 it('keeps a single-layer bypass separate from the band around each velocity boundary', () => {
-  const flute = planDynamicTransitions(bank('flute'));
+  const flute = planDynamicTransitions(mixedBank('flute'));
   expect(flute.some(s => s.split === null)).toBe(true);
   expect(flute.some(s => s.split === 76)).toBe(true);
   for (const s of flute) {
@@ -33,7 +43,7 @@ it.each([
   ['french-horn', 70, 80, 71, 20],
   ['flute', 94, 76, 64, 26],
 ] as const)('covers %s at the transition from layered to single-layer keys', (id, midi, split, first, count) => {
-  const manifest = bank(id);
+  const manifest = mixedBank(id);
   const sweeps = planDynamicTransitions(manifest);
   const extra = sweeps.filter(s => s.neighborReference);
   expect(extra).toHaveLength(1);
@@ -50,7 +60,7 @@ it.each([
 ] as const)('measures the %s change of register at matched velocities, apart from the bypass', async (
   id, midi, fromRoot, toRoot, count, limit, trim,
 ) => {
-  const manifest = bank(id);
+  const manifest = mixedBank(id);
   manifest.playableRange = { min: midi, max: midi + 1 };
   manifest.samples = manifest.samples.filter(s => s.note === fromRoot || s.note === toRoot);
   const directory = mkdtempSync(join(tmpdir(), 'register-step-'));

@@ -56,8 +56,9 @@ it('exposes shortfalls hidden by the median and produces the same counts for the
     rootCount: 16, minLayers: 2, maxLayers: 2, underTargetRoots: [], reusedVelocityBands: 0,
   });
   expect(bank('kalimba').underTargetRoots).toHaveLength(12);
-  expect(bank('flute').underTargetRoots).toEqual([96]);
-  expect(bank('french-horn').underTargetRoots).toEqual([74, 77]);
+  for (const id of ['flute', 'french-horn']) {
+    expect(bank(id)).toMatchObject({ minLayers: 2, maxLayers: 2, underTargetRoots: [], reusedVelocityBands: 0 });
+  }
   expect(bank('acoustic-snare')).toMatchObject({ medianVelocityLayers: 4, medianRoundRobins: 4 });
   expect(bank('finger-bass')).toMatchObject({ medianVelocityLayers: 4, medianRoundRobins: 2 });
   expect(bank('steel-drums')).toMatchObject({ minLayers: 4, maxLayers: 5, reusedVelocityBands: 12 });

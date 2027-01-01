@@ -492,6 +492,29 @@
       "notes": [
         "Production's existing CC0 source family; enrichment retains every usable mid-mic mapping for the six shipped acoustic-kit identities."
       ]
+    },
+    {
+      "id": "tinysol",
+      "name": "TinySOL 6.0",
+      "homepage": "https://zenodo.org/records/3685367",
+      "revision": "10.5281/zenodo.3685367",
+      "license": {
+        "spdx": "CC-BY-4.0",
+        "scope": "samples",
+        "evidenceUrl": "https://zenodo.org/records/3685367",
+        "evidenceRevision": "10.5281/zenodo.3685367",
+        "attribution": "TinySOL 6.0 by Carmine-Emanuele Cella, Daniele Ghisi, Vincent Lostanlen, Fabien Lévy, Joshua Fineberg and Yan Maresz (2020), from the Studio On Line recordings at IRCAM"
+      },
+      "targets": [
+        "flute",
+        "french-horn"
+      ],
+      "formats": [
+        "wav"
+      ],
+      "notes": [
+        "Only independently recorded ordinary sustained tones with N-N suffixes. Source and delivery checksums appear in sample-pipeline/wind-dynamics.json."
+      ]
     }
   ],
   "candidates": [

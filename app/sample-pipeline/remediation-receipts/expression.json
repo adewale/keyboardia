@@ -252,7 +252,7 @@
     {
       "id": "flute",
       "baseManifestSha256": "8067baa92883dde3dfc044077d349e4c8c32e9ecdd651adf6ce56d21c28c2bd6",
-      "manifestSha256": "e97baeea5c2d43d961536c6c0f218aeca02bb7578090619229856ebc55f9f73d",
+      "manifestSha256": "d82ec493af57ff41efc1bf679b948824ca9675e2b623d274e204253a53d651ad",
       "previousWidth": 8,
       "width": 24,
       "gains": [
@@ -295,12 +295,12 @@
           "96:0": -0.069
         }
       },
-      "beforeKeyBalanceSha256": "b3ba5912f13110515f128b82e612e8c85d6d1a0be8bb1761e876db0d86ed0db4"
+      "beforeKeyBalanceSha256": "07b15b76beca1edca944992c40dd29f9967bba9dee11759570883c42b4e49d09"
     },
     {
       "id": "french-horn",
       "baseManifestSha256": "ed91120643337b0f1db4cae4845a98843e21514d03fc139b1640dd14c3e16fd4",
-      "manifestSha256": "ef82e4084b254f889ba589284d44cefb888174693b61c5bc1f1d18c927f2ae40",
+      "manifestSha256": "a23f69f9fc8e8423e12ca2a824d4385be0ef10b20c0e3c7df6266ec42cd238bf",
       "previousWidth": 8,
       "width": 18,
       "gains": [],
@@ -332,7 +332,7 @@
           "77:0": -0.148
         }
       },
-      "beforeKeyBalanceSha256": "57ba3c025b2fb5b81a1f2cd2f07bf487f24fd915ad95f64a3a36bb8bda3e775d"
+      "beforeKeyBalanceSha256": "aec05cc008e45c8ac251eec7ca1e6de461c8991ee0deef09f8f00826ff39bad4"
     },
     {
       "id": "harp",

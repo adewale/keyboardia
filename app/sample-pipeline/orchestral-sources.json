@@ -7,7 +7,7 @@
   "ffmpeg": "7.1.5-0+deb13u1",
   "instruments": {
     "flute": {
-      "manifestSha256": "2814e59230e0caa7477958767e10ac3a198cbd68b66b22bf580d1f9af72c2a79",
+      "manifestSha256": "d82ec493af57ff41efc1bf679b948824ca9675e2b623d274e204253a53d651ad",
       "samples": [
         {
           "source": "Woodwinds/Flute/susNV/LDFlute_susNV_C3_v1_1.wav",
@@ -240,7 +240,7 @@
       ]
     },
     "clarinet": {
-      "manifestSha256": "d2399afdaf7d67bc7a6a221faa0083019c62aeeecbe898d741ad2c7eb4612a89",
+      "manifestSha256": "e5573c05de08c6ce3cb37fea5b8653de27e40edbeae37350e27c309dc4655b61",
       "samples": [
         {
           "source": "Woodwinds/Clarinet/susLong/DCClar_susLong_D2_v1_rr1_sum.wav",

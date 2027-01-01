@@ -9,6 +9,11 @@ import { copyFileSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import recipe from '../sample-pipeline/orchestral-sources.json';
+import winds from '../sample-pipeline/wind-dynamics.json';
+
+function extraTakes(id: string) {
+  return winds.banks.find(bank => bank.id === id)?.samples ?? [];
+}
 
 const published = path.resolve(import.meta.dirname, '../public/instruments');
 
@@ -27,10 +32,12 @@ export function verifyOrchestralDelivery(root = published): Record<string, numbe
       samples: { file: string; note: number }[];
     };
     const files = new Map(samples.map(sample => [sample.file, sample.note]));
-    if (files.size !== samples.length || files.size !== instrument.samples.length) {
+    const extra = extraTakes(id);
+    if (files.size !== samples.length || files.size !== instrument.samples.length + extra.length) {
       throw new Error(`${id} delivery coverage differs from its source receipt`);
     }
-    for (const sample of instrument.samples) {
+    const additions = extra.map(({ note, file, deliverySha256 }) => ({ note, file, outputSha256: deliverySha256 }));
+    for (const sample of [...instrument.samples, ...additions]) {
       if (files.get(sample.file) !== sample.note) throw new Error(`${id}/${sample.file} root mismatch`);
       files.delete(sample.file);
       verify(path.join(folder, sample.file), sample.outputSha256);
@@ -48,6 +55,12 @@ function rebuild(sourceRoot: string, destination: string): void {
     const manifest = path.join(published, id, 'manifest.json');
     verify(manifest, instrument.manifestSha256);
     copyFileSync(manifest, path.join(folder, 'manifest.json'));
+    // The TinySOL masters have a separate rebuild in wind-dynamics.py.
+    for (const take of extraTakes(id)) {
+      const source = path.join(published, id, take.file);
+      verify(source, take.deliverySha256);
+      copyFileSync(source, path.join(folder, take.file));
+    }
     for (const sample of instrument.samples) {
       const source = path.join(sourceRoot, sample.source);
       verify(source, sample.sha256);
