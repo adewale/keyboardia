@@ -316,7 +316,7 @@ The key-only filenames include `-midi-29`. An isolated pass leaves any
 failures in the full sweep intact.
 
 For an older or proposed bank use
-`--bank-root /path/to/public/instruments`. The velocity audit covers every
+`--bank-root /path/to/public/instruments`. The standard velocity audit covers every
 playable MIDI key, every layer boundary with both endpoints, and each pair of
 takes reachable by the sequencer's deterministic voice IDs. Holding the takes
 constant across a sweep separates changes in playing strength from a change
@@ -335,7 +335,7 @@ npm run --silent audit:velocity-bank -- --bank-root /path/to/previous/instrument
 npm run --silent audit:velocity-bank -- --compare /tmp/before --output /tmp/after flute french-horn
 ```
 
-`--compare` includes `--check`. It requires the same engine and, for browser
+For standard sweeps, `--compare` includes `--check`. Both runs require the same engine and, for browser
 runs, the same browser version. Rates, keys, roots, splits, takes and
 velocities must match. Both runs must contain valid velocity arcs.
 It rejects any new neighboring step of at least 3 dB in mono or stereo,
@@ -348,7 +348,7 @@ new 3 dB crossing by key, take and velocity even when the total falls.
 A short percussion strike can finish before the body window. The comparison
 excludes pairs silent in both body measurements and rejects changed coverage.
 
-The catalog check requires each increment in note strength to raise both
+The standard catalog check requires each increment in note strength to raise both
 stereo and mono RMS by less than 3 dB over the first 650 ms. Neither channel
 may reach full scale at the played velocity. A 3 dB jump would nearly double
 power. On single-layer banks the same 3 dB limit applies to neighboring
@@ -356,6 +356,12 @@ keys at the filter bypass. Use the per-strike rows for the 125 ms attack, remain
 removed, spectral centroid and neighboring pitches. A short cymbal tail can
 be silent. Distinct articulations can redistribute energy between the attack
 and decay. The separate saxophone requirements above still apply to sax.
+
+For a [full single-layer sweep](../../docs/INSTRUMENT-COVERAGE.md#single-layer-dynamics),
+`--full-velocity --compare` also checks all nonzero velocities and rejects
+new dry peaks at or above full scale. Existing peaks outside the filter
+bypass at 89 and 90 remain visible. Include `--check` to require every
+strike below full scale. These measurements precede the track limiter.
 
 For `velocityBlend: "paired"`, the player measures the decoded mono fold of
 each adjacent pair at its root after onset, tuning and gain corrections.
@@ -462,7 +468,9 @@ take pair at both rates. It checks mono and stereo level, the first 125 ms
 and the remaining 525 ms independently. A new 3 dB crossing fails even if
 the total drops. Mean and maximum steps and peak headroom must each stay
 within 0.001 dB of their previous values or improve. A silent tail carries
-no body-level measurement.
+no body-level measurement. At each unblended endpoint the measured
+change must match the layer trim to within 0.001 dB, including zero for
+unchanged layers. This rejects replaying an older control as the new bank.
 
 At the recorded pitch the paired blend targets a linear interpolation
 in dB. The tool compares each measured level change with the interpolated

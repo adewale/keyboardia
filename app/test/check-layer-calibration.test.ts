@@ -1,6 +1,7 @@
+import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { checkLayerCalibration } from '../scripts/check-layer-calibration';
-import { summarizeDynamicTransitions } from '../scripts/render-dynamic-transition';
+import { planDynamicTransitions, summarizeDynamicTransitions } from '../scripts/render-dynamic-transition';
 
 type Report = Parameters<typeof checkLayerCalibration>[0];
 
@@ -83,4 +84,25 @@ it('requires a stereo witness for every WebKit strike even when comparing older 
   expect(() => checkLayerCalibration(before, after, bank)).toThrow(/Missing WebKit stereo verification/);
   after.summary.verifiedStereoPairs = 6;
   expect(checkLayerCalibration(before, after, bank).engine).toBe('webkit');
+});
+
+it('rejects stale flute measurements even when their full plan, curve and summaries agree', () => {
+  const flute = JSON.parse(readFileSync('public/instruments/flute/manifest.json', 'utf8'));
+  const rows = planDynamicTransitions(flute).map(({ first, ids, ...sweep }) => ({
+    ...sweep, correlation: .2, minAdjacentCorrelation: .95, minAdjacentCorrelationVelocity: first + 1,
+    angularExcessRadians: 0, levelRatio: 1,
+    points: ids.map((_, index) => {
+      const velocity = first + index;
+      const rmsDb = velocity / 4 - 60;
+      return {
+        velocity, rmsDb, stereoRmsDb: rmsDb, unityDb: rmsDb + 6, centroidHz: 300 + sweep.midi,
+        peakDbfs: rmsDb + 10, unityPeakDbfs: rmsDb + 16, attackDb: rmsDb, bodyDb: rmsDb,
+      };
+    }),
+  }));
+  const stale = {
+    instrumentId: 'flute', sampleRate: 44_100, rows,
+    summary: summarizeDynamicTransitions(rows), velocityBlend: {},
+  };
+  expect(() => checkLayerCalibration(stale, stale, flute)).toThrow(/Endpoint gain mismatch for flute/);
 });

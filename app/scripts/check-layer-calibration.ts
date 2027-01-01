@@ -6,6 +6,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import receipt from '../sample-pipeline/remediation-receipts/expression.json';
+import { beforeRootTrims } from './expression-calibration';
 import { adjacentNoteSteps, planDynamicTransitions, summarizeDynamicTransitions } from './render-dynamic-transition';
 import { checkVelocityBankReport, compareVelocityBankReports } from './velocity-bank';
 
@@ -14,6 +16,41 @@ const windows = ['mono', 'stereo', 'attack', 'body'] as const;
 const tolerance = .001; // dB, the existing velocity audit's floating-point allowance
 
 type Manifest = Parameters<typeof planDynamicTransitions>[0];
+type Trims = Readonly<Partial<Record<string, number>>>;
+
+function layerTrims(id: string): Trims | undefined {
+  return receipt.instruments.find(entry => entry.id === id)?.layerTrims?.byNoteAndVelocityDb;
+}
+
+/** At either unblended endpoint only one recording plays. Every measured
+ * level must move by its declared trim, including zero on untouched layers.
+ * This also tests repitched keys, reference sweeps and alternate takes. */
+function checkEndpoints(before: Report, after: Report, bank: Manifest, trims: Trims) {
+  const fields = ['rmsDb', 'stereoRmsDb', 'attackDb', 'bodyDb', 'peakDbfs', 'unityDb', 'unityPeakDbfs'] as const;
+  const measured = new Set<string>();
+  for (const [index, row] of after.rows.entries()) {
+    for (const i of [0, row.points.length - 1]) {
+      const current = row.points[i], previous = before.rows[index].points[i];
+      const layer = bank.samples.find(s => s.note === row.root && (s.velocityMin ?? 0) <= current.velocity &&
+        current.velocity <= (s.velocityMax ?? 127));
+      if (!layer) throw Error('Missing endpoint layer for ' + bank.id + ' at MIDI ' + row.midi);
+      const key = row.root + ':' + (layer.velocityMin ?? 0);
+      const expected = trims[key] ?? 0;
+      measured.add(key);
+      for (const field of fields) {
+        const a = previous[field], b = current[field];
+        if (field === 'bodyDb' && a === null && b === null) continue;
+        if (a === null || b === null || !(Math.abs(b - a - expected) <= tolerance)) {
+          throw Error('Endpoint gain mismatch for ' + bank.id + ' at MIDI ' + row.midi + ', velocity ' +
+            current.velocity + ', layer ' + key + ', ' + field + ', expected change ' + expected + ' dB');
+        }
+      }
+    }
+  }
+  for (const key of Object.keys(trims)) {
+    if (!measured.has(key)) throw Error('Unmeasured layer trim for ' + bank.id + ' at ' + key);
+  }
+}
 
 /** A gain-only adjustment should shift a paired root's unity-level curve
  * by the line between the two endpoint shifts. Filters and resampling
@@ -46,6 +83,8 @@ function checkRootCurves(before: Report, after: Report, bank: Manifest) {
       maxRootDriftDb = Math.max(maxRootDriftDb, drift);
     }
   }
+  const trims = layerTrims(bank.id);
+  if (trims) checkEndpoints(before, after, bank, trims);
   return maxRootDriftDb;
 }
 
@@ -100,7 +139,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   }
   const reports = [];
   for (const id of ids) {
-    const bank: Manifest = JSON.parse(readFileSync(join('public/instruments', id, 'manifest.json'), 'utf8'));
+    if (!layerTrims(id)) throw Error('No layer calibration receipt for ' + id);
+    const text = readFileSync(join('public/instruments', id, 'manifest.json'), 'utf8');
+    // Bind the delivered bank and the reversible layer edits to their hashes.
+    beforeRootTrims(id, text);
+    const bank: Manifest = JSON.parse(text);
     for (const engine of ['native', 'chromium', 'webkit']) {
       for (const rate of [44100, 48000]) {
         const read = (root: string) => {
