@@ -42,7 +42,7 @@ export async function measure(started, trace = {}) {
   document.addEventListener('visibilitychange', () => mark('visibility'));
   await ctx.audioWorklet.addModule('/scripts/background-playback/meter.js');
   const meter = new AudioWorkletNode(ctx, 'playback-meter', {
-    numberOfInputs: 4, numberOfOutputs: 1, outputChannelCount: [1],
+    numberOfInputs: 5, numberOfOutputs: 1, outputChannelCount: [1],
   });
   tracks.forEach(({ id }, i) => {
     engine.trackBusManager.getOrCreateBus(id).getOutputNode().connect(meter, 0, i);
@@ -56,7 +56,18 @@ export async function measure(started, trace = {}) {
   marker.buffer = pulse;
   marker.loop = true;
   marker.connect(meter, 0, 3);
+  // The worklet's currentFrame can repeat even as the signal advances.
+  // Encode a separate sample index on a silent tap using exact binary
+  // fractions. Start on a block boundary before the transport starts.
+  const encoded = ctx.createBuffer(1, rate * 18, rate);
+  const data = encoded.getChannelData(0);
+  for (let i = 0; i < data.length; i++) data[i] = (i + 1) / 4194304;
+  const clock = ctx.createBufferSource();
+  clock.buffer = encoded;
+  clock.connect(meter, 0, 4);
   meter.connect(ctx.destination);
+  trace.clockStart = Math.ceil((ctx.currentTime + .08) * rate / 128) * 128;
+  clock.start(trace.clockStart / rate);
   await wait(250);
   for (const [method, timeIndex] of [['playSample', 2], ['playSampledInstrument', 3]]) {
     const play = engine[method].bind(engine);
@@ -101,5 +112,6 @@ export async function measure(started, trace = {}) {
   const { scheduler: metrics, implementation } = audioMetrics.getSnapshot();
   meter.disconnect();
   marker.stop();
+  clock.stop();
   return Object.assign(trace, { implementation, beats, metrics, blocks });
 }

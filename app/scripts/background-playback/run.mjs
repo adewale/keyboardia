@@ -18,6 +18,21 @@ function verify(trace) {
   assert.deepEqual(events.map(e => e.visibility), ['visible', 'hidden', 'visible', 'visible']);
   assert.equal(events[1].implementation, start, 'Scheduler changed before hiding the window');
   assert.equal(events[2].implementation, implementation, 'Scheduler changed after restoring the window');
+  // A repeated timestamp can describe two different, contiguous audio blocks.
+  // A repeated source block can arrive with perfectly continuous timestamps.
+  const repeat = structuredClone(trace);
+  repeat.blocks[2048][0] = repeat.blocks[2047][0];
+  const timestamp = assessPlayback(repeat);
+  assert.deepEqual(timestamp.faults, ['Incomplete audio clock capture']);
+  assert.equal(timestamp.clock.wrongTimestamps, 1);
+  assert.equal(timestamp.clock.badBlocks, 0);
+  const slip = structuredClone(trace);
+  slip.blocks[2048][6] = slip.blocks[2047][6];
+  slip.blocks[2049][7] = 1;
+  const audio = assessPlayback(slip);
+  assert.deepEqual(audio.faults, ['Discontinuous reference audio']);
+  assert.equal(audio.clock.wrongTimestamps, 0);
+  assert.equal(audio.clock.badBlocks, 2);
   // The signal and dispatch checks must each be able to reject a real trace.
   const damaged = structuredClone(trace);
   damaged.beats[8].peaks[1] = 0;

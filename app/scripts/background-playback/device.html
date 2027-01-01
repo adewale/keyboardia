@@ -70,10 +70,12 @@
         }, trace);
         const markers = trace.beats.filter(b => b.peaks[3] === .5).length;
         trace.assessment = assessPlayback(trace);
+        const { frames, badBlocks, wrongTimestamps } = trace.assessment.clock;
         trace.complete = true;
         status.textContent = [
           trace.calls.length + ' of 64 renderer calls, ' + trace.metrics.droppedNoteCount + ' dropped notes.',
           markers + ' of 32 clock markers. ' + trace.assessment.hiddenBeats + ' complete hidden beats.',
+          frames + ' reference frames, ' + badBlocks + ' faulty blocks, ' + wrongTimestamps + ' timestamp errors.',
           ...(trace.assessment.faults.length ? trace.assessment.faults : ['Continuous playback verified at the audio graph.']),
           'Scheduler · ' + trace.start + ' → ' + trace.implementation,
         ].join('\n');

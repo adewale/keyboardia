@@ -40,8 +40,10 @@ grid (including the 40 ms initial lead), positive dispatch lead on every
 complete hidden beat, uninterrupted capture frames and zero dropped or
 unavailable notes. The first 170 ms of each beat must have peaks above 0.02
 on the kick and mix, above 0.008 on the snare, and a separate 0.5 clock
-pulse. The pre-scheduled pulse bypasses the sequencer and never reaches the
-speakers. These levels apply to this fixture only. An isolated peak could
+pulse. A fifth tap checks a pre-scheduled ramp. Each sample encodes its
+position in that source, independent of the worklet's frame timestamps.
+Both references bypass the sequencer and never reach the speakers.
+These levels apply to this fixture only. An isolated peak could
 be the preceding note's decay, so the test also checks the dispatches.
 
 On Debian 13, Playwright 1.57.0 WebKit build 2227 at 44.1 kHz observed
@@ -87,7 +89,19 @@ If the page stalls, a partial trace remains downloadable after it returns.
 
 The trace includes both clocks, context and page events, transport position,
 lookahead, lateness and drop counters, renderer calls and four block peaks
-in kick, snare, mix, reference order. Compare the wall-clock interval with
+in kick, snare, mix, reference order. The last two values per block are
+the first ramp sample's one-based position and the count of incorrect
+increments within the block. The ramp uses about 3 MiB at 44.1 kHz for
+this diagnostic only.
+
+The checker compares consecutive sample positions with the number of
+frames captured since the ramp began. It separately compares worklet
+timestamps with that count and the scheduled ramp start. Both checks
+must pass. A Chromium 143 foreground trace repeated two frame numbers
+even though all 701,056 ramp samples were contiguous. A timestamp
+failure alone cannot establish missing sound.
+
+Compare the wall-clock interval with
 audio time. A running clock with missing dispatches suggests a scheduling
 gap. A stopped clock suggests suspension. A healthy mix tap cannot prove
 that audio reached an external output. Retain device output evidence

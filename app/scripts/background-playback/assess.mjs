@@ -1,6 +1,6 @@
 // The same grid and signal checks run on the device page and in the GTK audit.
 // A pass is evidence at the graph taps, before the device output route.
-export function assessPlayback({ events, calls, metrics, beats, blocks, rate, trigger }) {
+export function assessPlayback({ events, calls, metrics, beats, blocks, rate, trigger, clockStart }) {
   const begin = events[0];
   const end = events.at(-1);
   const background = trigger !== 'Foreground';
@@ -25,7 +25,20 @@ export function assessPlayback({ events, calls, metrics, beats, blocks, rate, tr
     faults.push('Incomplete note delivery');
   }
   if (missed.length) faults.push('Missing graph signal at beats ' + missed.map(index => index + 1).join(', '));
-  if (!blocks.length || !(blocks[0][0] / rate <= begin?.audio && blocks.at(-1)[0] / rate >= end?.audio - .05)
+  // Count samples independently. Align exactly once, so a bad timestamp
+  // cannot conceal a repeated buffer or move our reference on later blocks.
+  const clock = { frames: 0, badBlocks: 0, wrongTimestamps: 0 };
+  for (const [timestamp, length, , , , , first, invalid] of blocks) {
+    if (!clock.frames && !first) continue;
+    if (first !== clock.frames + 1 || invalid !== 0) clock.badBlocks++;
+    if (timestamp !== clockStart + clock.frames) clock.wrongTimestamps++;
+    clock.frames += length;
+  }
+  if (!clock.frames || clock.badBlocks || !(clockStart / rate <= begin?.audio
+      && (clockStart + clock.frames) / rate >= end?.audio - .05)) {
+    faults.push('Discontinuous reference audio');
+  }
+  if (clock.wrongTimestamps || !blocks.length || !(blocks[0][0] / rate <= begin?.audio && blocks.at(-1)[0] / rate >= end?.audio - .05)
       || blocks.some(([frame], i) => i && frame !== blocks[i - 1][0] + blocks[i - 1][1])) {
     faults.push('Incomplete audio clock capture');
   }
@@ -50,5 +63,5 @@ export function assessPlayback({ events, calls, metrics, beats, blocks, rate, tr
       faults.push('Missing, late or off-grid ' + name);
     }
   }
-  return { hiddenBeats: hidden.length, missed, timingErrors, faults };
+  return { hiddenBeats: hidden.length, missed, timingErrors, clock, faults };
 }
