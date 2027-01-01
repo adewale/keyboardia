@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import receipt from '../sample-pipeline/remediation-receipts/expression.json';
 import type { InstrumentManifest } from '../src/audio/sampled-instrument';
+import { beforeGuitarDynamics } from './guitar-dynamics';
 
 function hash(text: string) {
   return createHash('sha256').update(text).digest('hex');
@@ -17,7 +18,7 @@ export function beforeExpression(id: string, delivered: string): string {
   return revision.baseManifestSha256;
 }
 
-type Layer = { note: number; velocityMin?: number };
+type Layer = { note: number; velocityMin?: number; file?: string };
 
 function layerKey(sample: Layer) {
   return sample.note + ':' + (sample.velocityMin ?? 0);
@@ -32,9 +33,30 @@ export function beforeRootTrims(id: string, text: string, changes = receipt) {
   const layerTrims = revision?.layerTrims;
   const byNoteDb: Partial<Record<number, number>> = rootTrims?.byNoteDb ?? {};
   const byLayerDb: Partial<Record<string, number>> = layerTrims?.byNoteAndVelocityDb ?? {};
-  const trimFor = (sample: Layer) => (byNoteDb[sample.note] ?? 0) + (byLayerDb[layerKey(sample)] ?? 0);
+  const trimFor = (sample: Layer) => id === 'acoustic-guitar' && sample.file?.startsWith('soft-')
+    ? 0 : (byNoteDb[sample.note] ?? 0) + (byLayerDb[layerKey(sample)] ?? 0);
   const bank: InstrumentManifest = JSON.parse(text);
   assert.equal(bank.id, id);
+  // Key balance is a playback stage after the sample-level trims. Keep
+  // the earlier recipe verifiable down to the exact unmodified bytes.
+  if (revision?.beforeKeyBalanceSha256) {
+    assert(bank.keyBalanceDb && bank.playableRange && Object.keys(bank.keyBalanceDb).length);
+    const { min, max } = bank.playableRange;
+    for (const [key, levels] of Object.entries(bank.keyBalanceDb)) {
+      assert(Number.isInteger(+key) && String(+key) === key && +key >= min && +key <= max);
+      assert(Array.isArray(levels) && (levels.length === 2 || levels.length === 3) && levels.every(Number.isFinite));
+      const [initial, body, hard = 0] = levels;
+      // Trims and the hard offset are rounded separately to 1/10000 dB.
+      // A one-unit rounding remainder is clamped to unity by the voice.
+      assert(Math.abs(hard) <= 1.86 && Math.abs(body - initial) <= 2.36 &&
+        [initial, body, initial + hard, body + hard].every(n => n > -3 && Math.round(n * 10000) <= 1),
+      id + ': invalid key balance at MIDI ' + key);
+    }
+    delete bank.keyBalanceDb;
+    assert.equal(hash(JSON.stringify(bank, null, 2) + '\n'), revision.beforeKeyBalanceSha256,
+      id + ': manifest before key balance mismatch');
+  }
+  if (id === 'acoustic-guitar') beforeGuitarDynamics(bank);
   // A layer correction is shared by every alternate take at the same root
   // and velocity. The two hashes also protect the complete take and layer map.
   function reverse(kind: 'layer' | 'root', trims: Partial<Record<string, number>>,

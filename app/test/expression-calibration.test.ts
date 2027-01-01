@@ -44,3 +44,11 @@ it('reverses the same correction on all takes of a velocity layer without touchi
   Object.assign(corrections, { '21:0': -3 });
   expect(() => verifyExpressionCalibration(undefined, changes)).toThrow(/invalid layer trim/);
 });
+
+it('keeps key balance independent of the original recording and layer gains', () => {
+  const changes = structuredClone(receipt);
+  const edited = changes.instruments.find(item => item.id === 'flute')!;
+  expect(edited.beforeKeyBalanceSha256).not.toBe(edited.manifestSha256);
+  edited.beforeKeyBalanceSha256 = edited.manifestSha256;
+  expect(() => verifyExpressionCalibration(undefined, changes)).toThrow(/manifest before key balance/);
+});

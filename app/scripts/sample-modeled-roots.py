@@ -86,6 +86,24 @@ def translate(x, row):
     return result
 
 
+def render_sample(source, path, row):
+    channels = str(row["channels"])
+    ffmpeg = ["ffmpeg", "-v", "error", "-nostdin", "-n"]
+    pcm = subprocess.check_output([
+        *ffmpeg, "-i", str(source), "-ar", str(RATE), "-ac", channels, "-f", "f32le", "-",
+    ])
+    x = np.frombuffer(pcm, "<f4").reshape(-1, int(channels)).astype(float)
+    if source.suffix == ".m4a":
+        x = x[max(0, onset(x) - 8):]
+    result = translate(x, row)
+    path.parent.mkdir(exist_ok=True)
+    subprocess.run([
+        *ffmpeg, "-f", "f32le", "-ar", str(RATE), "-ac", channels, "-i", "-",
+        "-map_metadata", "-1", "-c:a", "libmp3lame", "-b:a", "112k" if channels == "1" else "144k",
+        "-flags:a", "+bitexact", "-fflags", "+bitexact", str(path),
+    ], input=result.astype("<f4").tobytes(), check=True)
+
+
 def rebuild(output):
     receipt = json.loads(RECEIPT.read_text())
     if receipt["sampleRate"] != RATE or receipt["version"] != 1:
@@ -94,22 +112,8 @@ def rebuild(output):
     for row in receipt["samples"]:
         source = Path("public/instruments") / row["id"] / row["source"]
         verify(source, row["sourceSha256"])
-        channels = str(row["channels"])
-        ffmpeg = ["ffmpeg", "-v", "error", "-nostdin", "-n"]
-        pcm = subprocess.check_output([
-            *ffmpeg, "-i", str(source), "-ar", str(RATE), "-ac", channels, "-f", "f32le", "-",
-        ])
-        x = np.frombuffer(pcm, "<f4").reshape(-1, int(channels)).astype(float)
-        if source.suffix == ".m4a":
-            x = x[max(0, onset(x) - 8):]
-        result = translate(x, row)
         path = output / row["id"] / row["file"]
-        path.parent.mkdir(exist_ok=True)
-        subprocess.run([
-            *ffmpeg, "-f", "f32le", "-ar", str(RATE), "-ac", channels, "-i", "-",
-            "-map_metadata", "-1", "-c:a", "libmp3lame", "-b:a", "112k" if channels == "1" else "144k",
-            "-flags:a", "+bitexact", "-fflags", "+bitexact", str(path),
-        ], input=result.astype("<f4").tobytes(), check=True)
+        render_sample(source, path, row)
         verify(path, row["deliverySha256"])
     print(f"Rebuilt and verified {len(receipt['samples'])} recordings")
 

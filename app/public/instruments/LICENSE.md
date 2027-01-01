@@ -15,7 +15,7 @@ from Public Domain to CC0 to permissive free-use terms.
 | 808 Kick (`808-kick`) | [TR-808 by Michael Fischer (1994), CC0 repackage (bd8/BD5050.WAV)](https://github.com/tidalcycles/sounds-tr808-fischer) | CC0 1.0 Universal (Public Domain) |
 | 808 Snare (`808-snare`) | [TR-808 by Michael Fischer (1994), CC0 repackage (sd8/SD5050.WAV)](https://github.com/tidalcycles/sounds-tr808-fischer) | CC0 1.0 Universal (Public Domain) |
 | Crash Cymbal (`acoustic-crash`) | [Virtuosity Drums by Versilian Studios & Karoryfer Samples (mid mic)](https://github.com/sfzinstruments/virtuosity_drums) | CC0 1.0 Universal (Public Domain) |
-| Acoustic Guitar (`acoustic-guitar`) | [Discord GM Bank - Martin HD28 Steel String (Jeff Learman)](https://github.com/sfzinstruments/Discord-SFZ-GM-Bank) | CC0 1.0 Universal (Public Domain) |
+| Acoustic Guitar (`acoustic-guitar`) | [Martin HD28 Steel String (Jeff Learman) and Meta Steel Guitar](https://github.com/sfzinstruments/Discord-SFZ-GM-Bank) | CC0 1.0 Universal (Public Domain) |
 | Acoustic Hi-Hat (Closed) (`acoustic-hihat-closed`) | [Virtuosity Drums by Versilian Studios & Karoryfer Samples (mid mic)](https://github.com/sfzinstruments/virtuosity_drums) | CC0 1.0 Universal (Public Domain) |
 | Acoustic Hi-Hat (Open) (`acoustic-hihat-open`) | [Virtuosity Drums by Versilian Studios & Karoryfer Samples (mid mic)](https://github.com/sfzinstruments/virtuosity_drums) | CC0 1.0 Universal (Public Domain) |
 | Acoustic Kick (`acoustic-kick`) | [Virtuosity Drums by Versilian Studios & Karoryfer Samples (mid mic)](https://github.com/sfzinstruments/virtuosity_drums) | CC0 1.0 Universal (Public Domain) |
@@ -47,11 +47,11 @@ from Public Domain to CC0 to permissive free-use terms.
 - **License:** CC0 1.0 Universal (Public Domain)
 - **Used by:** `hammond-organ`
 
-### Discord GM Bank - Martin HD28 Steel String (Jeff Learman)
+### Martin HD28 Steel String (Jeff Learman) and Meta Steel Guitar
 
 - **URL:** https://github.com/sfzinstruments/Discord-SFZ-GM-Bank
 - **License:** CC0 1.0 Universal (Public Domain)
-- **Keyboardia adaptation:** Modeled root 37 (MIDI) use spectral translation of the original recordings.
+- **Keyboardia adaptation:** Soft steel-string takes from [Meta Open Sound](https://github.com/facebookincubator/Meta-open-sound/releases/tag/meta-steel-guitar-v1.0.1) are trimmed, tuned and level-matched. Both MIDI 37 layers use spectral translation of E2.
 - **Used by:** `acoustic-guitar`
 
 ### jSteelDrum v2 by Jack Learman (hand-made Trinidad steel pan)

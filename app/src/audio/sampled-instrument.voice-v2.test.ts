@@ -398,3 +398,32 @@ describe('ManagedSampleVoice real Web Audio contract', () => {
     expect(voice.state).toBe('complete');
   });
 });
+
+describe('balance at the requested key', () => {
+  it.each([[32, 0], [72, -.5], [112, -1]])('shapes both layers once at velocity %i', async (velocity, delta) => {
+    const { context, instrument } = await loadedInstrument({
+      samples: [
+        { note: 60, velocityMax: 72, file: 'soft.wav' },
+        { note: 60, velocityMin: 73, file: 'loud.wav' },
+      ],
+      velocityCrossfade: 16,
+      keyBalanceDb: { 61: [-1, -.25, -1] },
+    });
+    const voice = instrument.playVoice({ id: 'balanced', midiNote: 61, time: 2, mode: 'gate', velocity });
+    expect(voice).not.toBeNull();
+    const trim = context.createdGains[0];
+    const onset = 10 ** ((-1 + delta) / 20);
+    const tail = 10 ** ((-.25 + delta) / 20);
+    expect(trim.gain.eventsOfType('setValueAtTime')).toEqual([
+      { type: 'setValueAtTime', time: 2, value: onset },
+      { type: 'setValueAtTime', time: 2.075, value: onset },
+    ]);
+    expect(trim.gain.eventsOfType('linearRampToValueAtTime')).toEqual([
+      { type: 'linearRampToValueAtTime', time: 2.175, value: tail },
+    ]);
+    expect(context.createdGains.slice(1)).toHaveLength(velocity === 72 ? 2 : 1);
+    for (const layer of context.createdGains.slice(1)) expect(layer.connectedTo).toContain(trim);
+    instrument.playVoice({ id: 'unmodified', midiNote: 60, time: 3, mode: 'gate', velocity: 127 });
+    expect(context.createdGains).toHaveLength(velocity === 72 ? 4 : 3);
+  });
+});

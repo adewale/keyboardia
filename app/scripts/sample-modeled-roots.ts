@@ -5,6 +5,7 @@ import sax from '../sample-pipeline/remediation-receipts/sax-roots.json';
 import coverage from '../sample-pipeline/remediation-receipts/coverage.json';
 import modeled from '../sample-pipeline/remediation-receipts/modeled-roots.json';
 import dynamics from '../sample-pipeline/remediation-receipts/recorded-dynamics.json';
+import guitar from '../sample-pipeline/guitar-dynamics.json';
 import piano from '../sample-pipeline/piano-roots.json';
 import { sha256File } from './sample-quality-baseline-core';
 import { beforeExpression, verifyExpressionCalibration } from './expression-calibration';
@@ -19,6 +20,11 @@ export function beforeCoverage(id: string, manifestSha256: string): string {
 
 export function coverageAdditions(id: string) {
   if (id === sax.id) return sax.samples;
+  if (id === guitar.id) return [
+    ...modeled.samples.filter(row => row.id === id),
+    ...guitar.samples,
+    guitar.modeled,
+  ];
   if (id === 'piano') return piano.samples.map(({file, note, outputSha256}) =>
     ({file, note, deliverySha256: outputSha256}));
   return dynamics.libraries.find(i => i.id === id)?.deliveries ?? modeled.samples.filter(i => i.id === id);
@@ -46,7 +52,12 @@ export function verifyModeledRoots(): void {
       samples: { note: number; file: string }[];
     };
     const additions = coverageAdditions(id);
-    assert.deepEqual(additions.map(s => s.file).sort(), added, id + ': coverage roster mismatch');
+    // The original coverage receipt predates the guitar's soft layer.
+    // Keep that historical roster intact and check the later additions too.
+    const expected = id === guitar.id
+      ? [...added, ...guitar.samples.map(row => row.file), guitar.modeled.file].sort()
+      : added;
+    assert.deepEqual(additions.map(s => s.file).sort(), expected, id + ': coverage roster mismatch');
     for (const { note, file, deliverySha256 } of additions) {
       assert.equal(path.basename(file), file);
       assert(!seen.has(deliverySha256), id + ': repeated delivery ' + file);
@@ -54,7 +65,7 @@ export function verifyModeledRoots(): void {
       assert.equal(sha256File(path.join(directory, file)), deliverySha256, id + '/' + file);
       assert.equal(samples.filter(s => s.note === note && s.file === file).length, 1, id + ': wrong root ' + file);
     }
-    for (const {source, sourceNote, sourceSha256} of modeled.samples.filter(s => s.id === id)) {
+    for (const {source, sourceNote, sourceSha256} of [...modeled.samples, guitar.modeled].filter(s => s.id === id)) {
       assert(!added.includes(source) && samples.some(s => s.note === sourceNote && s.file === source),
         id + ': missing original recording ' + source);
       assert.equal(sha256File(path.join(directory, source)), sourceSha256);

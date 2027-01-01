@@ -5,7 +5,7 @@
  * comparisons check new peak crossings outside the bypass pair unless
  * --check explicitly requests the absolute 0 dBFS gate for all strikes.
  * Use --midi N with one explicit ID to isolate a key and all its layer pairs.
- * Use --full-velocity with explicit single-layer banks to render all 127 attacks.
+ * Use --full-velocity on single-layer banks or paired single takes to render all 127 attacks.
  * Measure all local banks by default. Use one output directory per run.
  * Check the actual note gain and stereo pair. The stricter saxophone gate also
  * tests the attack and sustained body independently of sequencer volume.
@@ -31,10 +31,17 @@ const ARC_LIMIT_RADIANS = .05;
 // crossfade arc. Check every local angular step instead of its total path.
 function invalidSweep(report: Report, row: Report['rows'][number]) {
   if (report.summary.fullVelocity) {
+    const fade = row.fade;
+    if (fade && !(Number.isInteger(fade.first) && Number.isInteger(fade.last)
+        && fade.first >= 1 && fade.first < fade.last && fade.last <= 127
+        && fade.excessRadians >= 0 && fade.excessRadians < ARC_LIMIT_RADIANS
+        && fade.minOutsideCorrelation <= 1 + 1e-10 && fade.minOutsideCorrelation > Math.cos(ARC_LIMIT_RADIANS))) {
+      return true;
+    }
     return row.split !== null || row.points.length !== 127 ||
       row.points.some((point, index) => point.velocity !== index + 1) ||
       !Number.isFinite(row.minAdjacentCorrelation) || row.minAdjacentCorrelation > 1 + 1e-10 ||
-      row.minAdjacentCorrelation <= Math.cos(ARC_LIMIT_RADIANS);
+      row.minAdjacentCorrelation <= (fade ? 0 : Math.cos(ARC_LIMIT_RADIANS));
   }
   return !Number.isFinite(row.angularExcessRadians) ||
     row.angularExcessRadians < 0 || row.angularExcessRadians >= ARC_LIMIT_RADIANS;

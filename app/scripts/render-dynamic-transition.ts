@@ -46,6 +46,9 @@ interface Sweep {
 }
 
 interface Row extends Omit<Sweep, 'first' | 'ids'> {
+  /** Dense sweeps of a single pair need distinct tests for the crossfade
+   * itself and for the changing low-pass filter outside the crossfade. */
+  fade?: { first: number; last: number; excessRadians: number; minOutsideCorrelation: number };
   correlation: number;
   minAdjacentCorrelation: number;
   angularExcessRadians: number;
@@ -206,7 +209,16 @@ export function planDynamicTransitions(manifest: InstrumentManifest, onlyMidi?: 
     }
     const zones = [...layers.values()].sort((a, b) => a.min - b.min);
     if (zones[0].min > 1 || zones.at(-1)!.max !== 127) throw Error('Incomplete velocity map at MIDI ' + midi);
-    if (fullVelocity && zones.length !== 1) throw Error('Full velocity requires a single layer at MIDI ' + midi);
+    if (fullVelocity && zones.length !== 1) {
+      if (zones.length !== 2 || manifest.velocityBlend !== 'paired' || !width ||
+          zones.some(z => z.variants !== 1) || zones[1].min !== zones[0].max + 1 ||
+          zones[0].max <= width / 2 || zones[1].min + width / 2 > 127) {
+        throw Error('Full velocity requires a single layer or two paired single takes at MIDI ' + midi);
+      }
+      const [pair] = variantPairs(midi, zones[0], zones[1], 127);
+      plan.push({ midi, root, split: null, first: 1, variant: 0, ...pair });
+      continue;
+    }
     if (zones.length === 1) singleLayers.set(midi, { root, layer: zones[0] });
     for (let i = 0; i < Math.max(1, zones.length - 1); i++) {
       const lower = zones[i], upper = zones[i + 1] ?? lower;
@@ -408,6 +420,9 @@ export async function renderDynamicTransitions(
       sweep, voiceId, velocity: sweep.first + i,
     })));
     let arc = new VelocityArc();
+    let transition: VelocityArc | undefined;
+    let previous: Float32Array | undefined;
+    let outside = 1;
     let points: Strike[] = [];
     for (let start = 0; start < strikes.length; start += batchSize) {
       const batch = strikes.slice(start, start + batchSize);
@@ -461,6 +476,17 @@ export async function renderDynamicTransitions(
           verifyOfflineChannel(right, witness, voiceId, 1);
         }
         const { point, pcm } = measure(left, right, velocity, sampleRate, playbackNote !== undefined);
+        const lower = fullVelocity && manifest.velocityBlend === 'paired'
+          ? manifest.samples.find(s => s.note === sweep.root && (s.velocityMin ?? 0) <= 1)?.velocityMax
+          : undefined;
+        const width = manifest.velocityCrossfade ?? 0;
+        const first = Math.floor((lower ?? 127) + .5 - width / 2);
+        const last = Math.ceil((lower ?? 127) + .5 + width / 2);
+        if (lower !== undefined && lower < 127) {
+          if (velocity >= first && velocity <= last) (transition ??= new VelocityArc()).add(velocity, pcm);
+          if (previous && (velocity <= first || velocity > last)) outside = Math.min(outside, correlation(previous, pcm));
+          previous = pcm;
+        }
         arc.add(velocity, pcm);
         points.push(point);
         if (points.length === sweep.ids.length) {
@@ -469,10 +495,15 @@ export async function renderDynamicTransitions(
             ...(sweep.neighborReference ? { neighborReference: true as const } : {}),
             lowerVariant: sweep.lowerVariant, upperVariant: sweep.upperVariant,
             points, ...arc.metrics(),
+            ...(transition && { fade: { first, last, excessRadians: transition.metrics().angularExcessRadians,
+              minOutsideCorrelation: outside } }),
             levelRatio: 10 ** ((point.unityDb - points[0].unityDb) / 20),
           });
           points = [];
           arc = new VelocityArc();
+          transition = undefined;
+          previous = undefined;
+          outside = 1;
         }
       }
     }

@@ -52,7 +52,9 @@ it('exposes shortfalls hidden by the median and produces the same counts for the
     const root = 'public/instruments';
     return measureVelocityCoverage(JSON.parse(readFileSync(join(root, id, 'manifest.json'), 'utf8')), root);
   }
-  expect(bank('acoustic-guitar').underTargetRoots).toHaveLength(16);
+  expect(bank('acoustic-guitar')).toMatchObject({
+    rootCount: 16, minLayers: 2, maxLayers: 2, underTargetRoots: [], reusedVelocityBands: 0,
+  });
   expect(bank('kalimba').underTargetRoots).toHaveLength(12);
   expect(bank('flute').underTargetRoots).toEqual([96]);
   expect(bank('french-horn').underTargetRoots).toEqual([74, 77]);

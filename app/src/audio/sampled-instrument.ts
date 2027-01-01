@@ -242,6 +242,9 @@ export interface InstrumentManifest {
    * dynamics once already — see commit 747c90f).
    */
   gainDb?: number;
+  /** Per played MIDI key, after layer blending and filtering. Values in dB
+   * are the attack and body trims and an optional shared hard-strike offset. */
+  keyBalanceDb?: Partial<Record<number, [number, number, number?]>>;
   /** Shared non-destructive decode-onset trim (for codec encoder delay). */
   startOffset?: number;
   /**
@@ -1181,15 +1184,30 @@ export class SampledInstrument {
       adjustedMidiNote,
       adjustedMidiNote,
     );
+    // A single recorded root can sound very different across its pitch
+    // range. Correct the played key, never a temporary fallback sample.
+    // Keep the two takes on the same curve, including during a crossfade.
+    const levels = calibrationNote === undefined ? undefined : this.manifest.keyBalanceDb?.[calibrationNote];
+    let balance: GainNode | undefined;
+    if (levels) {
+      const [attack, body, hard = 0] = levels;
+      const delta = hard * Math.max(0, Math.min(1, (velocity - 32) / 80));
+      const initial = dbToGain(Math.min(0, attack + delta));
+      balance = this.audioContext.createGain();
+      balance.gain.setValueAtTime(initial, startTime);
+      balance.gain.setValueAtTime(initial, startTime + .075);
+      balance.gain.linearRampToValueAtTime(dbToGain(Math.min(0, body + delta)), startTime + .175);
+      balance.connect(dest);
+    }
     let velocityFilter: BiquadFilterNode | null = null;
     if (velocityCutoffHz !== null) {
       velocityFilter = this.audioContext.createBiquadFilter();
       velocityFilter.type = 'lowpass';
       velocityFilter.frequency.value = velocityCutoffHz;
       velocityFilter.Q.value = VELOCITY_FILTER_Q;
-      velocityFilter.connect(dest);
+      velocityFilter.connect(balance ?? dest);
     }
-    const voiceDestination = velocityFilter ?? dest;
+    const voiceDestination = velocityFilter ?? balance ?? dest;
     const chokeGroup = this.manifest.chokeGroup;
     const voice = new ManagedSampleVoice({
       id: options.id,
@@ -1209,6 +1227,7 @@ export class SampledInstrument {
       ),
       onComplete: () => {
         velocityFilter?.disconnect();
+        balance?.disconnect();
         if (this.activeVoices.get(options.id)?.voice === voice) this.activeVoices.delete(options.id);
         if (chokeGroup !== undefined) this.chokeRegistry.remove(chokeGroup, voice);
       },

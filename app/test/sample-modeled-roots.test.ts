@@ -3,6 +3,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { beforeRootTrims } from '../scripts/expression-calibration';
+import guitar from '../sample-pipeline/guitar-dynamics.json';
 import receipt from '../sample-pipeline/remediation-receipts/modeled-roots.json';
 import { verifyModeledRoots } from '../scripts/sample-modeled-roots';
 import { sha256File } from '../scripts/sample-quality-baseline-core';
@@ -10,6 +11,8 @@ import { analyzeDecodedSampleWithMono, classifySampleIssues } from '../scripts/s
 import { trackRoot } from '../scripts/sample-tuning-spectrum';
 import { hasCodecPriming, compensatedSampleStartOffset, measureDecodedLeadingSilenceSeconds } from '../src/audio/sample-onset';
 import { requireOfflineAudio } from '../src/test/session-render';
+
+const modeled = [...receipt.samples, guitar.modeled];
 
 interface Mapping {
   file: string;
@@ -45,14 +48,15 @@ function energySpan(pcm: Float32Array) {
 it('preserves every velocity and round-robin slot at each new root', () => {
   verifyModeledRoots();
   expect(receipt.samples).toHaveLength(33);
-  const hashes = new Set(receipt.samples.map(row => row.sourceSha256));
-  expect(hashes.size).toBe(33);
-  for (const row of receipt.samples) {
+  expect(modeled).toHaveLength(34);
+  const hashes = new Set(modeled.map(row => row.sourceSha256));
+  expect(hashes.size).toBe(34);
+  for (const row of modeled) {
     const { id, file, note, source, sourceNote } = row;
     const { samples } = manifest(id);
     const current = samples.filter(s => s.note === note);
     const previous = samples.filter(s => s.note === sourceNote);
-    const group = receipt.samples.filter(s => s.id === id && s.note === note);
+    const group = modeled.filter(s => s.id === id && s.note === note);
     expect(group.map(s => s.source).sort()).toEqual(previous.map(s => s.file).sort());
     expect(group.map(s => s.file).sort()).toEqual(current.map(s => s.file).sort());
     const donor = previous.find(s => s.file === source)!;
@@ -72,7 +76,7 @@ it('preserves every velocity and round-robin slot at each new root', () => {
 });
 
 describe.each([44100, 48000])('spectral extensions at %i Hz', rate => {
-  it.each(receipt.samples)('$id/$file preserves the strike at its new pitch', async row => {
+  it.each(modeled)('$id/$file preserves the strike at its new pitch', async row => {
     const { id, note, file, source } = row;
     const { samples, maxAdaptiveCodecDelay } = manifest(id);
     const { OfflineAudioContext } = await requireOfflineAudio();

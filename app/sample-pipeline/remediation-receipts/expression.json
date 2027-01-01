@@ -14,7 +14,7 @@
     {
       "id": "acoustic-guitar",
       "baseManifestSha256": "61d7d1672bdb4b36286f60cd6ebb44df341cddba64af85b9c7626c14c5c66744",
-      "manifestSha256": "403b922d67d07e2461b6233bd331d66889d49d8a23fc88cebfaad2b0b6802076",
+      "manifestSha256": "51309656cafae6fcf1ed8fa7b8cffa7452cbfc3e19fea3e8b6d463d56d77709b",
       "previousWidth": null,
       "width": null,
       "gains": [
@@ -48,7 +48,8 @@
           "80": 1,
           "83": 0.15
         }
-      }
+      },
+      "beforeKeyBalanceSha256": "c74083ec7691212142d01a5b48a632ff95a9d6d17f70f06dda487154d8771dc1"
     },
     {
       "id": "acoustic-hihat-closed",
@@ -101,7 +102,7 @@
     {
       "id": "clarinet",
       "baseManifestSha256": "6b1f78cdb042a85f2329ce841f5726c1f3889e5e31a7fdf7cae3595a7e8c52b6",
-      "manifestSha256": "acd4df59063399eb1494c96c3bcfe2ec987d071337456cf22a8ce15d55896bf3",
+      "manifestSha256": "d2399afdaf7d67bc7a6a221faa0083019c62aeeecbe898d741ad2c7eb4612a89",
       "previousWidth": 8,
       "width": 9,
       "gains": [
@@ -162,7 +163,8 @@
           "89:56": -0.185,
           "89:95": 0.042
         }
-      }
+      },
+      "beforeKeyBalanceSha256": "acd4df59063399eb1494c96c3bcfe2ec987d071337456cf22a8ce15d55896bf3"
     },
     {
       "id": "clean-guitar",
@@ -175,7 +177,7 @@
     {
       "id": "finger-bass",
       "baseManifestSha256": "3c7965468b24c0d7791516c403f10b921884c9cf933cc2f54bfa3911f79617d0",
-      "manifestSha256": "56ecc3b33ca82f0df6cddcd061e71bfc23d87bb7559fc1d5dfcb96119b018a73",
+      "manifestSha256": "3e7e3bd673aad90a3621f6d55e60d1ec782e98d619fa145857dee111fd270864",
       "previousWidth": 4,
       "width": 10,
       "gains": [],
@@ -243,12 +245,13 @@
           "63:65": -0.224,
           "63:97": 0.309
         }
-      }
+      },
+      "beforeKeyBalanceSha256": "56ecc3b33ca82f0df6cddcd061e71bfc23d87bb7559fc1d5dfcb96119b018a73"
     },
     {
       "id": "flute",
       "baseManifestSha256": "8067baa92883dde3dfc044077d349e4c8c32e9ecdd651adf6ce56d21c28c2bd6",
-      "manifestSha256": "b3ba5912f13110515f128b82e612e8c85d6d1a0be8bb1761e876db0d86ed0db4",
+      "manifestSha256": "2814e59230e0caa7477958767e10ac3a198cbd68b66b22bf580d1f9af72c2a79",
       "previousWidth": 8,
       "width": 24,
       "gains": [
@@ -290,12 +293,13 @@
           "84:77": 0.007,
           "96:0": -0.069
         }
-      }
+      },
+      "beforeKeyBalanceSha256": "b3ba5912f13110515f128b82e612e8c85d6d1a0be8bb1761e876db0d86ed0db4"
     },
     {
       "id": "french-horn",
       "baseManifestSha256": "ed91120643337b0f1db4cae4845a98843e21514d03fc139b1640dd14c3e16fd4",
-      "manifestSha256": "57ba3c025b2fb5b81a1f2cd2f07bf487f24fd915ad95f64a3a36bb8bda3e775d",
+      "manifestSha256": "20774b71a9124a78baf8e4d9769247ed470b7033e00d802403f19b5a75e41abf",
       "previousWidth": 8,
       "width": 18,
       "gains": [],
@@ -326,7 +330,8 @@
           "74:0": -0.148,
           "77:0": -0.148
         }
-      }
+      },
+      "beforeKeyBalanceSha256": "57ba3c025b2fb5b81a1f2cd2f07bf487f24fd915ad95f64a3a36bb8bda3e775d"
     },
     {
       "id": "harp",
@@ -375,7 +380,7 @@
     {
       "id": "kalimba",
       "baseManifestSha256": "4f4ac68b7bd605915eb4bf324aed9a2e4d71318c4c46f0a4d114e242b7d5d9bf",
-      "manifestSha256": "52cbc7de9329826ad9301317727ae6c1b6514de5359388cb10cf6cce910c513c",
+      "manifestSha256": "4c0903e50b8d3a68b1558844f1270defb512eef29267a17cc59a6d73bc27fec4",
       "previousWidth": null,
       "width": null,
       "gains": [
@@ -426,12 +431,13 @@
           "78": -1.6,
           "84": -0.5
         }
-      }
+      },
+      "beforeKeyBalanceSha256": "52cbc7de9329826ad9301317727ae6c1b6514de5359388cb10cf6cce910c513c"
     },
     {
       "id": "marimba",
       "baseManifestSha256": "f29bfdf8134fda058ac1f0bf29fcc139cb1197bcc156f695150d63202ecdda72",
-      "manifestSha256": "01463460a4d4b20f91655c64bb4d3dacdad3aa225717893274715ed16820620f",
+      "manifestSha256": "24262c64801016bb6e4a4c9ddd562b2072e7d65ddcab6b435e62d4630bd87a26",
       "previousWidth": 8,
       "width": 14,
       "gains": [
@@ -479,12 +485,13 @@
           "96:51": 0.121,
           "96:101": 0.121
         }
-      }
+      },
+      "beforeKeyBalanceSha256": "01463460a4d4b20f91655c64bb4d3dacdad3aa225717893274715ed16820620f"
     },
     {
       "id": "piano",
       "baseManifestSha256": "94862e42877a98f07f75db3a209f90444d0d81b83054dcbbc42c34a863eef7c4",
-      "manifestSha256": "dd2e7b0e61cf4ac40a348f6cfee3c1c1f5ffbce370b2237938118f0129e2cdbe",
+      "manifestSha256": "b0c41c1285d70e065940f4ef6260b1ab1ba0ad7000d7179e50bdc76e1f66ee76",
       "previousWidth": 8,
       "width": 20,
       "gains": [],
@@ -520,12 +527,13 @@
           "75:51": -0.839,
           "75:101": 0.211
         }
-      }
+      },
+      "beforeKeyBalanceSha256": "dd2e7b0e61cf4ac40a348f6cfee3c1c1f5ffbce370b2237938118f0129e2cdbe"
     },
     {
       "id": "slap-bass",
       "baseManifestSha256": "439ff7a4ab16bef93b0f8e8786fd4886b7d93be41f03d4e5a39488f3a07be787",
-      "manifestSha256": "34eb0b68a5d9b1f3297c2f96a6cf993f83dca739fc8c5394486ef00ccaed4dea",
+      "manifestSha256": "af555e7879431184cf3bb3abde1ba339a6081f1779b3f3204a697c1808aff840",
       "previousWidth": 4,
       "width": 24,
       "gains": [],
@@ -547,7 +555,8 @@
           "69:0": -1.581,
           "69:61": -0.435
         }
-      }
+      },
+      "beforeKeyBalanceSha256": "34eb0b68a5d9b1f3297c2f96a6cf993f83dca739fc8c5394486ef00ccaed4dea"
     },
     {
       "id": "steel-drums",
@@ -560,7 +569,7 @@
     {
       "id": "string-section",
       "baseManifestSha256": "15f7a755110a57ec196cfb2cb5e555eaf0075db4ac98253f60f2e813ba6a2a10",
-      "manifestSha256": "b51daed9a1eff07e9ad45750f69003080ef623dedbd0e3e5168240760f69c68c",
+      "manifestSha256": "895ddbd6f9dc2243c5c63987de1baa5e230988f3f6440f2576581f26b78142b0",
       "previousWidth": 4,
       "width": 26,
       "gains": [],
@@ -601,7 +610,8 @@
           "86:0": 0.214,
           "86:76": 0.446
         }
-      }
+      },
+      "beforeKeyBalanceSha256": "b51daed9a1eff07e9ad45750f69003080ef623dedbd0e3e5168240760f69c68c"
     },
     {
       "id": "vibraphone",
