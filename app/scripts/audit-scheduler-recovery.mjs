@@ -95,16 +95,35 @@ async function installProbe(mode) {
     return play(...args);
   };
   let anchors = 0;
+  // Preserve partial evidence when the page-side promise rejects before verify().
+  // Wall time includes intentional parking. Only the audio clock should pause.
+  const progress = [];
+  const mark = phase => progress.push({
+    phase, wallMs: performance.now(), audioSec: stamp(),
+    context: engine.getAudioContext()?.state, visibility: document.visibilityState,
+    scheduler: implementation(), playing: transport.scheduler.isPlaying(),
+    anchors, requests: requests.length, calls: calls.length, steps: steps.length, beats: beats.length,
+  });
+  window.auditSnapshot = () => {
+    mark('failure');
+    return { progress, requests, calls, steps, beats, loads };
+  };
   window.captureRequest = ({ noteId, when, trackId }, now) => {
-    requests.push({ id: noteId, when, earliest: now + policy.minimumLead, scheduler: implementation() });
+    requests.push({ id: noteId, when, wallMs: performance.now(), audioSec: now, earliest: now + policy.minimumLead, scheduler: implementation() });
     if (trackId === 'anchor') anchors++;
   };
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
   async function reach(count) {
     // Drive edits by observed progress, not wall time on a busy runner.
     const deadline = performance.now() + 8000;
+    let sampleAt = performance.now() + 1000;
+    mark('waiting for ' + count);
     while (anchors < count) {
       if (performance.now() > deadline) throw new Error('Playback stalled after ' + anchors + ' steps');
+      if (performance.now() >= sampleAt) {
+        mark('still waiting for ' + count);
+        sampleAt = performance.now() + 1000;
+      }
       await wait(10);
     }
     return anchors;
@@ -115,6 +134,9 @@ async function installProbe(mode) {
       if (!await engine.prepareForPlayback(state.tracks)) throw new Error('Audio not ready');
       await engine.initializeTone();
       const initial = implementation();
+      const context = engine.getAudioContext();
+      context.addEventListener('statechange', () => mark('statechange'));
+      mark('starting');
       const before = stamp();
       transport.scheduler.start(() => state, 1000);
       const after = stamp();
@@ -122,17 +144,19 @@ async function installProbe(mode) {
       // Inject the page events, then observe a real suspension of the browser
       // clock. The interval oracle below also spans this wall-clock gap.
       await reach(6);
-      const context = engine.getAudioContext();
       const freeze = mode === 'regular';
       const transition = entering => {
         if (freeze) document.dispatchEvent(new Event(entering ? 'freeze' : 'resume'));
         else window.dispatchEvent(new PageTransitionEvent(entering ? 'pagehide' : 'pageshow', { persisted: true }));
       };
+      mark(freeze ? 'freeze' : 'pagehide');
       transition(true);
       await wait(100);
       const parked = { time: stamp(), state: context.state, notes: calls.length };
+      mark('parked');
       await wait(250);
       const held = { time: stamp(), state: context.state, notes: calls.length };
+      mark(freeze ? 'resume' : 'pageshow');
       transition(false);
       const muted = await reach(7);
       state = { ...state, tempo: 90, tracks: [anchor, { ...probe, muted: true }] };
@@ -149,7 +173,7 @@ async function installProbe(mode) {
       await wait(200);
       await engine.shutdown();
       return { loads, initial, active, playing, disposed: implementation(), synchronous, before, after,
-        parked, held, muted, restored, requests, calls, steps, beats, stopped };
+        parked, held, muted, restored, requests, calls, steps, beats, stopped, progress };
     })();
   };
 }
@@ -213,18 +237,24 @@ try {
       for (const mode of ['regular', 'module-error', 'processor-error']) {
         const page = await browser.newPage();
         const errors = [];
+        const warnings = [];
         page.on('pageerror', error => errors.push(error.message));
-        await page.goto(server.resolvedUrls.local[0] + 'audit');
-        await page.evaluate(installProbe, mode);
-        await page.click('button');
-        await page.waitForFunction(() => window.result.then(() => true));
-        const data = await page.evaluate(() => window.result);
-        await page.close();
+        page.on('console', message => {
+          if (['warning', 'error'].includes(message.type())) warnings.push(message.text());
+        });
+        let data;
         try {
+          await page.goto(server.resolvedUrls.local[0] + 'audit');
+          await page.evaluate(installProbe, mode);
+          await page.click('button');
+          await page.waitForFunction(() => window.result.then(() => true));
+          data = await page.evaluate(() => window.result);
+          await page.close();
           assert.deepEqual(errors, []);
           verify(mode, data);
         } catch (error) {
-          console.error(type.name(), mode, JSON.stringify(data));
+          const snapshot = data ?? await page.evaluate(() => window.auditSnapshot?.()).catch(() => null);
+          console.error(type.name(), mode, JSON.stringify({ ...snapshot, errors, warnings }));
           throw error;
         }
         console.log(type.name(), mode, data.initial, '→', data.active, data.calls.length, 'notes verified');
