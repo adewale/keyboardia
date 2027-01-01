@@ -2,7 +2,9 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { requireOfflineAudio } from '../src/test/session-render';
-import { analyzeDecodedSampleWithMono } from '../scripts/sample-quality-core';
+import { analyzeDecodedSample, analyzeDecodedSampleWithMono } from '../scripts/sample-quality-core';
+import { beforeRootTrims } from '../scripts/expression-calibration';
+import { renderSampleGain } from './render-sample-gain';
 import { limitCorrection, trackRoot } from '../scripts/sample-tuning-spectrum';
 import { checkTuning, renderCorrection } from '../scripts/sample-tuning-check';
 import takes from '../sample-pipeline/remediation-receipts/take-exchanges.json';
@@ -21,7 +23,9 @@ describe.each([44100, 48000])('delivered take exchanges at %i Hz', rate => {
     const { OfflineAudioContext } = await requireOfflineAudio();
     const decoder = new OfflineAudioContext(1, 1, rate);
     const folder = join('public/instruments', id);
-    const { samples } = JSON.parse(readFileSync(join(folder, 'manifest.json'), 'utf8')) as { samples: Mapping[] };
+    const text = readFileSync(join(folder, 'manifest.json'), 'utf8');
+    const { bank, byNoteDb } = beforeRootTrims(id, text);
+    const { samples } = JSON.parse(text) as { samples: Mapping[] };
     const selected = samples.filter(s => s.file === replacement);
     expect(selected).toHaveLength(1);
     const { note, gainDb = 0, tuneCents = 0 } = selected[0];
@@ -33,11 +37,17 @@ describe.each([44100, 48000])('delivered take exchanges at %i Hz', rate => {
       );
       const windows = trackRoot(mono, rate, note);
       expect(windows).toHaveLength(3);
-      return { windows: windows!, level: metrics.activeRmsDb + gain, pitch: metrics.pitch };
+      return { windows: windows!, level: metrics.activeRmsDb + gain, pitch: metrics.pitch, rendered };
     };
     const old = await observe(join('sample-pipeline/enrichment/unshipped-delivery', id, previous), previousGainDb, 0);
-    const delivered = await observe(join(folder, replacement), gainDb, tuneCents);
+    const exchanged = bank.samples.find(s => s.file === replacement)!;
+    const delivered = await observe(join(folder, replacement), exchanged.gainDb ?? 0, tuneCents);
     expect(Math.abs(delivered.level - old.level)).toBeLessThan(0.1);
+    const played = analyzeDecodedSample(
+      { instrumentId: id, instrumentName: id, file: replacement, pitched: false, note },
+      await renderSampleGain(delivered.rendered, gainDb),
+    );
+    expect(played.activeRmsDb - delivered.level).toBeCloseTo(byNoteDb[note] ?? 0, 3);
     expect(delivered.pitch.confidence).toBeGreaterThanOrEqual(0.65);
     expect(Math.abs(delivered.pitch.rawCents ?? Infinity)).toBeLessThanOrEqual(10);
     for (const [i, { cents }] of delivered.windows.entries()) {

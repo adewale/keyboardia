@@ -6,17 +6,10 @@ import { describe, expect, it } from 'vitest';
 import { hasCodecPriming, compensatedSampleStartOffset, measureDecodedLeadingSilenceSeconds } from '../src/audio/sample-onset';
 import { conditionSample, type SampleConditioning } from '../src/audio/sample-conditioning';
 import { shiftMp3Headroom } from '../scripts/mp3-headroom';
+import { beforeRootTrims } from '../scripts/expression-calibration';
+import { renderSampleGain } from './render-sample-gain';
 import { analyzeDecodedSample, classifySampleIssues, DEFAULT_QUALITY_THRESHOLDS } from '../scripts/sample-quality-core';
 import receipt from '../sample-pipeline/decode-repairs.json';
-
-interface OriginalRecording {
-  id: string;
-  file: string;
-  sha256: string;
-  headroom?: boolean;
-  sourceGainDb?: number;
-  raw: Record<string, number>;
-}
 
 describe('sample conditioning', () => {
   it('preserves the mono waveform and keeps a nonzero stereo image', () => {
@@ -37,7 +30,7 @@ describe('sample conditioning', () => {
 
   const decoder = new OfflineAudioContext(1, 1, 44100);
   const root = path.resolve(import.meta.dirname, '../public/instruments');
-  const originals = receipt.files as OriginalRecording[];
+  const originals = receipt.files;
   it('retains all forty original files and their fifty-eight measurements', () => {
     expect(new Set(originals.map(s => s.id + '/' + s.file)).size).toBe(40);
     expect(originals.flatMap(s => Object.keys(s.raw))).toHaveLength(58);
@@ -45,7 +38,9 @@ describe('sample conditioning', () => {
   });
   it.each(originals)('verifies the raw and delivered $id/$file without a waiver', async entry => {
     const folder = path.join(root, entry.id);
-    const manifest = JSON.parse(readFileSync(path.join(folder, 'manifest.json'), 'utf8')) as {
+    const text = readFileSync(path.join(folder, 'manifest.json'), 'utf8');
+    const { bank, byNoteDb } = beforeRootTrims(entry.id, text);
+    const manifest = JSON.parse(text) as {
       maxAdaptiveCodecDelay?: number;
       samples: { file: string; note: number; conditioning?: SampleConditioning; gainDb?: number }[];
     };
@@ -77,7 +72,13 @@ describe('sample conditioning', () => {
     expect(Math.abs(before.leadingSilenceMs - after.leadingSilenceMs)).toBeLessThan(1);
     expect(before.loudnessKMax).not.toBeNull();
     expect(after.loudnessKMax).not.toBeNull();
-    const difference = after.loudnessKMax! + (sample.gainDb ?? 0) - before.loudnessKMax! - (entry.sourceGainDb ?? 0);
+    // A codec repair must match the source before the musical balance trim.
+    const repaired = bank.samples.find(s => s.file === entry.file)!;
+    const difference = after.loudnessKMax! + (repaired.gainDb ?? 0) - before.loudnessKMax! - (entry.sourceGainDb ?? 0);
     expect(Math.abs(difference)).toBeLessThan(0.05);
+    const played = analyzeDecodedSample(context, await renderSampleGain(decoded, sample.gainDb ?? 0));
+    expect(played.loudnessKMax).not.toBeNull();
+    const trim = played.loudnessKMax! - after.loudnessKMax! - (repaired.gainDb ?? 0);
+    expect(trim).toBeCloseTo(byNoteDb[sample.note] ?? 0, 3);
   });
 });
