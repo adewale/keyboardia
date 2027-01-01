@@ -291,35 +291,32 @@ Sounds are royalty-free and optimized for quick loading.
 | Sample playback | Low-latency triggering of audio buffers |
 | Mixing | Per-track volume, master output |
 | Tempo | Adjustable BPM (60-180), synced across all players |
-| Time signature | 4/4 default, potentially configurable |
+| Time signature | Fixed 4/4 markers and MIDI time signature |
 | Loop points | Clips loop seamlessly until stopped |
 | **Swing/Shuffle** | Adjustable groove feel (0-100%) |
 
 #### Swing/Shuffle
 
-Transform rigid, quantized beats into human-feeling grooves with a single knob:
+A beat has four sixteenth-note steps. Each pair of steps spans half a beat.
+Swing delays the second onset in the pair while the next pair starts on time.
+The count restarts at each track's first step, so an odd-length track keeps
+the same swing pattern on every pass.
 
-| Feature | Description |
-|---------|-------------|
-| Global swing | One knob affects all tracks (0-100%) |
-| Per-track swing | Optional override per track |
-| Swing amount | 0% = straight, 50% = triplet feel, 100% = extreme shuffle |
+The global and track controls each store a value from 0 to 100. Divide each
+by 100 to obtain `g` and `t`. The effective swing is `S = 100 × (g + t − g × t)`.
+A zero track setting follows the global control. The delay is `S / 200` of
+one step. The first interval occupies `50 + S / 4` percent of the pair.
 
-**How it works**: Swing delays every other 16th note (steps 2, 4, 6, 8...) by a percentage of the step duration.
+| Effective swing | Long to short | First interval | Intervals at 120 BPM |
+|---|---|---|---|
+| 0 | 1:1 | 50% | 125 and 125 ms |
+| 50 | 5:3 | 62.5% | 156.25 and 93.75 ms |
+| 66⅔ | 2:1 | 66⅔% | approximately 166.67 and 83.33 ms |
+| 100 | 3:1 | 75% | 187.5 and 62.5 ms |
 
-```
-Straight (0% swing):
-Step:  1   2   3   4   5   6   7   8
-Time:  |   |   |   |   |   |   |   |
-
-50% swing (triplet feel):
-Step:  1     2 3     4 5     6 7     8
-Time:  |     | |     | |     | |     |
-       └──┬──┘ └──┬──┘ └──┬──┘ └──┬──┘
-        "long-short" triplet pattern
-```
-
-**Why it matters**: Nearly every genre uses swing. Hip-hop, house, jazz, funk—all rely on swing to feel right. A beat can go from "robotic" to "groovy" with one knob turn.
+For triplet swing, set global swing to 67 and leave track swing at zero.
+This approximates a 2:1 pair. Changing a track's length changes when it
+repeats. The grid keeps four steps per beat.
 
 #### Audio Graph Structure
 
@@ -598,9 +595,9 @@ Browsers throttle `setTimeout` to 1Hz when tabs are backgrounded. Solutions:
 | Sample duration | 5 seconds | Storage, quick loops |
 | Sample size | ~500KB (compressed) | Bandwidth |
 | Tracks per session | 16 | UI space, mixing clarity |
-| Steps per track | 4-64 | Polyrhythmic flexibility |
+| Steps per track | [26 presets](POLYRHYTHM-SUPPORT.md), 3–128 | Polyrhythmic flexibility |
 | Tempo range | 60-180 BPM | Musical range |
-| Swing range | 0-66% | Standard groove range |
+| Swing range | 0–100 | Delays odd local steps by up to half a step |
 | Session persistence | Permanent | No TTL (sessions never expire) |
 
 ---

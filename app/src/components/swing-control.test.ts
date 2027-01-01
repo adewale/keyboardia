@@ -320,7 +320,7 @@ describe('Swing State Flow (Integration)', () => {
     const state = gridReducer(createTestState(), { type: 'SET_SWING', swing: 100 });
 
     expect(state.swing).toBe(100);
-    // At swing 100, off-beat notes are delayed to create triplet-like feel
+    // At swing 100, the long and short intervals have a 3:1 ratio.
   });
 });
 
@@ -446,7 +446,7 @@ describe('Swing Timing Effect (Musical)', () => {
   /**
    * Swing affects the timing of off-beat notes (odd-numbered 16th notes).
    * At 0% swing: all notes play at even intervals.
-   * At 100% swing: off-beat notes are delayed to create a triplet-like feel.
+   * At 100% swing, odd steps start half a step late.
    *
    * The actual timing calculation happens in the scheduler, but we can
    * verify the swing value is correctly stored and accessible.

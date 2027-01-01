@@ -219,9 +219,9 @@ describe('Polyrhythmic Track Behavior', () => {
 
   describe('Real-world polyrhythm scenarios', () => {
     it('Elektron-style: 16-step kick with 12-step hi-hat creates evolving pattern', () => {
-      // Common techno pattern: 4/4 kick with triplet hi-hats
+      // Common techno pattern: 4/4 kick with a three-beat hi-hat loop
       const kick = createTrack('kick', 16, [0, 4, 8, 12]); // Four-on-the-floor
-      const hihat = createTrack('hihat', 12, [0, 2, 4, 6, 8, 10]); // Triplet feel
+      const hihat = createTrack('hihat', 12, [0, 2, 4, 6, 8, 10]); // Eighth notes
 
       // Check first 48 steps (LCM of 12 and 16)
       const kickTriggers: number[] = [];

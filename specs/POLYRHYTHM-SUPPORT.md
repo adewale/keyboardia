@@ -2,11 +2,13 @@
 
 ## Overview
 
-This spec defines the addition of **odd step counts** (3, 5, 6, 7, 9, 10, 11, etc.) to enable true polyrhythmic patterns in Keyboardia. Currently, the sequencer only offers step counts divisible by 4 (4, 8, 12, 16, 24, 32, 64, 96, 128). Adding odd step counts unlocks polyrhythms like 5:8, 3:4, and 7:8 that are foundational to electronic music production.
+Keyboardia supports 26 track lengths on one sixteenth-note grid. A five-step
+track and an eight-step track repeat every five and eight sixteenths. They
+realign after 40 steps. This is polymeter. A 5:8 tuplet would require fitting
+five notes and eight notes into the same duration.
 
-**Key distinction:**
-- **Polyrhythm (5:8)**: 5 notes played against 8 notes in the same time span
-- **5/8 Time Signature**: A measure with 5 eighth notes (different concept, not this spec)
+Only an explicit loop region resets the global step. During unrestricted
+playback, crossing step 128 leaves each track in phase.
 
 ---
 
@@ -38,100 +40,37 @@ Track B (8): ●○○○○○○○●○○○○○○○●○○○○○�
 
 ---
 
-## Recommended Step Count Options
+## Supported step counts
 
-### New Array (24 options)
+The [shared preset list](../app/src/shared/sync-types.ts) supplies the UI,
+session validator and live session handler. The desktop selector groups the
+presets by length. One bar is 16 steps.
 
-```typescript
-export const STEP_COUNT_OPTIONS = [
-  3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 20, 21, 24, 27, 28, 32, 36, 48, 64, 96, 128
-] as const;
+| Group | Steps | Length in beats, in the same order |
+|---|---|---|
+| Standard | 4, 8, 16, 32, 64, 128 | 1, 2, 4, 8, 16, 32 |
+| Groups of 3 | 3, 6, 12, 24, 48, 96 | ¾, 1½, 3, 6, 12, 24 |
+| Polyrhythmic | 5, 7, 9, 10, 11, 13, 14, 15, 18, 20, 21, 27, 28, 36 | 1¼, 1¾, 2¼, 2½, 2¾, 3¼, 3½, 3¾, 4½, 5, 5¼, 6¾, 7, 9 |
+
+For example, 12 steps give three beats, 24 give six and 9 give nine
+sixteenths. None changes the subdivision. [Issue #119](https://github.com/adewale/keyboardia/issues/119)
+tracks custom lengths outside these presets.
+
+### Resolved timing and validation issues
+
+Both playback schedulers and MIDI export apply [swing](SPEC.md#swingshuffle)
+using each track's zero-based local step. On a five-step track the delayed
+onsets occur on local steps 1 and 3 on every pass.
+
+```text
+Global step   0 1 2 3 4 5 6 7 8 9
+Local step    0 1 2 3 4 0 1 2 3 4
+Delayed       - Y - Y - - Y - Y -
 ```
 
-### Breakdown by Musical Use
-
-| Count | Division | Musical Use | Priority |
-|-------|----------|-------------|----------|
-| **3** | Triplet pulse | Minimal triplet patterns, waltz | HIGH |
-| **4** | Quarter bar | Minimal techno pulse | ESSENTIAL |
-| **5** | Quintuplet | 5:4 polyrhythm, IDM | HIGH |
-| **6** | Half triplet bar | 3:2 base, shuffle | HIGH |
-| **7** | Septuplet | 7:8 polyrhythm, prog | MEDIUM |
-| **8** | Half bar | Standard subdivisions | ESSENTIAL |
-| **9** | Three triplets | Jazz feel, 9/8 time | MEDIUM |
-| **10** | Half of 20 | 5:4 time base | MEDIUM |
-| **11** | Prime | Experimental, evolving | LOW |
-| **12** | Triplet bar | Jazz, gospel, trap | ESSENTIAL |
-| **13** | Prime | Non-repeating patterns | LOW |
-| **15** | 5×3 | Quintuplet triplets | LOW |
-| **16** | Full bar | Universal standard | ESSENTIAL |
-| **18** | 1.5 bar triplet | Extended triplet phrases | LOW |
-| **20** | 5:4 bar | 5/4 time approximation | MEDIUM |
-| **21** | 7×3 | 7:3 polyrhythm | LOW |
-| **24** | 2 bar triplet | Trap hi-hats | HIGH |
-| **27** | 3³ | Three nonaplets | LOW |
-| **32** | 2 bars | Long basslines | ESSENTIAL |
-| **36** | 3 bar triplet | Extended sections | LOW |
-| **48** | 3 bars | Multi-divisible | MEDIUM |
-| **64** | 4 bars | Full phrases | HIGH |
-| **96** | 6 bars | Long triplet sections | MEDIUM |
-| **128** | 8 bars | Verse/chorus | MEDIUM |
-
-### What to Skip
-
-**Large primes (17, 19, 23, 29, 31):** LCM explodes, no musical utility
-**Awkward composites (22, 25, 26):** Redundant, no clear use case
-**High multiples (40, 50, 60, 80+):** Too close to existing options
-
----
-
-## Technical Changes Required
-
-### Files to Modify
-
-| File | Change | Severity |
-|------|--------|----------|
-| `app/src/types.ts` — `STEP_COUNT_OPTIONS` | Update `STEP_COUNT_OPTIONS` array | Required |
-| `app/src/worker/validation.ts` — `validateTrack()` stepCount check | Update whitelist | Required |
-| `app/src/worker/live-session.ts` — `handleSetTrackStepCount()` | Update whitelist | Required |
-| `app/src/audio/scheduler.ts` — `calculateSwingTime()` | Fix swing behavior | Critical |
-| `app/src/components/StepCell.tsx` — `StepCellProps` | Improve beat markers | Optional |
-
-### Critical Issue: Swing on Odd Step Counts
-
-**Current code** (`scheduler.ts` — `calculateSwingTime()`):
-```typescript
-const isSwungStep = this.currentStep % 2 === 1; // Uses GLOBAL step parity
-```
-
-**Problem:** Swing applies based on global step counter, not pattern-local position.
-
-For a 5-step pattern:
-```
-Global step:  0  1  2  3  4  5  6  7  8  9
-Local step:   0  1  2  3  4  0  1  2  3  4
-Swing:        -  Y  -  Y  -  Y  -  Y  -  Y  (global)
-Expected:     -  Y  -  Y  -  -  Y  -  Y  -  (local)
-```
-
-**Recommended fix:** Use pattern-local swing (Option B)
-```typescript
-// Per-track swing based on local step position
-const trackStepCount = track.stepCount ?? 16;
-const localStep = globalStep % trackStepCount;
-const isSwungStep = localStep % 2 === 1;
-```
-
-### Validation Synchronization
-
-**CRITICAL:** Two whitelists must be updated simultaneously:
-
-1. `worker/validation.ts` — `validateTrack()` stepCount check - Server-side validation
-2. `worker/live-session.ts` — `handleSetTrackStepCount()` - WebSocket message validation
-
-If these don't match, step count changes will be silently rejected.
-
----
+The earlier restriction to multiples of four and the bug that applied swing
+by global parity are resolved. Both REST and WebSocket validation check
+`VALID_STEP_COUNTS_SET`. Adding a length requires compatibility with both.
 
 ## UI/UX Considerations
 
@@ -155,13 +94,6 @@ Perc (5 steps)   — Loops: 3.2×
 Full pattern: 240 steps (15 bars)
 ```
 
-### Dropdown Grouping (Future Enhancement)
-
-Group step counts visually:
-- **Standard:** 4, 8, 16, 32, 64, 128
-- **Triplets:** 3, 6, 12, 24, 48, 96
-- **Polyrhythmic:** 5, 7, 9, 10, 11, 13, 15
-
 ---
 
 ## LCM Reference
@@ -180,28 +112,14 @@ Common polyrhythm combinations and their pattern lengths:
 | 7 | 16 | 112 | 7 |
 | 11 | 13 | 143 | ~9 |
 
-**Note:** The MIDI export already uses LCM calculation (`midiExport.ts` — `calculatePatternLength()`) and handles arbitrary step counts correctly.
+MIDI export uses the least common multiple for unrestricted playback up to
+the [export limit](MIDI-EXPORT.md). It reports an error for longer cycles.
+An explicit region exports one pass through the selected steps.
 
----
+## Original rollout proposals
 
-## Implementation Phases
-
-### Phase 1: Core Support (This PR)
-
-1. Update `STEP_COUNT_OPTIONS` in `types.ts`
-2. Update validation whitelists (2 files)
-3. Fix swing behavior in `scheduler.ts`
-4. Add tests for new step counts
-5. **Create demo sessions showcasing polyrhythms**
-
-**Deliverables:**
-- Users can select 3, 5, 6, 7, 9, 10, 11, 13, 14, 15, 18, 20, 21, 27, 28, 36, 48 steps
-- Polyrhythms work correctly in playback
-- MIDI export handles all combinations
-- Multiplayer sync works
-- Demo sessions published and linked from landing page
-
----
+The core track-length, validation, grouped menu and swing work has shipped.
+The examples and alternatives below describe the remaining design ideas.
 
 ### Demo Sessions Required
 
@@ -250,7 +168,7 @@ Track 4 (Bass, 7 steps):     ●○○○●○○
 
 | Demo Name | Step Counts | Genre | Musical Goal |
 |-----------|-------------|-------|--------------|
-| **"Techno 6:8"** | 6 + 8 | Techno | Triplet feel over straight time |
+| **"Techno 6:8"** | 6 + 8 | Techno | Three cycles of eight steps against four cycles of six |
 | **"Prime Time"** | 11 + 13 | Experimental | Maximum non-alignment (LCM=143) |
 
 ### Phase 2: UI Enhancements (Future)
@@ -307,22 +225,7 @@ describe('odd step count export', () => {
 | Elektron Digitakt | 1-64 (any integer) | Excellent |
 | Ableton Push | Fixed 16 (clip length varies) | Good |
 | Roland TR-8S | Fixed 16 | None |
-| **Keyboardia (current)** | 4,8,12,16,24,32,64,96,128 | Good |
-| **Keyboardia (proposed)** | 24 options including primes | Excellent |
-
-With this change, Keyboardia matches Elektron-level polyrhythm flexibility while being web-based and multiplayer - a unique combination.
-
----
-
-## Summary
-
-Adding odd step counts is a **high-impact, low-complexity** change that unlocks significant musical capability. The core architecture already supports arbitrary step counts via modulo arithmetic. The main work is:
-
-1. Expanding the options array (3 files)
-2. Fixing swing behavior (1 file, critical)
-3. Adding tests
-
-This positions Keyboardia as a serious tool for polyrhythmic electronic music production.
+| **Keyboardia** | 26 presets including odd lengths | Local swing and independent cycles |
 
 ---
 
@@ -336,7 +239,7 @@ This spec overlaps with several existing roadmap items:
 |--------------|----------|--------------|
 | **Phase 4A: Per-Track Step Count** | STATUS.md | ✅ Completed — this spec extends it |
 | **Future Polyrhythm Enhancements** | ROADMAP.md:260-272 | Lists Euclidean, per-track swing, step rotation as future work |
-| **Phase 18: Musical Foundations** | STATUS.md | ✅ Completed — added triplet grids (12, 24, 96) |
+| **Phase 18: Musical Foundations** | STATUS.md | ✅ Completed — added sixteenth-note lengths (12, 24, 96) |
 
 ### Indirectly Related (May Benefit from This Work)
 
@@ -347,11 +250,7 @@ This spec overlaps with several existing roadmap items:
 | **Step Probability** | ROADMAP.md:269, UI-PHILOSOPHY.md:117 | Probability per step — works independently of step count |
 | **Ratcheting** | ROADMAP.md:270, HELD-NOTES.md:654 | Multiple triggers per step — orthogonal to step count |
 | **Step Rotation** | ROADMAP.md:268 | Rotate pattern by N steps — useful for polyrhythmic phase shifting |
-| **Per-Track Swing** | ROADMAP.md:267 | J Dilla style — would require local swing anyway (same fix as this spec) |
-
-### Key Insight
-
-The **swing fix** in this spec (using local step position instead of global) is a **prerequisite** for per-track swing. Implementing this spec's swing fix enables the future "J Dilla style" per-track swing feature with minimal additional work.
+| **Per-Track Swing** | ROADMAP.md:267 | Uses local step parity |
 
 ---
 
@@ -371,7 +270,7 @@ Features that significantly enhance the polyrhythm experience but are out of sco
 
 | Feature | Description | Why It Matters |
 |---------|-------------|----------------|
-| **Grouped Dropdown** | Visual categories in step count selector | 24 options is overwhelming without organization |
+| **Grouped Dropdown** | Visual categories in step count selector | Groups all 26 presets |
 | **Polyrhythm Presets** | One-click 3:2 Afrobeat, 5:4 IDM setups | Discovery and education |
 | **Per-Track Swing** | Different swing per track | J Dilla, hip-hop micro-timing |
 
@@ -395,7 +294,7 @@ Ideas that emerged during research but are explicitly out of scope:
 
 **Why Deferred:**
 - Dropdown UI becomes unwieldy
-- Most values have no musical utility (e.g., 14, 22, 26)
+- Older clients and servers still validate the preset list
 - Elektron does this but has dedicated hardware interface
 - Can revisit with "advanced mode" toggle later
 
@@ -484,7 +383,7 @@ Ideas that emerged during research but are explicitly out of scope:
 
 ### Alternative C: Tiered Visibility (Simple/Advanced Mode)
 
-**Approach:** Default to current 9 options. Add "Advanced" toggle that reveals all 24.
+**Approach:** Default to current 9 options. Add "Advanced" toggle that reveals all 26.
 
 **Pros:**
 - Doesn't overwhelm beginners
@@ -531,18 +430,10 @@ Ideas that emerged during research but are explicitly out of scope:
 
 ---
 
-## Recommended Approach
+## Implementation status
 
-Based on analysis, the recommended approach is:
-
-1. **Phase 1 (This PR):** Add all 24 step counts with flat dropdown
-2. **Phase 2:** Add grouped dropdown UI (Standard/Triplet/Polyrhythmic categories)
-3. **Phase 3:** Add Euclidean rhythm generator
-4. **Future:** Consider tiered visibility if user feedback indicates overwhelm
-
-This maximizes capability while maintaining implementation simplicity.
-
----
+The 26 presets, grouped desktop menu and track-local swing are implemented.
+Custom lengths and new timing subdivisions would be separate changes.
 
 ## Research Document
 

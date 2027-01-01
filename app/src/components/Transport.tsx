@@ -222,7 +222,7 @@ export function Transport({
           <span className="tempo-value">{tempo}</span>
         </div>
 
-        <div className="swing-control" title="Swing feel: 0% = straight, higher = shuffle">
+        <div className="swing-control" title="0% is straight. About 67% gives triplet swing with track swing at zero.">
           <label htmlFor="swing">Swing</label>
           <input
             id="swing"

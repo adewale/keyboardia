@@ -8,17 +8,17 @@ Two foundational features that unlock additional musical genres.
 
 ## Features Delivered
 
-### 1. Triplet Grids & Extended Lengths
+### 1. Extended Track Lengths
 **Implementation:** Added 12, 24, 96, and 128 to step count options
-**Unlocks:** Jazz, Gospel, Blues, Waltz, Afro-Cuban, Trap (hi-hat rolls), full verse/chorus sections
+Each step still lasts one sixteenth. The list below records the options in this phase. See [Polyrhythm Support](POLYRHYTHM-SUPPORT.md) for the full set today.
 
 ```typescript
 export const STEP_COUNT_OPTIONS = [4, 8, 12, 16, 24, 32, 64, 96, 128] as const;
 ```
 
-- **12 steps**: Triplet feel, shuffle rhythms, jazz/gospel swing
-- **24 steps**: High-resolution triplets for trap hi-hat rolls
-- **96 steps**: 6 bars — extended triplet patterns
+- **12 steps**: Three beats
+- **24 steps**: Six beats
+- **96 steps**: Six bars
 - **128 steps**: 8 bars — full verse/chorus sections, cinematic builds
 
 ### 2. Extended Pitch Range
@@ -65,7 +65,7 @@ See `app/docs/lessons-learned.md` for the architectural lesson.
 |--------|-------|
 | ~35% genres | ~45% genres |
 
-Triplet grids and extended pitch unlock: Jazz, Gospel, Blues, Waltz, Afro-Cuban, Trap, Cinematic, Orchestral, Bass Music.
+The genre estimates above predate the timing review. Longer loops allow three-beat phrases and longer arrangements. A separate subdivision control would be needed for a triplet grid.
 
 Genres still requiring effects (deferred): Dub Reggae, Ambient, Lo-fi Hip-Hop, Shoegaze, Post-Punk.
 

@@ -95,3 +95,16 @@ manifest and test inventory retain their existing checks.
 The fixture cannot write historical receipts and expires at any other merge
 base. Review the visible label change in the Linux Chromium `sample-picker`
 and `desktop-wide` snapshots under `e2e/visual.spec.ts-snapshots`.
+
+## Comparing step durations
+
+At merge base `ed696e1fb048914be65ee31c3f5deb50d62931ee`, the temporary
+reference menu derives the new labels from four steps per beat. It includes
+the new group heading and accessible names. The server checks the entire
+candidate dropdown against that reference, including the preset values,
+their order and the rendering code. The original visual comparison caught
+the intentional change in `step-count-open`.
+
+Only the fixture and its server wiring may change among protected files.
+The fixture cannot write historical receipts and expires at any other merge
+base. The pixel, geometry and accessibility comparisons run as usual.

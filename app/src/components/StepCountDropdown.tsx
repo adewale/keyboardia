@@ -15,8 +15,8 @@ const STEP_CATEGORIES = {
     label: 'Standard',
     values: [4, 8, 16, 32, 64, 128] as const,
   },
-  triplet: {
-    label: 'Triplet',
+  groupsOfThree: {
+    label: 'Groups of 3',
     values: [3, 6, 12, 24, 48, 96] as const,
   },
   polyrhythmic: {
@@ -38,28 +38,28 @@ const STEP_LABELS: Record<number, string> = {
   32: '2 bars',
   64: '4 bars',
   128: '8 bars',
-  // Triplet
-  3: 'triplet',
-  6: '½ triplet',
-  12: '1 bar',
-  24: 'trap hats',
+  // Groups of 3
+  3: '¾ beat',
+  6: '1½ beats',
+  12: '3 beats',
+  24: '6 beats',
   48: '3 bars',
   96: '6 bars',
   // Polyrhythmic
-  5: '5-let',
-  7: '7-let',
-  9: '9-let',
-  10: '5:4',
-  11: 'prime',
-  13: 'prime',
-  14: '7×2',
-  15: '5×3',
-  18: '6×3',
-  20: '5:4 bar',
-  21: '7×3',
-  27: '3³',
-  28: '7×4',
-  36: '6×6',
+  5: '1¼ beats',
+  7: '1¾ beats',
+  9: '2¼ beats',
+  10: '2½ beats',
+  11: '2¾ beats',
+  13: '3¼ beats',
+  14: '3½ beats',
+  15: '3¾ beats',
+  18: '4½ beats',
+  20: '5 beats',
+  21: '5¼ beats',
+  27: '6¾ beats',
+  28: '7 beats',
+  36: '9 beats',
 };
 
 interface StepCountDropdownProps {
@@ -131,6 +131,7 @@ export const StepCountDropdown = memo(function StepCountDropdown({
                         className={`dropdown-option step-option ${isSelected ? 'selected' : ''}`}
                         onClick={() => handleSelect(stepValue)}
                         role="option"
+                        aria-label={`${stepValue} steps, ${label}`}
                         aria-selected={isSelected}
                       >
                         <span className="dropdown-option-value option-value">{stepValue}</span>
@@ -155,6 +156,7 @@ export const StepCountDropdown = memo(function StepCountDropdown({
         className={`dropdown-trigger step-count-trigger ${isOpen ? 'open' : ''}`}
         onClick={toggle}
         disabled={disabled}
+        aria-label={`${value} steps, ${currentLabel}`}
         title={`${value} steps (${currentLabel})`}
         aria-expanded={isOpen}
         aria-haspopup="listbox"
