@@ -163,3 +163,33 @@ it('keeps the finger bass round-robin pairs aligned when other pairings conflict
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+it('isolates a transposed key with every layer pair at both rates and labels the limited coverage', async () => {
+  const output = mkdtempSync(join(tmpdir(), 'velocity-key-'));
+  try {
+    const id = 'acoustic-snare';
+    writeFileSync(join(output, 'summary.json'), 'original');
+    const { reports } = await measureVelocityBank([id, '--midi', '29', '--check', '--output', output]);
+    expect(readFileSync(join(output, 'summary.json'), 'utf8')).toBe('original');
+    expect(JSON.parse(readFileSync(join(output, id + '-midi-29-summary.json'), 'utf8')).reports).toEqual(reports);
+    expect(reports.map(r => r.sampleRate)).toEqual([44100, 48000]);
+    for (const { sampleRate, summary } of reports) {
+      expect(summary).toMatchObject({
+        scope: 'key-only', midi: 29, notes: 1, sweeps: 12, maxAdjacentNoteStepDb: null,
+      });
+      const detail = JSON.parse(readFileSync(join(output, id + '-midi-29-' + sampleRate + '.json'), 'utf8'));
+      expect(detail.summary).toEqual(summary);
+      expect(detail.rows).toEqual([31, 63, 95].flatMap(split => [0, 1, 2, 3].map(variant =>
+        expect.objectContaining({ midi: 29, root: 38, split, variant }))));
+    }
+  } finally {
+    rmSync(output, { recursive: true, force: true });
+  }
+});
+
+it('requires a single explicit instrument and a playable integer MIDI key', async () => {
+  await expect(measureVelocityBank(['--midi', '60'])).rejects.toThrow(/one instrument/);
+  await expect(measureVelocityBank(['--midi', '60', 'flute', 'piano'])).rejects.toThrow(/one instrument/);
+  await expect(measureVelocityBank(['--midi', '60.5', 'flute'])).rejects.toThrow(/--midi/);
+  await expect(measureVelocityBank(['--midi', '22', 'acoustic-snare'])).rejects.toThrow(/outside playable range/);
+});

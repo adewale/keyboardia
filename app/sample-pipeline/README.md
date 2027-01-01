@@ -308,7 +308,14 @@ npm run --silent audit:wind-matrix -- --recordings > pitched-recordings.json
 node --import tsx scripts/verify-sampled-tuning.ts --verify
 ```
 
-Append instrument IDs to restrict a run. For an older or proposed bank use
+Append instrument IDs to restrict a run. To isolate one problematic key
+without changing the bank or overwriting its results, run
+`npm run audit:velocity-bank -- acoustic-snare --browser webkit --midi 29 --check --output /tmp/velocity-webkit`.
+This checks every split and reachable take pair at that key at both rates.
+The key-only filenames include `-midi-29`. An isolated pass leaves any
+failures in the full sweep intact.
+
+For an older or proposed bank use
 `--bank-root /path/to/public/instruments`. The velocity audit covers every
 playable MIDI key, every layer boundary with both endpoints, and each pair of
 takes reachable by the sequencer's deterministic voice IDs. Holding the takes
@@ -341,6 +348,23 @@ velocity pair. A negative value means aligned unison voices can interfere
 destructively even when each strike alone passes every level check. This
 check holds the selected takes and start time constant. Other take
 combinations, arbitrary timing offsets and effects can change the result.
+
+Check render integrity before adjusting level. With two fixed recordings
+and positive blend weights, the sequence of normalized mono waveforms
+follows the shortest arc between the endpoints. The tool sums the angles
+between adjacent strikes and subtracts the endpoint angle. A detour of
+0.05 radians or more fails `--check`. Even a monotonic level curve can
+hide a timing error. This check requires a blend with intermediate points.
+Two-point filter bypass sweeps have no such evidence.
+
+For example, in a WebKit snare sweep one take paused for 128 frames and
+resumed late. Its measured detour was 1.366 radians. An isolated render
+of the same velocities measured less than 0.000002 radians. The flag is
+evidence of inconsistent output. It cannot by itself distinguish a browser
+rendering problem from a player bug. Use `--output` to preserve every row
+including failures, then isolate the MIDI key, split and alternate takes
+reported by the check. Never adjust a recording solely to offset a missing
+block of audio.
 
 `remediation-receipts/expression.json` records the changed widths, trims
 and tuning. The curation verifier reverses the changes and checks the old

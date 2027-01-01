@@ -46,6 +46,7 @@ interface Sweep {
 interface Row extends Omit<Sweep, 'first' | 'ids'> {
   correlation: number;
   minAdjacentCorrelation: number;
+  angularExcessRadians: number;
   minAdjacentCorrelationVelocity: number;
   levelRatio: number;
   points: Strike[];
@@ -98,6 +99,48 @@ function correlation(soft: Float32Array, loud: Float32Array): number {
   return dot / Math.sqrt(aa * bb);
 }
 
+function angle(cosine: number) {
+  return Math.acos(Math.max(-1, Math.min(1, cosine)));
+}
+
+/**
+ * A monotone fade between two fixed takes follows the shortest arc between
+ * their normalized PCM vectors. A delayed layer can take the mixed waveform
+ * off that arc even when every level rises. Keep only two buffers per sweep,
+ * including when consecutive strikes span different offline contexts.
+ */
+export class VelocityArc {
+  private first?: Float32Array;
+  private last?: Float32Array;
+  private radians = 0;
+  private minimum = Infinity;
+  private velocity = 0;
+
+  add(velocity: number, pcm: Float32Array) {
+    this.first ??= pcm;
+    if (this.last) {
+      const adjacent = correlation(this.last, pcm);
+      this.radians += angle(adjacent);
+      if (adjacent < this.minimum) {
+        this.minimum = adjacent;
+        this.velocity = velocity;
+      }
+    }
+    this.last = pcm;
+  }
+
+  metrics() {
+    if (!this.first || !this.last || !Number.isFinite(this.minimum)) throw Error('Incomplete velocity arc');
+    const endpoints = correlation(this.first, this.last);
+    return {
+      correlation: endpoints,
+      minAdjacentCorrelation: this.minimum,
+      minAdjacentCorrelationVelocity: this.velocity,
+      angularExcessRadians: Math.max(0, this.radians - angle(endpoints)),
+    };
+  }
+}
+
 interface Layer {
   min: number;
   max: number;
@@ -132,16 +175,19 @@ function variantPairs(midi: number, lower: Layer, upper: Layer, length: number) 
   return [...pairs.values()].sort((x, y) => x.lowerVariant - y.lowerVariant || x.upperVariant - y.upperVariant);
 }
 
-export function planDynamicTransitions(manifest: InstrumentManifest): Sweep[] {
+export function planDynamicTransitions(manifest: InstrumentManifest, onlyMidi?: number): Sweep[] {
   const { playableRange, samples, velocityCrossfade: width = 0 } = manifest;
   if (!playableRange || !Number.isInteger(playableRange.min) || !Number.isInteger(playableRange.max)
       || playableRange.min < 0 || playableRange.max > 127 || playableRange.min > playableRange.max
       || !Number.isFinite(width) || width < 0 || width > 32) {
     throw new Error('Expected a playable range and a valid velocity crossfade');
   }
+  if (onlyMidi !== undefined && (!Number.isInteger(onlyMidi) || onlyMidi < playableRange.min || onlyMidi > playableRange.max)) {
+    throw new Error('MIDI ' + onlyMidi + ' outside playable range for ' + manifest.id);
+  }
   const roots = [...new Set(samples.map(s => s.note))];
   const plan: Sweep[] = [];
-  for (let midi = playableRange.min; midi <= playableRange.max; midi++) {
+  for (let midi = onlyMidi ?? playableRange.min; midi <= (onlyMidi ?? playableRange.max); midi++) {
     const root = nearestSampleNote(roots, midi);
     if (root === undefined) throw Error('Missing root at MIDI ' + midi);
     const layers = new Map<number, Layer>();
@@ -251,6 +297,7 @@ export function summarizeDynamicTransitions(rows: readonly Row[]) {
     inversions: inversions.length,
     stereoInversions: steps.filter(s => s.stereo < 0).length,
     minAdjacentCorrelation: Math.min(...rows.map(r => r.minAdjacentCorrelation)),
+    maxAngularExcessRadians: Math.max(...rows.map(r => r.angularExcessRadians)),
     minStepDb: Math.min(...steps.map(s => s.rms)),
     minStereoStepDb: Math.min(...steps.map(s => s.stereo)),
     maxStepDb: Math.max(...steps.map(s => s.rms)),
@@ -275,9 +322,10 @@ export async function renderDynamicTransitions(
   sampleRate: number,
   AudioOffline = OfflineAudioContext,
   baseUrl = '/instruments',
+  onlyMidi?: number,
 ) {
   const { id, playbackNote, chokeGroup } = manifest;
-  const plan = planDynamicTransitions(manifest);
+  const plan = planDynamicTransitions(manifest, onlyMidi);
   const registry = new ChokeGroupRegistry();
   const instrument = new SampledInstrument(id, baseUrl, { chokeRegistry: registry });
   sampleCache.clear();
@@ -286,10 +334,7 @@ export async function renderDynamicTransitions(
     const strikes = plan.flatMap(sweep => sweep.ids.map((voiceId, i) => ({
       sweep, voiceId, velocity: sweep.first + i,
     })));
-    let initial: Float32Array | undefined;
-    let previous: Float32Array | undefined;
-    let minAdjacentCorrelation = Infinity;
-    let minAdjacentCorrelationVelocity = 0;
+    let arc = new VelocityArc();
     let points: Strike[] = [];
     for (let start = 0; start < strikes.length; start += CHANNEL_PAIRS) {
       const batch = strikes.slice(start, start + CHANNEL_PAIRS);
@@ -329,29 +374,17 @@ export async function renderDynamicTransitions(
         rendered.copyFromChannel(left, i * 2);
         rendered.copyFromChannel(right, i * 2 + 1);
         const { point, pcm } = measure(left, right, velocity, sampleRate, playbackNote !== undefined);
-        initial ??= pcm;
-        // Compare consecutive rendered velocities even across context batches.
-        // A polarity switch can preserve both RMS levels but cancel a unison.
-        if (previous) {
-          const adjacent = correlation(previous, pcm);
-          if (adjacent < minAdjacentCorrelation) {
-            minAdjacentCorrelation = adjacent;
-            minAdjacentCorrelationVelocity = velocity;
-          }
-        }
-        previous = pcm;
+        arc.add(velocity, pcm);
         points.push(point);
         if (points.length === sweep.ids.length) {
           rows.push({
             midi: sweep.midi, root: sweep.root, split: sweep.split, variant: sweep.variant,
             lowerVariant: sweep.lowerVariant, upperVariant: sweep.upperVariant,
-            points, correlation: points.length === 2 ? minAdjacentCorrelation : correlation(initial, pcm),
-            minAdjacentCorrelation, minAdjacentCorrelationVelocity,
+            points, ...arc.metrics(),
             levelRatio: 10 ** ((point.unityDb - points[0].unityDb) / 20),
           });
           points = [];
-          initial = previous = undefined;
-          minAdjacentCorrelation = Infinity;
+          arc = new VelocityArc();
         }
       }
     }
@@ -360,5 +393,9 @@ export async function renderDynamicTransitions(
     sampleCache.clear();
   }
   if (rows.length !== plan.length) throw Error('Incomplete sweep');
-  return { instrumentId: id, sampleRate, rows, summary: summarizeDynamicTransitions(rows), velocityBlend: describeVelocityBlend(rows) };
+  const summary = {
+    ...summarizeDynamicTransitions(rows),
+    ...(onlyMidi === undefined ? {} : { scope: 'key-only', midi: onlyMidi }),
+  };
+  return { instrumentId: id, sampleRate, rows, summary, velocityBlend: describeVelocityBlend(rows) };
 }

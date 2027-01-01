@@ -37,6 +37,7 @@ export async function measureDynamicTransitions(
   id: string,
   sampleRate: number,
   directory = join('public/instruments', id),
+  midi?: number,
 ) {
   if (!/^[a-z0-9-]+$/.test(id)) throw new Error('Unexpected instrument id ' + id);
   const manifest: InstrumentManifest = JSON.parse(readFileSync(join(directory, 'manifest.json'), 'utf8'));
@@ -57,7 +58,8 @@ export async function measureDynamicTransitions(
       }
       return new Response(Uint8Array.from(readFileSync(join(directory, file))));
     };
-    return await renderDynamicTransitions(manifest, sampleRate, audio.OfflineAudioContext as unknown as typeof OfflineAudioContext);
+    const offline = audio.OfflineAudioContext as unknown as typeof OfflineAudioContext;
+    return await renderDynamicTransitions(manifest, sampleRate, offline, undefined, midi);
   } finally {
     globalThis.fetch = fetch;
     active = false;

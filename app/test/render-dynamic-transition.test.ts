@@ -2,8 +2,9 @@ import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from '
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { planDynamicTransitions, summarizeDynamicTransitions } from '../scripts/render-dynamic-transition';
+import { planDynamicTransitions, summarizeDynamicTransitions, VelocityArc } from '../scripts/render-dynamic-transition';
 import { measureDynamicTransitions } from '../scripts/sample-dynamic-transition';
+import { checkVelocityBankReport } from '../scripts/velocity-bank';
 import type { InstrumentManifest } from '../src/audio/sampled-instrument';
 
 function bank(id: string): InstrumentManifest {
@@ -81,7 +82,31 @@ it('renders all reachable three-take pairs with fixed takes, stereo and no inter
     expect(summarizeDynamicTransitions([hard.rows[1], sameOrdinal]).maxAdjacentNoteStepDb).toBeCloseTo(1);
     expect(crossfade.rows.some(r => r.points.some(p => p.stereoRmsDb > p.rmsDb + .01))).toBe(true);
     expect(crossfade.summary.maxPeakDbfs).toBeLessThan(0);
+    expect(crossfade.summary.maxAngularExcessRadians).toBeLessThan(.05);
+    const summary = { ...crossfade.summary, maxAngularExcessRadians: .05 };
+    expect(() => checkVelocityBankReport({ ...crossfade, summary })).toThrow(/Excess velocity arc/);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
+});
+
+it('distinguishes a linear fade from a single delayed source quantum', () => {
+  const clean = new VelocityArc();
+  const delayed = new VelocityArc();
+  const loud = (i: number) => Math.sin(2 * Math.PI * i / 192);
+  for (let step = 0; step <= 10; step++) {
+    const fraction = step / 10;
+    const mix = (gap: boolean) => Float32Array.from({ length: 4096 }, (_, i) => {
+      // Only the loud take goes silent for one 128-frame block. Its playhead
+      // then resumes from the frame it missed, as observed in WebKit.
+      const upper = gap && i >= 640 ? (i < 768 ? 0 : loud(i - 128)) : loud(i);
+      return (1 - fraction) * Math.sin(2 * Math.PI * i / 128) + fraction * upper;
+    });
+    clean.add(90 + step, mix(false));
+    delayed.add(90 + step, mix(step === 4));
+  }
+  expect(clean.metrics().angularExcessRadians).toBeLessThan(1e-6);
+  expect(delayed.metrics().correlation).toBe(clean.metrics().correlation);
+  expect(delayed.metrics().minAdjacentCorrelation).toBeGreaterThan(0);
+  expect(delayed.metrics().angularExcessRadians).toBeGreaterThan(.05);
 });
