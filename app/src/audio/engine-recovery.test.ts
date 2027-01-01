@@ -164,6 +164,108 @@ describe('audio-context recovery', () => {
     expect(context.resume).toHaveBeenCalledTimes(1);
   });
 
+  it.each([true, false])('cycles a stalled running WebKit clock once (recovers %s)', async recovers => {
+    vi.useFakeTimers();
+    let state = 'suspended';
+    let live = false;
+    let time = 4;
+    const context = {
+      get state() { return state; },
+      get currentTime() { return live ? time += .01 : time; },
+      suspend: vi.fn(async () => { state = 'suspended'; }),
+      resume: vi.fn(async () => {
+        // A second resume on a running context cannot restart its clock.
+        if (state === 'running') return;
+        state = 'running';
+        live = recovers && context.suspend.mock.calls.length > 0;
+      }),
+    };
+    const engine = new AudioEngine() as unknown as RecoveryEngine;
+    engine.audioContext = context as unknown as AudioContext;
+    toneHarness.rawContext = engine.audioContext;
+    engine.toneInitialized = true;
+    const restoring = engine.resumeAllAudioContexts('pageshow');
+    const concurrent = engine.resumeAllAudioContexts('statechange');
+    await vi.runAllTimersAsync();
+    await expect(restoring).resolves.toBe(recovers);
+    await expect(concurrent).resolves.toBe(recovers);
+    expect(context.suspend).toHaveBeenCalledOnce();
+    expect(context.resume).toHaveBeenCalledTimes(2);
+    expect(Tone.start).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not interrupt a slow but advancing clock', async () => {
+    vi.useFakeTimers();
+    const context = { state: 'running', currentTime: 5, suspend: vi.fn(), resume: vi.fn() };
+    const engine = new AudioEngine() as unknown as RecoveryEngine;
+    engine.audioContext = context as unknown as AudioContext;
+    const recovering = engine.resumeAllAudioContexts('pageshow');
+    await vi.advanceTimersByTimeAsync(140);
+    context.currentTime += .001;
+    await vi.runAllTimersAsync();
+    await expect(recovering).resolves.toBe(true);
+    expect(context.suspend).not.toHaveBeenCalled();
+    expect(context.resume).not.toHaveBeenCalled();
+  });
+
+  it.each(['freeze', 'dispose', 'closed'])('does not resume after %s during a stalled-clock reset', async action => {
+    vi.useFakeTimers();
+    let finish!: () => void;
+    const context = {
+      state: 'running', currentTime: 2,
+      suspend: vi.fn(() => new Promise<void>(resolve => { finish = resolve; })),
+      resume: vi.fn(),
+    };
+    const engine = new AudioEngine() as unknown as RecoveryEngine;
+    engine.audioContext = context as unknown as AudioContext;
+    engine.attachUnlockListeners();
+    try {
+      const recovering = engine.resumeAllAudioContexts('pageshow');
+      await vi.runAllTimersAsync();
+      expect(context.suspend).toHaveBeenCalledOnce();
+      if (action === 'freeze') document.dispatchEvent(new Event('freeze'));
+      if (action === 'dispose') engine.dispose();
+      context.state = action === 'closed' ? 'closed' : 'suspended';
+      finish();
+      await expect(recovering).resolves.toBe(false);
+      expect(context.suspend).toHaveBeenCalledOnce();
+      expect(context.resume).not.toHaveBeenCalled();
+    } finally {
+      if (action !== 'dispose') engine.dispose();
+    }
+  });
+
+  it('lets a newer page restoration own a pending stalled-clock suspension', async () => {
+    vi.useFakeTimers();
+    let finish!: () => void;
+    const context = {
+      state: 'running', currentTime: 5,
+      suspend: vi.fn(() => new Promise<void>(resolve => { finish = resolve; })),
+      resume: vi.fn(async () => { context.state = 'running'; }),
+    };
+    const engine = new AudioEngine() as unknown as RecoveryEngine;
+    engine.audioContext = context as unknown as AudioContext;
+    engine.attachUnlockListeners();
+    try {
+      const stale = engine.resumeAllAudioContexts('pageshow');
+      await vi.advanceTimersByTimeAsync(160);
+      document.dispatchEvent(new Event('freeze'));
+      document.dispatchEvent(new Event('resume'));
+      expect(context.suspend).toHaveBeenCalledOnce();
+      expect(context.resume).not.toHaveBeenCalled();
+      context.state = 'suspended';
+      finish();
+      await expect(stale).resolves.toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      context.currentTime += .01;
+      await vi.runAllTimersAsync();
+      expect(context.resume).toHaveBeenCalledOnce();
+      expect(context.suspend).toHaveBeenCalledOnce();
+    } finally {
+      engine.dispose();
+    }
+  });
+
   it.each(['freeze', 'pagehide'])('parks the native timeline on %s until the matching restoration', async event => {
     let state = 'running';
     let time = 4;

@@ -103,23 +103,31 @@ function isRecoverableContextState(state: string): boolean {
  * Safari can transiently report `running` after an interruption while leaving
  * currentTime parked, which otherwise looks ready but produces no sound.
  */
-export async function waitForLiveAudioClock(
+async function observeAudioClock(
   context: Pick<AudioContext, 'currentTime' | 'state'>,
-  timeoutMs: number = AUDIO_CLOCK_LIVENESS_TIMEOUT_MS,
-  pollMs: number = AUDIO_CLOCK_POLL_MS,
-): Promise<boolean> {
-  if ((context.state as string) !== 'running') return false;
+  timeoutMs = AUDIO_CLOCK_LIVENESS_TIMEOUT_MS,
+  pollMs = AUDIO_CLOCK_POLL_MS,
+): Promise<'paused' | 'live' | 'stalled'> {
+  if ((context.state as string) !== 'running') return 'paused';
   const initialTime = context.currentTime;
   const interval = Math.max(1, pollMs);
   const attempts = Math.max(1, Math.ceil(Math.max(0, timeoutMs) / interval));
 
   for (let attempt = 0; attempt < attempts; attempt++) {
     await new Promise<void>(resolve => setTimeout(resolve, interval));
-    if ((context.state as string) !== 'running') return false;
-    if (context.currentTime > initialTime + 1e-6) return true;
+    if ((context.state as string) !== 'running') return 'paused';
+    if (context.currentTime > initialTime + 1e-6) return 'live';
   }
 
-  return false;
+  return 'stalled';
+}
+
+export async function waitForLiveAudioClock(
+  context: Pick<AudioContext, 'currentTime' | 'state'>,
+  timeoutMs?: number,
+  pollMs?: number,
+): Promise<boolean> {
+  return await observeAudioClock(context, timeoutMs, pollMs) === 'live';
 }
 
 // Grain size used by pitch-shift.worklet.ts. The worklet introduces one
@@ -879,10 +887,15 @@ export class AudioEngine {
     const context = this.audioContext;
     if (!context) return;
     setAudioContextParked(context, true);
-    if (context.state !== 'running') return;
-    this.parking = context.suspend().catch(error => {
-      logger.audio.warn('Unable to park audio for page suspension', error);
+    if (context.state !== 'running' || this.parking) return;
+    // A freeze can overtake the WebKit clock reset. Share the pending
+    // suspension, then let the latest lifecycle epoch own restoration.
+    const clear = () => { if (this.parking === parking) this.parking = null; };
+    const parking = context.suspend().then(clear, error => {
+      clear();
+      logger.audio.warn('Unable to park audio', error);
     });
+    this.parking = parking;
   }
 
   /** Resume native and Tone contexts, then prove that the shared clock is live. */
@@ -948,13 +961,22 @@ export class AudioEngine {
         logger.audio.log(`Resuming audio (trigger: ${trigger}), state:`, context.state);
         if (!await resumeAttempt()) return false;
         if ((context.state as string) !== 'running') return false;
-        if (await waitForLiveAudioClock(context)) return current();
-        if (!current()) return false;
+        const before = context.currentTime;
+        const clock = await observeAudioClock(context);
+        if (clock === 'live') return current();
+        if (!current() || (context.state as string) === 'closed') return false;
 
-        // Some Safari versions resolve resume() while currentTime remains
-        // parked. A second direct resume under the current gesture/lifecycle
-        // event gives WebKit one bounded recovery attempt.
+        // WebKit can resolve resume() with a stationary, 'running' clock.
+        // Another resume() is a no-op in that state. Cycle the same graph
+        // once, only after a full observation window with no progress.
         logger.audio.warn(`AudioContext clock remained parked after ${trigger}; retrying resume`);
+        if (clock === 'stalled' && context.state === 'running' && typeof context.suspend === 'function') {
+          if (context.currentTime > before) return true;
+          this.parkAudioClock();
+          await this.parking;
+          if (!current() || (context.state as string) === 'closed') return false;
+          setAudioContextParked(context, false);
+        }
         await context.resume();
         if (!current()) return false;
         if (this.toneInitialized) {
