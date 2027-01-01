@@ -131,8 +131,8 @@ export const LIVE_ENGINE_DISPATCH_LAYOUT_BY_METHOD = Object.freeze({
     durationSlot: 4,
     midiVelocitySlot: 7,
     noteGainSlot: 5,
-    variationKeySlot: null,
-    argumentCount: 11,
+    variationKeySlot: 11,
+    argumentCount: 12,
   },
   playToneSynth: {
     trackIdSlot: 5,
@@ -170,7 +170,7 @@ export interface LiveEngineDispatchIdentity {
   noteGain: number;
   durationSeconds: number;
   argumentCount: number;
-  /** Procedural-sample buffer selector; null means the explicit-lock path. */
+  /** Procedural buffer selector or sampled round-robin key, null when absent. */
   variationKey: string | null;
 }
 
@@ -217,7 +217,9 @@ export function expectedLiveEngineDispatchIdentity(
     noteGain: LIVE_NOTE_GAIN,
     durationSeconds: expectedLiveNoteDurationSeconds(spec),
     argumentCount: LIVE_ENGINE_DISPATCH_LAYOUT_BY_METHOD[method].argumentCount,
-    variationKey: null,
+    // This trial plays once at step four. The explicit lock disables procedural
+    // variation, but sampled attacks still select takes by shared room position.
+    variationKey: sampled ? `${trackId}:step:${LIVE_ACTIVE_STEP}-loop-0` : null,
   };
 }
 
