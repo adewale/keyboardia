@@ -7,6 +7,8 @@ class Probe extends AudioWorkletProcessor {
   }
 
   process(inputs, outputs) {
+    // Bound the trace if the page freezes while its audio thread continues.
+    if (this.blocks.length >= 32768) return true;
     const row = [currentFrame, outputs[0][0].length];
     for (const input of inputs) {
       let peak = 0;

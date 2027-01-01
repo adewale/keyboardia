@@ -1,10 +1,11 @@
 import { audioEngine as engine } from '../../src/audio/engine.ts';
+import { SCHEDULE_AHEAD_SEC } from '../../src/audio/scheduler-types.ts';
 import { scheduler } from '../../src/audio/scheduler.ts';
 import { audioMetrics } from '../../src/audio/metrics/audio-metrics.ts';
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-export async function measure(started) {
+export async function measure(started, trace = {}) {
   const tracks = ['kick', 'sampled:acoustic-snare'].map((sampleId, index) => ({
     id: 'probe-' + index, name: sampleId, sampleId, transpose: 0,
     steps: Array.from({ length: 128 }, (_, i) => i % 4 === 0),
@@ -17,11 +18,18 @@ export async function measure(started) {
   if (!engine.isSampledInstrumentReady('acoustic-snare')) throw Error('Snare unavailable');
   const ctx = engine.getAudioContext();
   if (ctx.state !== 'running') throw Error('Context ' + ctx.state);
-  const events = [];
-  const mark = event => events.push({
+  const events = [], lifecycle = [], calls = [];
+  const stamp = event => ({
     event, ms: performance.now(), audio: ctx.currentTime,
-    visibility: document.visibilityState, state: ctx.state,
+    visibility: document.visibilityState, state: ctx.state, step: scheduler.getCurrentStep(),
+    scheduler: audioMetrics.getSnapshot().scheduler,
   });
+  const mark = event => events.push(stamp(event));
+  const rate = ctx.sampleRate;
+  Object.assign(trace, { ua: navigator.userAgent, rate, lookahead: SCHEDULE_AHEAD_SEC, events, lifecycle, calls });
+  for (const type of ['pagehide', 'pageshow', 'blur', 'focus', 'freeze', 'resume']) {
+    window.addEventListener(type, () => lifecycle.push(stamp(type)), true);
+  }
   ctx.addEventListener('statechange', () => mark('context'));
   document.addEventListener('visibilitychange', () => mark('visibility'));
   await ctx.audioWorklet.addModule('/scripts/background-playback/meter.js');
@@ -39,15 +47,14 @@ export async function measure(started) {
   marker.start();
   meter.connect(ctx.destination);
   await wait(250);
-  const calls = [];
   for (const [method, timeIndex] of [['playSample', 2], ['playSampledInstrument', 3]]) {
     const play = engine[method].bind(engine);
     engine[method] = (...args) => {
-      calls.push({ instrument: args[0], when: args[timeIndex], received: ctx.currentTime });
+      calls.push({ instrument: args[0], when: args[timeIndex], received: ctx.currentTime, step: scheduler.getCurrentStep() });
       return play(...args);
     };
   }
-  const start = audioMetrics.getSnapshot().implementation;
+  trace.start = audioMetrics.getSnapshot().implementation;
   mark('start');
   scheduler.start(() => grid);
   const origin = events.at(-1).audio;
@@ -57,15 +64,22 @@ export async function measure(started) {
     pulses.gain.setValueAtTime(.5, at);
     pulses.gain.setValueAtTime(0, at + .012);
   }
-  await started();
-  while (ctx.currentTime < origin + 15.83) await wait(50);
-  scheduler.stop();
+  try {
+    await started();
+    // Finish the final 170 ms measurement but stop before the next
+    // downbeat enters the 150 ms lookahead at t=15.85.
+    while (ctx.currentTime < origin + 15.70) {
+      if (performance.now() - events[0].ms > 25000) throw Error('Audio clock stalled');
+      await wait(20);
+    }
+  } finally {
+    scheduler.stop();
+  }
   mark('stop');
   const blocks = await new Promise(resolve => {
     meter.port.onmessage = event => resolve(event.data);
     meter.port.postMessage('read');
   });
-  const rate = ctx.sampleRate;
   const beats = Array.from({ length: 32 }, (_, index) => {
     const when = origin + index / 2;
     const rows = blocks.filter(([frame]) => frame / rate >= when && frame / rate < when + .17);
@@ -73,5 +87,7 @@ export async function measure(started) {
     return { index, when, peaks };
   });
   const { scheduler: metrics, implementation } = audioMetrics.getSnapshot();
-  return { ua: navigator.userAgent, rate, start, implementation, events, calls, beats, metrics, blocks };
+  meter.disconnect();
+  marker.stop();
+  return Object.assign(trace, { implementation, beats, metrics, blocks });
 }
