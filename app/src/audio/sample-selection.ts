@@ -53,6 +53,77 @@ export interface VelocityBlend<T> {
   weight: number;
 }
 
+/** Measurements of one soft/loud pair at unit note gain. */
+export interface VelocityBlendCalibration {
+  correlation: number;
+  levelRatio: number;
+}
+
+interface DecodedLayer {
+  buffer: Pick<AudioBuffer, 'numberOfChannels' | 'getChannelData' | 'sampleRate' | 'length'>;
+  offset?: number;
+  gainDb: number;
+}
+
+/**
+ * AAC decoders disagree on leading silence, changing the relative phase of
+ * the recordings. Measure the aligned first 650 ms once when a pair loads.
+ * The common half-frame at 44.1 kHz must round the same way on both sides.
+ */
+export function measureVelocityBlend(soft: DecodedLayer, loud: DecodedLayer): VelocityBlendCalibration | undefined {
+  const rate = soft.buffer.sampleRate;
+  if (loud.buffer.sampleRate !== rate || !Number.isFinite(rate) || rate <= 0) return;
+  const frames = Math.round(.65 * rate);
+  const start = (layer: DecodedLayer) => Math.round((layer.offset ?? 0) * rate + 1e-6);
+  const left = start(soft);
+  const right = start(loud);
+  if (!(left >= 0 && right >= 0 && left + frames <= soft.buffer.length && right + frames <= loud.buffer.length)) return;
+  // WebKit can return a mono AAC recording as two identical channels.
+  // A true stereo pair needs a different calibration.
+  const mono = ({ buffer }: DecodedLayer, offset: number) => {
+    if (buffer.numberOfChannels === 1) return buffer.getChannelData(0);
+    if (buffer.numberOfChannels !== 2) return;
+    const first = buffer.getChannelData(0);
+    const second = buffer.getChannelData(1);
+    for (let i = offset; i < offset + frames; i++) if (first[i] !== second[i]) return;
+    return first;
+  };
+  const a = mono(soft, left);
+  const b = mono(loud, right);
+  if (!a || !b) return;
+  let aa = 0;
+  let bb = 0;
+  let ab = 0;
+  for (let i = 0; i < frames; i++) {
+    const x = a[left + i];
+    const y = b[right + i];
+    aa += x * x;
+    bb += y * y;
+    ab += x * y;
+  }
+  // Do not normalize silence, non-finite PCM, or unusably unbalanced pairs.
+  if (!(Math.min(aa, bb) > frames * 1e-7)) return;
+  const correlation = ab / Math.sqrt(aa * bb);
+  const levelRatio = Math.sqrt(bb / aa) * dbToGain(loud.gainDb) / dbToGain(soft.gainDb);
+  if (Number.isFinite(correlation) && levelRatio >= 1 / 16 && levelRatio <= 16) {
+    return { correlation, levelRatio };
+  }
+}
+
+/**
+ * Scale both weights equally so their measured RMS follows a straight line
+ * in dB. With soft RMS normalized to one, the blend's power is the sum of
+ * the two weighted powers plus their cross term. Bound any boost to 6 dB
+ * even when recordings almost cancel. Uncalibrated pairs stay linear.
+ */
+export function velocityBlendGain(pair: VelocityBlendCalibration | undefined, fraction: number): number {
+  if (!pair || !(fraction > 0 && fraction < 1)) return 1;
+  const a = 1 - fraction;
+  const b = fraction * pair.levelRatio;
+  const power = a * a + b * b + 2 * a * b * pair.correlation;
+  return Math.min(2, pair.levelRatio ** fraction / Math.sqrt(Math.max(0, power)));
+}
+
 function velocityGroups<T extends VelocityRange>(layers: readonly T[]): Array<{ min: number; max: number; layers: T[] }> {
   const groups = new Map<string, { min: number; max: number; layers: T[] }>();
   for (const layer of layers) {

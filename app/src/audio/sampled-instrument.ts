@@ -21,6 +21,9 @@ import {
   nearestSampleNote,
   selectRoundRobinVariant,
   selectVelocityGroupBlend,
+  measureVelocityBlend,
+  velocityBlendGain,
+  type VelocityBlendCalibration,
   validatedLoop,
   dbToGain,
   type LoopSpec,
@@ -238,8 +241,10 @@ export interface InstrumentManifest {
    * never trims when the active browser decoder exposes an immediate attack.
    */
   maxAdaptiveCodecDelay?: number;
-  /** Width in MIDI velocity units for equal-power-free linear layer blending. */
+  /** Width in MIDI velocity units for adjacent layer blending. */
   velocityCrossfade?: number;
+  /** Optional gain compensation for two-recording velocity blends by sampled root. */
+  velocityBlend?: 'measured';
   /** Notes whose complete layer/RR sets must decode before playback is ready. */
   priorityNotes?: number[];
   /** Sample rate of the pinned decoded assets used to author frame metadata. */
@@ -299,6 +304,7 @@ interface LoadedSample {
   duration?: number;
   velocityMin: number;
   velocityMax: number;
+  blendCalibration?: VelocityBlendCalibration;
   loop: LoopSpec | null;
   gainDb: number;
   tuneCents: number;
@@ -615,6 +621,13 @@ export class SampledInstrument {
     );
     if (duplicate) return;
     existing.push(sample);
+    if (this.manifest?.velocityBlend === 'measured' && existing.length === 2) {
+      const [a, b] = existing;
+      const [soft, loud] = a.velocityMin < b.velocityMin ? [a, b] : [b, a];
+      if (soft.velocityMax + 1 === loud.velocityMin && soft.tuneCents === loud.tuneCents) {
+        soft.blendCalibration = measureVelocityBlend(soft, loud);
+      }
+    }
     this.samples.set(sample.note, existing);
     if (sample.cacheKey) {
       for (let owner = 0; owner < this.cacheReferenceOwners; owner++) sampleCache.acquire(sample.cacheKey);
@@ -1252,6 +1265,9 @@ export class SampledInstrument {
       ? allLayers
       : allLayers.filter(layer => layer.articulation === articulation);
     const blend = selectVelocityGroupBlend(layers, velocity, this.manifest?.velocityCrossfade ?? 0);
+    const gain = blend.length === 2 && layers.length === 2
+      ? velocityBlendGain(blend[0].layers[0].blendCalibration, blend[1].weight)
+      : 1;
     return blend.flatMap(group => {
       const rrGroup = group.layers[0]?.roundRobinGroup;
       const variants = rrGroup === undefined
@@ -1269,7 +1285,7 @@ export class SampledInstrument {
       }
       const semitoneOffset = midiNote - nearestNote;
       const pitchRatio = Math.pow(2, semitoneOffset / 12 + sample.tuneCents / 1200);
-      return [{ sample, pitchRatio, weight: group.weight }];
+      return [{ sample, pitchRatio, weight: group.weight * gain }];
     });
   }
 

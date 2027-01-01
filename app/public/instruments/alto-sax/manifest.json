@@ -5,7 +5,8 @@
   "releaseTime": 0.4,
   "maxAdaptiveCodecDelay": 0.06,
   "gainDb": 0.25,
-  "velocityCrossfade": 8,
+  "velocityCrossfade": 18,
+  "velocityBlend": "measured",
   "credits": {
     "source": "Karoryfer Weresax (Alto Saxophone)",
     "url": "https://github.com/sfzinstruments/karoryfer.weresax",
@@ -16,6 +17,18 @@
     "max": 83
   },
   "samples": [
+    {
+      "note": 49,
+      "file": "Db3-soft.m4a",
+      "velocityMin": 0,
+      "velocityMax": 80
+    },
+    {
+      "note": 49,
+      "file": "Db3-loud.m4a",
+      "velocityMin": 81,
+      "velocityMax": 127
+    },
     {
       "note": 50,
       "file": "D3-soft.m4a",
@@ -37,6 +50,18 @@
       }
     },
     {
+      "note": 52,
+      "file": "E3-soft.m4a",
+      "velocityMin": 0,
+      "velocityMax": 80
+    },
+    {
+      "note": 52,
+      "file": "E3-loud.m4a",
+      "velocityMin": 81,
+      "velocityMax": 127
+    },
+    {
       "note": 54,
       "file": "Gb3-soft.m4a",
       "velocityMin": 0,
@@ -56,6 +81,18 @@
       }
     },
     {
+      "note": 57,
+      "file": "A3-soft.m4a",
+      "velocityMin": 0,
+      "velocityMax": 80
+    },
+    {
+      "note": 57,
+      "file": "A3-loud.m4a",
+      "velocityMin": 81,
+      "velocityMax": 127
+    },
+    {
       "note": 60,
       "file": "C4-soft.m4a",
       "velocityMin": 0,
@@ -72,6 +109,18 @@
       }
     },
     {
+      "note": 63,
+      "file": "Eb4-soft.m4a",
+      "velocityMin": 0,
+      "velocityMax": 80
+    },
+    {
+      "note": 63,
+      "file": "Eb4-loud.m4a",
+      "velocityMin": 81,
+      "velocityMax": 127
+    },
+    {
       "note": 66,
       "file": "Gb4-soft.m4a",
       "velocityMin": 0,
@@ -84,6 +133,18 @@
     {
       "note": 66,
       "file": "Gb4-loud.m4a",
+      "velocityMin": 81,
+      "velocityMax": 127
+    },
+    {
+      "note": 69,
+      "file": "A4-soft.m4a",
+      "velocityMin": 0,
+      "velocityMax": 80
+    },
+    {
+      "note": 69,
+      "file": "A4-loud.m4a",
       "velocityMin": 81,
       "velocityMax": 127
     },
@@ -107,8 +168,20 @@
       }
     },
     {
+      "note": 76,
+      "file": "E5-soft.m4a",
+      "velocityMin": 0,
+      "velocityMax": 80
+    },
+    {
+      "note": 76,
+      "file": "E5-loud.m4a",
+      "velocityMin": 81,
+      "velocityMax": 127
+    },
+    {
       "note": 80,
-      "file": "Ab5-soft.m4a",
+      "file": "Ab5-soft-rr2.m4a",
       "velocityMin": 0,
       "velocityMax": 80
     },

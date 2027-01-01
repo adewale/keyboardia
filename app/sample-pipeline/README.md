@@ -238,3 +238,58 @@ Both native pitch observations must start within 50 cents and improve to within
 windows, requiring improvement in all three. The report includes the strongest
 peak and the tracked peak so changes in their relative level remain visible.
 A passing render verifies the measured root shift. It cannot establish preference.
+
+## Alto saxophone and wind measurements
+
+The saxophone uses 12 recorded notes with soft and loud layers from the
+[Weresax condenser microphone](https://github.com/sfzinstruments/karoryfer.weresax/tree/a4d756b21d2a573aca0d840cce7e71ba5effd4c6).
+Six added pairs reduce transposition and level changes between neighboring keys.
+The second soft A♭5 take sustains longer and blends more evenly with the original
+loud take. The previous soft AAC remains under `evidence/alto-sax/`. The earlier
+decision about the dynamic microphone bank still applies to that candidate.
+
+Run these commands from `app/`. The Python replay needs a local checkout of the
+pinned CC0 recordings, NumPy and FFmpeg. The receipt in
+`sample-pipeline/remediation-receipts/sax-roots.json` pins the inputs, encoder
+and delivery hashes. Replay writes 13 files and their mapping fragment to a new
+directory. The remaining 11 recordings are unchanged.
+
+```sh
+python3 scripts/prepare-sax-roots.py /path/to/weresax /tmp/new-sax-takes
+npm run samples:curation:verify
+npm run --silent audit:wind -- public/instruments/alto-sax > wind.json
+npm run --silent audit:velocity-blend -- alto-sax --check > velocity.json
+npm run --silent audit:velocity-blend:browsers -- alto-sax --check > browsers.json
+```
+
+The recording audit handles individual monophonic note files. It reports the
+time to a stable pitch separately from the initial dominant partial, plus the
+sustained pitch, drift, spread, modulation, spectral centroid and energy outside
+the harmonic peaks. The residual includes noise and pitch estimation error.
+A null measurement indicates insufficient evidence. These measures cannot
+establish listener preference.
+
+The velocity sweep accepts two adjacent layers per key and an optional bank
+directory after the instrument ID. It plays every note across the transition
+through the production sampler at 44.1 and 48 kHz. The browser command uses
+Chromium and WebKit. With `--check`, the commands require increasing RMS over
+the 125 ms attack, remaining 525 ms and full strike, and over the full strike
+after removing the sequencer gain. They reject clipping, velocity steps of
+1 dB or more and neighboring-key steps of 3 dB or more. Omit `--check` for
+diagnostic reports on a failing bank.
+
+Only banks declaring `velocityBlend: "measured"` opt in. The player measures
+the relative level and correlation of each mono pair once after decoding and
+onset compensation. Some decoders expose the same mono signal on two channels.
+The gain adjustment is common to both components and capped at 2×. True stereo,
+silent or short recordings retain the linear blend. On sax, velocities 72–89
+blend both takes. The default velocity 90 still plays the loud take alone.
+
+For a fresh dry PCM check of one instrument from a clean checkout, use the same
+profile ID in both commands. Scoped receipts have separate default paths. The
+full verifier still requires the complete matrix.
+
+```sh
+npm run audit:instrument-quality:matrix:capture -- --instrument sampled:alto-sax
+npm run audit:instrument-quality:matrix:verify -- --instrument sampled:alto-sax
+```

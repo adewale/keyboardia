@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import sax from '../sample-pipeline/remediation-receipts/sax-roots.json';
 import { verifyModeledRoots } from './sample-modeled-roots';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
@@ -309,6 +310,7 @@ function main(): void {
   }
   if (verifyOnly) {
     verifyModeledRoots();
+    originalRecordingHash(sax.id, sax.replacement.file);
     for (const id of INSTRUMENT_IDS) verifyPromoted(id);
     const playback = readJson<{
       instruments: Array<{ id: string; headroom: Array<{ file: string }> }>;

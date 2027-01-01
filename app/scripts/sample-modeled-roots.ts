@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import sax from '../sample-pipeline/remediation-receipts/sax-roots.json';
 import coverage from '../sample-pipeline/remediation-receipts/coverage.json';
 import modeled from '../sample-pipeline/remediation-receipts/modeled-roots.json';
 import dynamics from '../sample-pipeline/remediation-receipts/recorded-dynamics.json';
@@ -8,13 +9,14 @@ import piano from '../sample-pipeline/piano-roots.json';
 import { sha256File } from './sample-quality-baseline-core';
 
 export function beforeCoverage(id: string, manifestSha256: string): string {
-  const entry = coverage.instruments.find(i => i.id === id);
+  const entry = id === sax.id ? sax : coverage.instruments.find(i => i.id === id);
   if (!entry) return manifestSha256;
   assert.equal(entry.manifestSha256, manifestSha256, id + ': unrecorded coverage change');
   return entry.baseManifestSha256;
 }
 
 export function coverageAdditions(id: string) {
+  if (id === sax.id) return sax.samples;
   if (id === 'piano') return piano.samples.map(({file, note, outputSha256}) =>
     ({file, note, deliverySha256: outputSha256}));
   return dynamics.libraries.find(i => i.id === id)?.deliveries ?? modeled.samples.filter(i => i.id === id);
@@ -28,8 +30,11 @@ export function verifyModeledRoots(): void {
   assert(dynamics.version === 1 && dynamics.sourceCommit === coverage.sourceCommit);
   const ids = new Set([...modeled.samples, ...dynamics.libraries].map(s => s.id).concat(piano.instrument));
   assert.equal(ids.size, coverage.instruments.length);
+  assert(sax.version === 1 && sax.id === 'alto-sax' && !ids.has(sax.id) && !sax.perceptualPreferenceClaimed);
+  ids.add(sax.id);
+  const wind = { id: sax.id, added: sax.samples.map(s => s.file).sort() };
   const seen = new Set<string>();
-  for (const { id, added } of coverage.instruments) {
+  for (const { id, added } of [...coverage.instruments, wind]) {
     assert(ids.delete(id), id + ': duplicate or unknown coverage receipt');
     const directory = path.resolve('public/instruments', id);
     const manifestPath = path.join(directory, 'manifest.json');

@@ -6,10 +6,9 @@
  * The live AudioWorklet smoke separately exercises device-clock capture.
  */
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { parseArgs } from 'node:util';
 import { chromium, type Page } from '@playwright/test';
 import { createServer } from 'vite';
 
@@ -19,7 +18,9 @@ import {
   runDryPcmMatrix,
   type DryPcmCapture,
   type DryPcmMatrixCase,
+  type DryPcmMatrixReport,
 } from './instrument-quality-matrix';
+import { parseMatrixScope } from './instrument-quality-matrix-cli';
 import {
   INSTRUMENT_QUALITY_APP_ROOT,
   instrumentQualityEvaluatorDiffersFromCommit,
@@ -30,7 +31,6 @@ import {
 } from './instrument-quality-provenance';
 
 const ADAPTER = 'e2e/dry-pcm-offline-adapter.ts';
-const DEFAULT_ROOT = 'reports/instrument-quality/dry-pcm-matrix';
 
 function assertClean(commit: string) {
   const status = instrumentQualitySubjectTreeStatus();
@@ -64,18 +64,20 @@ async function capture(page: Page, plan: DryPcmMatrixCase): Promise<DryPcmCaptur
 }
 
 async function main() {
-  const { values } = parseArgs({ options: {
-    report: { type: 'string', default: DEFAULT_ROOT + '.json' },
-    'pcm-root': { type: 'string', default: DEFAULT_ROOT + '-pcm' },
-    help: { type: 'boolean', short: 'h' },
-  } });
-  if (values.help) {
-    console.log('Usage: npm run audit:instrument-quality:matrix:capture -- [--report <path>] [--pcm-root <path>]');
+  const { profiles, reportPath, pcmArtifactRoot, help } = parseMatrixScope(process.argv.slice(2));
+  if (help) {
+    console.log('Usage: npm run audit:instrument-quality:matrix:capture -- [--instrument <profile-id>] [--report <path>] [--pcm-root <path>]');
     return;
   }
   const commit = instrumentQualityHeadCommit();
   assertClean(commit);
-  const plan = buildDryPcmMatrixPlan();
+  if (profiles.length === 1 && existsSync(reportPath)) {
+    const previous = JSON.parse(readFileSync(reportPath, 'utf8')) as DryPcmMatrixReport;
+    if (previous.profileCount !== 1 || previous.results[0]?.instrumentId !== profiles[0].id) {
+      throw Error(`Refusing to overwrite a different matrix at ${reportPath}`);
+    }
+  }
+  const plan = buildDryPcmMatrixPlan(profiles);
   const cacheDir = mkdtempSync(path.join(tmpdir(), 'keyboardia-matrix-'));
   const server = await createServer({
     configFile: false, root: INSTRUMENT_QUALITY_APP_ROOT, cacheDir, appType: 'custom', logLevel: 'warn',
@@ -121,7 +123,8 @@ async function main() {
       let pending = capture(page, plan[index]);
       const report = await runDryPcmMatrix({
         provenance,
-        pcmArtifactRoot: path.resolve(values['pcm-root']),
+        profiles,
+        pcmArtifactRoot,
         async capture(row) {
           if (row.id !== plan[index].id) throw Error(`Unexpected capture order at ${row.id}`);
           const result = await pending;
@@ -132,11 +135,10 @@ async function main() {
         },
       });
       assertClean(commit);
-      const output = path.resolve(values.report);
-      mkdirSync(path.dirname(output), { recursive: true });
-      writeFileSync(output, JSON.stringify(report, null, 2) + '\n');
+      mkdirSync(path.dirname(reportPath), { recursive: true });
+      writeFileSync(reportPath, JSON.stringify(report, null, 2) + '\n');
       const failures = report.results.filter(row => row.fatalFindings.length || row.evidenceGaps.length);
-      console.log(`Wrote ${report.capturedCaseCount} cases to ${output}. ${failures.length} cases with findings or gaps.`);
+      console.log(`Wrote ${report.capturedCaseCount} cases to ${reportPath}. ${failures.length} cases with findings or gaps.`);
       for (const row of failures) {
         console.error(row.caseId, ...[...row.fatalFindings, ...row.evidenceGaps].map(issue => issue.code));
       }
