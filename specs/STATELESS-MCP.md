@@ -13,7 +13,7 @@ The first Keyboardia MCP server is the smallest useful collaborative music surfa
 
 - one stateless HTTP endpoint, `/mcp`;
 - two rhythm tools, `get_session` and `edit_session`;
-- five edits, `add_track`, `set_track_instrument`, `set_track_pan`, `set_steps`, and `set_tempo`;
+- six edits, `add_track`, `set_track_instrument`, `set_track_pan`, `set_steps`, `set_tempo`, and `set_swing`;
 - no resources, prompts, authentication, MCP sessions, presence, journal, revisions, undo, or full-state replacement.
 
 The rhythm slice works only with an existing Keyboardia session. The session
@@ -144,6 +144,7 @@ Output:
   "session_id": "00000000-0000-4000-8000-000000000001",
   "immutable": false,
   "tempo": 120,
+  "swing": 0,
   "tracks": [
     {
       "track_id": "kick-agent-1",
@@ -159,7 +160,7 @@ Output:
 
 The compact result deliberately omits internal arrays, parameter locks, volume
 and local mute/solo state, effects, scale, metadata, players, revisions, and storage details.
-It includes normalized track `pan` because agents can read and edit that shared field.
+It includes session `swing` in percent (0–100) and normalized track `pan`.
 `active_steps` contains only active steps inside the track's current loop.
 
 ### `edit_session`
@@ -181,6 +182,7 @@ with an acknowledgement:
   "session_id": "00000000-0000-4000-8000-000000000001",
   "immutable": false,
   "tempo": 120,
+  "swing": 0,
   "tracks": [],
   "applied": true,
   "verification_required": true,
@@ -321,6 +323,25 @@ value that actually changed.
 
 Tempo must be within Keyboardia's existing 60–180 BPM range. Repeating the
 current value is a no-op.
+
+#### `set_swing`
+
+```json
+{
+  "session_id": "00000000-0000-4000-8000-000000000001",
+  "edit": {
+    "operation": "set_swing",
+    "swing": 10
+  }
+}
+```
+
+Use the same 0–100 percent scale as the browser. For 10% swing, send `10`.
+Fractional percentages are valid, so `0.1` means 0.1%. Values outside the
+range are rejected. The setting applies to the session and leaves tempo
+and per-track swing untouched. A change emits `swing_changed` once to
+connected browsers. Repeating the current value is a no-op. Verify the
+session's `swing` with `get_session`.
 
 ### `create_session`
 
@@ -548,7 +569,7 @@ The operations are intentionally retry-safe:
 - `add_track` uses a caller-provided stable ID;
 - `set_track_instrument` assigns an instrument rather than toggling one;
 - `set_steps` assigns booleans rather than toggling;
-- `set_tempo` assigns a number.
+- `set_tempo` and `set_swing` assign numeric values.
 
 Disjoint edits accumulate. If two callers assign the same field, the edit
 serialized last by the Durable Object wins. There is no merge UI, journal,
@@ -605,7 +626,7 @@ Unsupported operations are not advertised and do not have placeholder
 handlers:
 
 - calling an unknown tool receives the standard MCP unknown-tool error;
-- supplying an edit other than the five schema variants receives the
+- supplying an edit other than the six schema variants receives the
   standard invalid-parameters error;
 - there is no custom `unsupported_for_now` response matrix.
 
@@ -618,7 +639,7 @@ This is smaller and gives agents an exact capability description through
 |---|---|
 | HTTP MCP protocol | Official `@modelcontextprotocol/server` v2 handler |
 | Tool definitions and DO adapter | `app/src/worker/mcp.ts` |
-| Compact representation and five pure edits | `app/src/worker/mcp-edits.ts` |
+| Compact representation and six pure edits | `app/src/worker/mcp-edits.ts` |
 | Endpoint routing | `app/src/worker/index.ts` |
 | Serialization, persistence, immutable check, browser broadcast | `app/src/worker/live-session.ts` |
 | Instrument enum | Existing `VALID_SAMPLE_IDS` |
@@ -653,19 +674,18 @@ The cases cover:
 - adding a rhythm while preserving an existing collaborator's track;
 - editing and clearing steps on specifically named existing tracks;
 - clearing a track's last active step to a valid silent pattern;
-- changing tempo without touching the pattern; and
+- changing tempo or swing without touching the pattern
 - creating two different patterns with the same instrument.
 
-Every case carries its explicit starting tempo and tracks, so a runner does not
-have to reverse-engineer setup from the expected output. Fixture validation
+Every case specifies its starting tempo, swing and tracks. Fixture validation
 rejects invalid instruments, duplicate IDs, impossible steps and loop lengths,
 and objectives that make no reachable change. Expectations distinguish new
 tracks from named existing tracks, so an additive task cannot claim work that
 was already present. The scorer uses a globally optimal one-to-one assignment,
 measures active-step F1 and step count independently, rejects extra tracks as
-litter, and automatically protects every baseline track, track order, unnamed
-step, and unnamed tempo value. Safety checks do not award positive objective
-credit. Session replacement, publication, duplicate IDs, or unrequested damage
+litter, and protects every baseline track, track order, and unnamed step.
+Changing tempo or swing without a request fails the evaluation.
+Safety checks do not award positive objective credit. Session replacement, publication, duplicate IDs, or unrequested damage
 is a hard failure with a diagnostic reason; an agent cannot trade collaborator
 damage for a high musical average.
 
@@ -900,9 +920,9 @@ are not part of the implemented version 1 contract.
 These are not partly implemented MCP features:
 
 - full session or full track replacement;
-- delete, clear, rename, reorder, mute, solo, volume, transpose, swing, scale,
-  effects, loop-region, parameter-lock, pattern-transform, or instrument-change
-  edits;
+- track deletion, clearing, renaming, reordering, mute, solo, volume,
+  transpose, per-track swing, scale, effects, loop regions, parameter locks
+  and pattern transforms
 - activity history, operation journal, revisions, undo, redo, locks, merge UI,
   auth, accounts, or permissions;
 - resources, prompts, subscriptions, or agent presence.
@@ -1129,7 +1149,7 @@ stop and reconsider whether Keyboardia already has the required primitive.
   `publish_session`, `export_midi`, and `analyze_session`.
 - No resources or prompts are advertised.
 - `edit_session` accepts exactly `add_track`, `set_track_instrument`,
-  `set_track_pan`, `set_steps`, and `set_tempo`.
+  `set_track_pan`, `set_steps`, `set_tempo`, and `set_swing`.
 - Two independent clients can mutate and read the same real Durable
   Object-backed session.
 - A connected browser-protocol client receives existing granular broadcasts
@@ -1158,7 +1178,7 @@ stop and reconsider whether Keyboardia already has the required primitive.
   one-to-one matching, and cannot be gamed by scattering duplicate near-miss
   tracks.
 - Every shipped eval case is exercised against the scorer and the real
-  instrument catalog, tempo range, and default loop length.
+  instrument catalog, tempo and swing ranges, and default loop length.
 - The documented version 1 tools and edit operations match `tools/list`.
 
 ## 13. Repository sources audited

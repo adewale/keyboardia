@@ -28,8 +28,8 @@ https://keyboardia.dev/mcp
 
 To co-edit music you already have, open a session and give the agent the UUID
 from its `https://keyboardia.dev/s/{session_id}` URL. Agents can read the
-current rhythm, add a track, assign specific steps, and change tempo. Their
-edits use the same live session as connected browsers, and published sessions
+current rhythm, add a track, assign specific steps, and change tempo or session
+swing. Edits reach connected browsers in the same session. Published sessions
 stay read-only.
 
 Agents can also start from nothing: create a new session and hand back its link,

@@ -78,28 +78,27 @@ This single principle drives most architectural decisions:
 
 ---
 
-### 3. Audio-Affecting Features Must Sync
+### 3. Shared Arrangement Edits Must Sync
 
-**If it changes what you hear, everyone must hear the same change.**
+**Edits to the arrangement reach every listener.** Each listener controls their own [mute and solo mix](SOLO.md#listener-mix-and-saved-sessions).
 
 ```
 MUST SYNC (affects shared audio):     MAY BE LOCAL (visual/personal):
 ├── Tempo                             ├── Cursor display
 ├── Swing                             ├── Theme preferences
 ├── Track steps                       ├── Zoom level
-├── Track mute/solo                   ├── UI density
-├── Track volume                      ├── Debug mode
-├── Track transpose                   └── Which track is selected
-├── Effects (reverb, delay)
-├── Synth parameters (FM, ADSR)
+├── Track volume                      ├── Track mute/solo
+├── Track transpose                   ├── UI density
+├── Effects (reverb, delay)           ├── Debug mode
+├── Synth parameters (FM, ADSR)       └── Which track is selected
 └── Step parameter locks
 ```
 
 **The heuristic:** Before implementing an audio feature, ask: "If Player A changes this, should Player B hear the change?" If yes, it must sync.
 
 **Implications:**
-- Audio features require full stack: client, server, persistence, broadcast
-- "Local-only" audio features are a category of bug
+- Changes to the arrangement require client, server, persistence and broadcast support.
+- A listener can mute or solo a track while collaborators continue to hear the arrangement.
 - Visual-only preferences can safely differ between players
 
 ---

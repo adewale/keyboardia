@@ -158,7 +158,7 @@ export function TransportBar({
         onMouseMove={(e) => e.buttons === 1 && handleDragMove(e, 'swing', 0, 100, onSwingChange)}
         onMouseUp={handleDragEnd}
         onMouseLeave={handleDragEnd}
-        title="Drag up/down to adjust swing"
+        title="Drag up or down to adjust swing. 0% is straight. About 67% gives triplet swing with track swing at zero."
         role="slider"
         aria-label="Swing"
         aria-valuemin={0}

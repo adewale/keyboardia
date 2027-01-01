@@ -68,6 +68,22 @@ describe('getStepDuration properties', () => {
 // =============================================================================
 
 describe('calculateSwingDelay properties', () => {
+  it.each([
+    [0, 0, 1, 50],
+    [50, 0, 5 / 3, 62.5],
+    [200 / 3, 0, 2, 200 / 3],
+    [100, 0, 3, 75],
+    [0, 50, 5 / 3, 62.5],
+    [50, 50, 11 / 5, 68.75],
+  ])('swing %s with track swing %s gives the documented pair timing', (global, track, ratio, share) => {
+    const step = getStepDuration(120);
+    const delay = calculateSwingDelay(1, global / 100, track / 100, step);
+    const long = step + delay;
+    const short = step - delay;
+    expect(long / short).toBeCloseTo(ratio, 10);
+    expect(100 * long / (long + short)).toBeCloseTo(share, 10);
+  });
+
   it('even steps always have zero delay', () => {
     fc.assert(
       fc.property(

@@ -9,7 +9,7 @@
 | 1 | Local audio + step sequencer | **Sound works!** | None | ✅ |
 | 2 | Mic recording + custom instruments | Recordings become new tracks | None | ✅ (hidden) |
 | 3 | **Session persistence & sharing** | **Save, share, remix patterns** | **KV** | ✅ |
-| 4A | Per-track step count (3-128 steps) | Polyrhythms, triplet grids | KV | ✅ |
+| 4A | Per-track step count (3-128 steps) | Polyrhythms, three- and six-beat loops | KV | ✅ |
 | 4B | Chromatic Step View (±24 semitones) | Inline pitch editing, 4-octave range | KV | ✅ |
 | 5 | **Sharing UI polish** | **Invite/Send Copy/Remix, lineage** | **KV** | ✅ |
 | 6 | Observability | Logging, metrics, debug mode | KV | ✅ |
@@ -25,7 +25,7 @@
 | **15** | **iOS Ghost Click Fix** | **Pointer Events API for touch** | All | ✅ |
 | **16** | **Audio Engineering** | **Sound quality, gain staging** | All | ✅ |
 | **17** | **Favicon** | **Step sequencer icon** | — | ✅ |
-| **18** | **Musical Foundations** | **Triplet grids (12/24), ±24 semitones** | KV | ✅ |
+| **18** | **Musical Foundations** | **Three- and six-beat loops (12/24), ±24 semitones** | KV | ✅ |
 | **19** | **Session Name API Fix** | **POST /api/sessions accepts name** | KV | ✅ |
 | **20** | **QR Code Sharing** | **?qr=1 modifier, mobile optimized** | — | ✅ |
 | **21** | **Publishing** | **Immutable sessions for 1:many sharing** | KV | ✅ |
@@ -252,16 +252,16 @@ interface Track {
 }
 ```
 
-| Step Count | Bars | Loops/Bar | Use Case |
+| Step Count | Bars | Loops per 2 bars | Use Case |
 |------------|------|-----------|----------|
 | **4** | 0.25 | 8× | Four-on-the-floor kick, pulse patterns, motorik beat |
 | **8** | 0.5 | 4× | Half-bar phrases, 8th-note arpeggios, Afrobeat percussion |
-| **12** | 0.75 | ~2.67× | Triplet feel, jazz/gospel shuffle, waltz |
+| **12** | 0.75 | ~2.67× | Three-beat phrase |
 | 16 | 1 | 2× | Standard drums, basslines |
-| **24** | 1.5 | ~1.33× | Triplet hi-hats (trap), Afro-Cuban rhythms |
+| **24** | 1.5 | ~1.33× | Six-beat phrase |
 | 32 | 2 | 1× | Basslines with variation, 2-bar melodies |
 | 64 | 4 | 0.5× | Long melodies, chord progressions, evolving patterns |
-| **96** | 6 | ~0.33× | Extended triplet patterns, 6-bar phrases |
+| **96** | 6 | ~0.33× | Six-bar phrase |
 | **128** | 8 | 0.25× | Full verse/chorus sections, cinematic builds |
 
 **Polyrhythmic possibilities:**
@@ -272,8 +272,8 @@ interface Track {
 | 4 vs 32 | 2 bars | Hypnotic repetition (Berlin minimal) |
 | 8 vs 16 | 1 bar | Half-time feel (boom-bap, lo-fi) |
 | 8 vs 12 | LCM=24 | Afrobeat / West African clave |
-| 12 vs 16 | LCM=48 | Jazz swing against straight time |
-| 16 vs 24 | LCM=48 | Trap hi-hat rolls over standard drums |
+| 12 vs 16 | LCM=48 | Three beats against four |
+| 16 vs 24 | LCM=48 | Four beats against six |
 | 4 vs 8 vs 16 | 1 bar | Layered polyrhythm |
 
 **How it works:**
@@ -295,7 +295,7 @@ const trackPlayingStep = globalStep >= 0 ? globalStep % trackStepCount : -1;
 
 // Step count options in shared/sync-types.ts (26 values for polyrhythms)
 // Standard: 4, 8, 16, 32, 64, 128 (powers of 2)
-// Triplets: 3, 6, 12, 24, 48, 96 (divisible by 3)
+// Groups of 3: 3, 6, 12, 24, 48, 96 (divisible by 3)
 // Polyrhythmic: 5, 7, 9, 10, 11, 13, 14, 15, 18, 20, 21, 27, 28, 36 (complex rhythms)
 export const VALID_STEP_COUNTS = [
   3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 20, 21, 24, 27, 28, 32, 36, 48, 64, 96, 128
@@ -1237,23 +1237,23 @@ Add a distinctive favicon representing Keyboardia's step sequencer.
 
 ### Phase 18: Musical Foundations ✅ COMPLETE
 
-Extend rhythmic and melodic capabilities with triplet grids and expanded pitch range.
+Extend rhythmic and melodic capabilities with three- and six-beat loops and expanded pitch range.
 
-#### Triplet Grids and Extended Lengths
+#### Extended Track Lengths
 
 Updated `STEP_COUNT_OPTIONS` to: `[4, 8, 12, 16, 24, 32, 64, 96, 128]`
 
 | Step Count | Musical Use |
 |------------|-------------|
-| **12** | Triplet feel, jazz/gospel shuffle, waltz (3/4 time) |
-| **24** | Triplet hi-hats (trap), Afro-Cuban rhythms, swing patterns |
-| **96** | Extended triplet patterns, 6-bar phrases |
+| **12** | Three beats, one measure of 3/4 |
+| **24** | Six-beat phrase |
+| **96** | Six-bar phrase |
 | **128** | Full verse/chorus sections, cinematic builds |
 
 **Polyrhythmic possibilities:**
 - 8 vs 12 (LCM=24): Afrobeat / West African clave
-- 12 vs 16 (LCM=48): Jazz swing against straight time
-- 16 vs 24 (LCM=48): Trap hi-hat rolls over standard drums
+- 12 vs 16 (LCM=48): Three beats against four
+- 16 vs 24 (LCM=48): Four beats against six
 
 #### Extended Pitch Range (±24 semitones)
 
@@ -1267,7 +1267,7 @@ Expanded from ±12 to ±24 semitones (4 octaves total):
 | +1 to +12 | Melody register |
 | +13 to +24 | High leads, arpeggios, sparkle |
 
-**Outcome:** Support for triplet-based genres (jazz, trap, Afrobeat) and orchestral-range melodies.
+**Outcome:** Support for longer rhythmic cycles and orchestral-range melodies.
 
 ---
 
@@ -1288,7 +1288,7 @@ Fix bug where session names weren't saved when creating sessions via POST API.
 #### Testing
 
 - Added 9 integration tests for session field persistence
-- Tests verify: name, tracks, tempo, swing, triplet grids, extended pitch
+- Tests verify: name, tracks, tempo, swing, three- and six-beat loops, extended pitch
 
 **Files:** `worker/sessions.ts`, `test/integration/live-session.test.ts`
 
@@ -2641,7 +2641,7 @@ const isSwungStep = localStep % 2 === 1; // CORRECT
 
 #### Success Criteria (29F)
 
-- [x] All 24 step counts selectable in UI
+- [x] All 26 step counts selectable in UI
 - [x] Swing applies correctly to odd step counts (local step position)
 - [x] MIDI export handles all LCM combinations
 - [x] Multiplayer sync works with mixed step counts

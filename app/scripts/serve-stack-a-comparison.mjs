@@ -16,6 +16,7 @@ import { dirname, extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { orchestralBase, orchestralCatalogFixture } from './orchestral-catalog-fixture.mjs';
+import { stepLabelBase, stepLabelFixture } from './step-label-fixture.mjs';
 import { uprightBassBase, uprightBassCatalogFixture } from './upright-bass-catalog-fixture.mjs';
 
 function configuredPort(name, fallback) {
@@ -74,6 +75,7 @@ const protectedHarnessPaths = [
   'app/scripts/orchestral-catalog-fixture.mjs',
   'app/scripts/png-identity.mjs',
   'app/scripts/serve-stack-a-comparison.mjs',
+  'app/scripts/step-label-fixture.mjs',
   'app/scripts/upright-bass-catalog-fixture.mjs',
   'app/scripts/verify-stack-b-evidence.mjs',
   'app/src/stack-a-catalog',
@@ -110,6 +112,10 @@ function assertProtectedHarnessUnchanged(baseSha) {
   }
   if (baseSha === uprightBassBase) {
     permitted.add('app/scripts/upright-bass-catalog-fixture.mjs');
+    permitted.add('app/scripts/serve-stack-a-comparison.mjs');
+  }
+  if (baseSha === stepLabelBase) {
+    permitted.add('app/scripts/step-label-fixture.mjs');
     permitted.add('app/scripts/serve-stack-a-comparison.mjs');
   }
   const paths = protectedHarnessPaths.filter((path) => !permitted.has(path));
@@ -172,6 +178,17 @@ try {
   });
   worktreeAdded = true;
   if (!baseOwnsHarness) copyHarnessIntoBase();
+  if (baseSha === stepLabelBase) {
+    const dropdown = 'src/components/StepCountDropdown.tsx';
+    const reference = stepLabelFixture({
+      baseSha,
+      baseSource: readFileSync(join(baseApp, dropdown), 'utf8'),
+      headSource: readFileSync(join(appRoot, dropdown), 'utf8'),
+      writeEvidence: process.env.STACK_B_WRITE_EVIDENCE === '1',
+    });
+    writeFileSync(join(baseApp, dropdown), reference);
+    console.log('Identity input: the same step durations and accessible names on both sides.');
+  }
   if (catalogFixture) {
     const catalog = 'src/shared/instrument-catalog.ts';
     const manifest = 'identity/manifest.ts';
@@ -227,7 +244,7 @@ const server = createServer((request, response) => {
   const pathname = new URL(request.url || '/', 'http://127.0.0.1').pathname;
   if (pathname === '/__stack-a-ready') {
     response.writeHead(200, { 'content-type': 'application/json' });
-    response.end(JSON.stringify({ baseSha, headSha, catalogFixture }));
+    response.end(JSON.stringify({ baseSha, headSha, catalogFixture, stepLabels: baseSha === stepLabelBase }));
     return;
   }
 

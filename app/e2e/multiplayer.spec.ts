@@ -2,7 +2,7 @@
  * Multiplayer E2E Tests
  *
  * Tests real-time collaboration between multiple browser contexts.
- * Each test creates two independent browser sessions that connect
+ * Each test creates independent browser sessions that connect
  * to the same Keyboardia session via WebSocket.
  *
  * Uses Playwright best practices with proper waits.
@@ -15,8 +15,11 @@
  * @see specs/research/PLAYWRIGHT-TESTING.md
  */
 
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { parseMidi } from 'midi-file';
+import type { Session } from '../src/shared/state';
 import { BrowserContext, Page, type WebSocketRoute } from '@playwright/test';
-import { test, expect, getBaseUrl, waitForAppReady, useMockAPI } from './global-setup';
+import { test, expect, getBaseUrl, waitForAppReady, useMockAPI, waitForCollaborationReady } from './global-setup';
 import { createSessionWithRetry } from './test-utils';
 import { joinPair } from './session-delivery';
 import { createE2EContext } from './browser-context';
@@ -26,6 +29,45 @@ import { createE2EContext } from './browser-context';
 test.skip(useMockAPI, 'Multiplayer tests require real backend with WebSocket sync');
 
 const baseUrl = getBaseUrl();
+
+function drumKeys(bytes: Buffer): number[] {
+  const notes = parseMidi(bytes).tracks.flatMap(events => events.flatMap(event =>
+    event.type === 'noteOn' && event.velocity > 0 ? [event.noteNumber] : []));
+  return [...new Set(notes)].sort((a, b) => a - b);
+}
+
+async function measureMix(page: Page): Promise<number[]> {
+  const play = page.getByTestId('play-button');
+  await play.click();
+  await expect(play).toHaveAttribute('aria-label', 'Stop');
+  return page.evaluate(async () => {
+    type Engine = {
+      getAudioContext(): AudioContext;
+      trackBusManager: { getOrCreateBus(id: string): { getOutputNode(): AudioNode } };
+    };
+    const engine = (window as unknown as { __audioEngine__: Engine }).__audioEngine__;
+    const context = engine.getAudioContext();
+    const taps = ['kick', 'snare'].map(id => {
+      const output = engine.trackBusManager.getOrCreateBus(id).getOutputNode();
+      const analyser = context.createAnalyser();
+      analyser.fftSize = 32768;
+      output.connect(analyser);
+      return { output, analyser };
+    });
+    try {
+      // Capture at least one 250ms pulse on the audio clock, even under load.
+      const end = context.currentTime + 0.5;
+      while (context.currentTime < end) await new Promise(resolve => setTimeout(resolve, 20));
+      return taps.map(({ analyser }) => {
+        const data = new Float32Array(analyser.fftSize);
+        analyser.getFloatTimeDomainData(data);
+        return data.reduce((peak, value) => Math.max(peak, Math.abs(value)), 0);
+      });
+    } finally {
+      for (const { output, analyser } of taps) output.disconnect(analyser);
+    }
+  });
+}
 
 test.describe('Multiplayer real-time sync', () => {
   let context1: BrowserContext;
@@ -156,6 +198,40 @@ test.describe('Multiplayer real-time sync', () => {
     console.log('[TEST] Tempo change synced successfully between clients');
   });
 
+  test('MCP swing matches the slider live and after reload', async () => {
+    const client = new Client({ name: 'swing-control', version: '1.0.0' },
+      { versionNegotiation: { mode: { pin: '2026-07-28' } } });
+    await client.connect(new StreamableHTTPClientTransport(new URL('/mcp', baseUrl)));
+    const range = page1.locator('#swing');
+    const checkSwing = async (swing: number) => {
+      await expect(page1.locator('#swing + .swing-value')).toHaveText(`${swing}%`);
+      await expect(range).toHaveValue(String(swing));
+    };
+    try {
+      await page1.goto(`${baseUrl}/s/${sessionId}`);
+      await waitForCollaborationReady(page1);
+      for (const swing of [62.5, 0.1]) {
+        const result = await client.callTool({
+          name: 'edit_session', arguments: { session_id: sessionId, edit: { operation: 'set_swing', swing } },
+        });
+        expect(result.structuredContent).toMatchObject({ swing });
+        await checkSwing(swing);
+        await page1.reload();
+        await waitForCollaborationReady(page1);
+        await checkSwing(swing);
+      }
+      // The browser still authors whole percentages.
+      await range.press('ArrowUp');
+      await checkSwing(1);
+      await expect.poll(async () => {
+        const result = await client.callTool({ name: 'get_session', arguments: { session_id: sessionId } });
+        return result.structuredContent?.swing;
+      }).toBe(1);
+    } finally {
+      await client.close();
+    }
+  });
+
   test('pan reaches the engine after a local edit, remote sync, and reload', async ({ browserName }) => {
     test.skip(
       browserName === 'webkit',
@@ -224,34 +300,126 @@ test.describe('Multiplayer real-time sync', () => {
     await expect(page2.locator('.scale-selector')).not.toHaveClass(/locked/);
   });
 
-  test('mute/solo remain local (do not sync)', async () => {
-    // Load both clients using proper waits
-    await page1.goto(`${baseUrl}/s/${sessionId}`);
-    await waitForAppReady(page1);
+  test('mute/solo remain local (do not sync)', async ({ page: fresh, request, browserName }) => {
+    const api = `${baseUrl}/api/sessions/${sessionId}`;
+    const tracks = ['kick', 'snare'].map(sampleId => ({
+      id: sampleId, sampleId, name: sampleId,
+      steps: Array.from({ length: 128 }, (_, step) => step < 16 && step % 2 === 0),
+      parameterLocks: Array(128).fill(null),
+      volume: 1, pan: 0, muted: false, soloed: false, transpose: 0, stepCount: 16,
+    }));
+    const initial = await request.put(api, { data: { state: { tracks, tempo: 120, swing: 0, version: 1 } } });
+    expect(initial.status()).toBe(200);
+    const { serverSeq } = await initial.json();
 
-    await page2.goto(`${baseUrl}/s/${sessionId}`);
-    await waitForAppReady(page2);
+    // Deliver one shared step through the debounced PUT alone. An ordinary
+    // WebSocket echo would let the test pass without ever replacing the room.
+    let dropped = 0;
+    await page1.clock.install();
+    await page1.routeWebSocket(/\/api\/sessions\/[^/]+\/ws/, socket => {
+      const server = socket.connectToServer();
+      socket.onMessage(raw => {
+        if (JSON.parse(String(raw)).type === 'toggle_step') dropped++;
+        else server.send(raw);
+      });
+    });
+    await page1.addInitScript(() => {
+      // Exercise the browser download path without opening a native file picker.
+      Object.defineProperty(window, 'showSaveFilePicker', { configurable: true, value: undefined });
+    });
+    const join = async (page: Page) => {
+      await page.goto(`${baseUrl}/s/${sessionId}`);
+      await waitForCollaborationReady(page);
+      await expect(page.locator('.track-row')).toHaveCount(2);
+    };
+    const sharedStep = (page: Page) => page.locator('.track-row').first().locator('.step-cell').nth(1);
+    const checkMix = async (page: Page, isolated: boolean) => {
+      const rows = page.locator('.track-row');
+      for (const button of [rows.first().locator('.mute-button'), rows.last().locator('.solo-button')]) {
+        await expect(button).toBeVisible();
+        await expect(button).toHaveAttribute('aria-pressed', String(isolated));
+        if (isolated) await expect(button).toHaveClass(/\bactive\b/);
+        else await expect(button).not.toHaveClass(/\bactive\b/);
+      }
+      await expect(rows.first().locator('.solo-button')).toHaveAttribute('aria-pressed', 'false');
+      await expect(rows.last().locator('.mute-button')).toHaveAttribute('aria-pressed', 'false');
+    };
+    await Promise.all([join(page1), join(page2)]);
+    await expect(sharedStep(page2)).not.toHaveClass(/active/);
+    await page1.locator('.track-row .mute-button').first().click();
+    await page1.locator('.track-row .solo-button').last().click();
+    await checkMix(page1, true);
 
-    // Find mute button on client 1
-    const muteButton1 = page1.locator('.mute-button, [data-testid="mute-button"]').first();
-    const muteButton2 = page2.locator('.mute-button, [data-testid="mute-button"]').first();
+    const saved = page1.waitForResponse(response => response.url() === api
+      && response.request().method() === 'PUT' && response.request().postDataJSON().state.tracks[0].steps[1]);
+    await sharedStep(page1).click();
+    await expect(sharedStep(page1)).toHaveClass(/active/);
+    // Advance only the originating browser's debounce. The request, session
+    // storage, acknowledgement and WebSocket snapshot are all real.
+    await page1.clock.fastForward(5_250);
+    const put = await saved;
+    expect(dropped).toBe(1);
+    expect(put.status()).toBe(200);
+    expect(await put.json()).toMatchObject({ serverSeq: serverSeq + 1, trackCount: 2 });
+    await expect(sharedStep(page2)).toHaveClass(/active/);
 
-    // Every track row renders a mute button; its absence is a regression.
-    await expect(muteButton1).toBeVisible({ timeout: 5000 });
-    await expect(muteButton2).toBeVisible({ timeout: 5000 });
+    const read = await request.get(api);
+    expect(read.status()).toBe(200);
+    const room: Session = await read.json();
+    tracks[0].steps[1] = true;
+    expect(room.serverSeq).toBe(serverSeq + 1);
+    expect(room.state.tracks).toMatchObject(tracks);
 
-    // Click mute on client 1
-    await muteButton1.click();
+    // The third context has no previous mix to preserve on a snapshot.
+    await join(fresh);
+    await expect(sharedStep(fresh)).toHaveClass(/active/);
+    await Promise.all([checkMix(page1, true), checkMix(page2, false), checkMix(fresh, false)]);
 
-    // Verify client 1 shows muted (using web-first assertion)
-    await expect(muteButton1).toHaveClass(/active/, { timeout: 2000 });
+    const download = page1.waitForEvent('download');
+    await page1.getByRole('button', { name: 'Export MIDI' }).click();
+    const stream = await (await download).createReadStream();
+    const bytes: Buffer[] = [];
+    for await (const chunk of stream) bytes.push(Buffer.from(chunk));
+    expect(drumKeys(Buffer.concat(bytes))).toEqual([38]);
 
-    // Verify client 2 is NOT muted (mute is local-only)
-    // Give a brief moment for any potential (incorrect) sync
-    await page2.waitForLoadState('networkidle');
-    await expect(muteButton2).not.toHaveClass(/active/);
+    const client = new Client({ name: 'mix-ownership', version: '1.0.0' },
+      { versionNegotiation: { mode: { pin: '2026-07-28' } } });
+    await client.connect(new StreamableHTTPClientTransport(new URL('/mcp', baseUrl)));
+    try {
+      const exportKeys = async (id: string) => {
+        const result = await client.callTool({ name: 'export_midi', arguments: { session_id: id } });
+        expect(result.isError).not.toBe(true);
+        return drumKeys(Buffer.from(result.structuredContent?.data as string, 'base64'));
+      };
+      expect(await exportKeys(sessionId)).toEqual([36, 38]);
 
-    console.log('[TEST] Mute correctly stayed local (did not sync)');
+      // A stored legacy mix is distinct from a listener's new choices.
+      // Saving an unrelated edit must not silently clear either stored flag.
+      const legacyTracks = tracks.map(track => ({
+        ...track, muted: track.id === 'kick', soloed: track.id === 'snare',
+      }));
+      const legacy = await createSessionWithRetry(request, { ...room.state, tracks: legacyTracks });
+      const url = `${baseUrl}/api/sessions/${legacy.id}`;
+      const update = await request.put(url, { data: { state: { ...room.state, tempo: 125 } } });
+      expect(update.status()).toBe(200);
+      const restored = await request.get(url);
+      expect(restored.status()).toBe(200);
+      expect((await restored.json()).state).toMatchObject({ tempo: 125, tracks: legacyTracks });
+      expect(await exportKeys(legacy.id)).toEqual([38]);
+    } finally {
+      await client.close();
+    }
+
+    // Chromium owns real-time audio. Both browser engines check the same
+    // three UIs, persisted room, browser export and stateless Worker export.
+    if (browserName === 'chromium') {
+      const peaks = await Promise.all([page1, page2, fresh].map(measureMix));
+      console.log('Post-fader kick/snare peaks for origin, peer and fresh listener', peaks);
+      for (const [, snare] of peaks) expect(snare).toBeGreaterThan(1e-4);
+      expect(peaks[0][0]).toBeLessThan(1e-4);
+      expect(peaks[1][0]).toBeGreaterThan(1e-4);
+      expect(peaks[2][0]).toBeGreaterThan(1e-4);
+    }
   });
 
   test('add track syncs to other client', async () => {

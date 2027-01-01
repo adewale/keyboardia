@@ -26,7 +26,14 @@ export const STEPS_PER_BEAT = 4;
 
 /**
  * Swing delay factor - the proportion of step duration to delay swung notes.
- * At 0.5, a fully-swung step is delayed by half a step duration (triplet feel).
+ * The second sixteenth of a pair moves by up to half a step. At effective
+ * swing S (0–100), the first interval takes 50 + S/4 percent of the pair.
+ *
+ * S        long : short     first interval (MPC scale)
+ * 0           1 : 1         50%
+ * 50          5 : 3         62.5%
+ * 66⅔         2 : 1         66⅔% (triplet swing)
+ * 100         3 : 1         75%
  */
 export const SWING_DELAY_FACTOR = 0.5;
 

@@ -231,6 +231,7 @@ describe('MCP v1 onboarding journeys', () => {
       session_id: id,
       immutable: false,
       tempo: 124,
+      swing: 0,
       tracks: [{
         track_id: 'kick-agent-a7f3c29d',
         name: 'Kick',
@@ -256,6 +257,24 @@ describe('MCP v1 onboarding journeys', () => {
     expect(
       persisted.state.tracks[0]?.steps.flatMap((active, step) => active ? [step] : [])
     ).toEqual([0, 4, 8, 12]);
+  });
+
+  it('broadcasts a swing assignment once and retains it for fresh readers', async () => {
+    const { id } = await createSession(98);
+    const browser = await connectBrowser(id);
+    const agent = await connectAgent('swing-writer');
+    const edit = { session_id: id, edit: { operation: 'set_swing', swing: 62.5 } };
+    const reader = await connectAgent('swing-reader');
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const result = await agent.callTool({ name: 'edit_session', arguments: edit });
+      expect(result.structuredContent).toMatchObject({ swing: 62.5, next_tool: 'get_session' });
+      const read = await reader.callTool({ name: 'get_session', arguments: { session_id: id } });
+      expect(read.structuredContent).toMatchObject({ tempo: 98, swing: 62.5, tracks: [] });
+    }
+    expect(await browser.waitFor(({ type }) => type === 'swing_changed', 'swing broadcast'))
+      .toMatchObject({ playerId: 'mcp', swing: 62.5 });
+    const response = await SELF.fetch(`http://localhost/api/sessions/${id}`);
+    expect(await response.json()).toMatchObject({ serverSeq: 1, state: { tempo: 98, swing: 62.5 } });
   });
 
   it('changes a track instrument through the same granular broadcast a browser uses', async () => {
@@ -386,6 +405,12 @@ describe('MCP v1 onboarding journeys', () => {
       code: 'SESSION_PUBLISHED',
     });
 
+    const rejectedSwing = await agent.callTool({
+      name: 'edit_session',
+      arguments: { session_id: publishedId, edit: { operation: 'set_swing', swing: 20 } },
+    }) as ToolResult;
+    expect(readToolError(rejectedSwing).code).toBe('SESSION_PUBLISHED');
+
     const unchanged = await agent.callTool({
       name: 'get_session',
       arguments: { session_id: publishedId },
@@ -393,6 +418,7 @@ describe('MCP v1 onboarding journeys', () => {
     expect(unchanged.structuredContent).toMatchObject({
       immutable: true,
       tempo: 96,
+      swing: 0,
     });
 
     const missing = await agent.callTool({

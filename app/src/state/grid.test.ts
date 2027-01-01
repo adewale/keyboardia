@@ -172,7 +172,7 @@ describe('Track Step Count Configuration', () => {
       expect(track2.stepCount).toBe(128);
     });
 
-    it('should allow non-standard step counts (e.g., 12 for triplets)', () => {
+    it('should allow non-standard step counts (e.g., 12 for three beats)', () => {
       const track = setTrackStepCount(createTestTrack(), 12);
       expect(track.stepCount).toBe(12);
     });

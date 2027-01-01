@@ -182,6 +182,7 @@ describe('Agent Skills host protocol journey', () => {
     );
     expect(schemaText).toContain('"edit"');
     expect(schemaText).toContain('"changes"');
+    expect(schemaText).toContain('"set_swing"');
     expect(schemaText).toContain('"cowbell"');
     const expectedSampleId = extractEditShape(
       skill,
@@ -195,6 +196,7 @@ describe('Agent Skills host protocol journey', () => {
       'set-track-pan',
       'set-steps',
       'set-tempo',
+      'set-swing',
     ]) {
       const argumentsFromSkill = materializeExample(
         skill,
@@ -240,7 +242,9 @@ describe('Agent Skills host protocol journey', () => {
           tracks: [{ track_id: generatedTrackId, active_steps: [0, 4, 8, 12] }],
         });
       } else if (exampleName === 'set-tempo') {
-        expect(verified.structuredContent).toMatchObject({ tempo: 124 });
+        expect(verified.structuredContent).toMatchObject({ tempo: 124, swing: 0 });
+      } else if (exampleName === 'set-swing') {
+        expect(verified.structuredContent).toMatchObject({ tempo: 124, swing: 10 });
       }
     }
 
@@ -253,6 +257,7 @@ describe('Agent Skills host protocol journey', () => {
       session_id: sessionId,
       immutable: false,
       tempo: 124,
+      swing: 10,
       tracks: [{
         track_id: generatedTrackId,
         name: 'Kick',

@@ -37,6 +37,8 @@ function readConfirmsEdit(editCall, session) {
       return track?.sample_id === edit.sample_id;
     case 'set_tempo':
       return session.tempo === edit.tempo;
+    case 'set_swing':
+      return Number.isFinite(edit.swing) && session.swing === edit.swing;
     default:
       return false;
   }

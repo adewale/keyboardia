@@ -1,7 +1,7 @@
 import { createMcpHandler, McpServer, type McpHttpHandler } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { analyzeSession } from '../music/session-analysis';
-import { MAX_PAN, MAX_STEPS, MAX_TEMPO, MIN_PAN, MIN_TEMPO } from '../shared/constants';
+import { MAX_PAN, MAX_STEPS, MAX_SWING, MAX_TEMPO, MIN_PAN, MIN_SWING, MIN_TEMPO } from '../shared/constants';
 import type { Session } from '../shared/state';
 import { PatternExpansionError } from '../shared/pattern-expansion';
 import { MAX_SESSION_NAME_LENGTH, MAX_TRACK_NAME_LENGTH } from '../shared/validation';
@@ -281,6 +281,11 @@ const editSchema = z.object({
       tempo: z.number().min(MIN_TEMPO).max(MAX_TEMPO)
         .describe(`Session tempo in beats per minute (${MIN_TEMPO}-${MAX_TEMPO}).`),
     }).strict().describe('Set the session-wide tempo without changing any track.'),
+    z.object({
+      operation: z.literal('set_swing'),
+      swing: z.number().min(MIN_SWING).max(MAX_SWING)
+        .describe(`Session swing in percent (${MIN_SWING}–${MAX_SWING}). Use 10 for 10%. A value of 0.1 means 0.1%.`),
+    }).strict().describe('Set session swing without changing per-track swing or tempo.'),
   ]).describe('Exactly one narrow session edit.'),
 }).strict().describe('The target session and one retry-safe edit to apply.');
 
@@ -394,7 +399,7 @@ function createKeyboardiaMcpServer(sessions: McpSessionAdapter, baseUrl: string)
     'get_session',
     {
       title: 'Get Keyboardia session',
-      description: 'Read the current tempo and compact track patterns from an existing Keyboardia session.',
+      description: 'Read the current tempo, session swing in percent (0–100), and compact track patterns.',
       inputSchema: z.object({ session_id: sessionIdSchema }).strict(),
       annotations: {
         readOnlyHint: true,
@@ -421,7 +426,7 @@ function createKeyboardiaMcpServer(sessions: McpSessionAdapter, baseUrl: string)
         'After every attempt, the next Keyboardia call must be get_session for the same session.',
         'A successful call includes a backwards-compatible compact snapshot plus an acknowledgement.',
         'That snapshot is not authoritative verification; do not make another edit or finish from it. Read with get_session next.',
-        'Supported operations: add_track, set_track_instrument, set_track_pan, set_steps, and set_tempo.',
+        'Supported operations: add_track, set_track_instrument, set_track_pan, set_steps, set_tempo, and set_swing.',
         'set_steps changes only the named steps; it never replaces a track or session.',
         'set_track_instrument replaces only a track\'s sound source, keeping its'
         + ' pattern, mix, timing, and custom name.',

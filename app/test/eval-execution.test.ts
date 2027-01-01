@@ -217,6 +217,19 @@ describe('execution-graded evals', () => {
     expect(scoreTraceAssertion({ check: 'edit_followed_by_read' }, trace)).toBe(true);
   });
 
+  it('confirms session swing only from a matching read in percentage points', () => {
+    const confirms = (swing: number) => scoreTraceAssertion({ check: 'edit_followed_by_read' }, [
+      {
+        name: 'edit_session',
+        arguments: { session_id: 's', edit: { operation: 'set_swing', swing: 10 } },
+        success: true,
+      },
+      { name: 'get_session', arguments: { session_id: 's' }, success: true, result: { ...baseline, swing } },
+    ]);
+    expect(confirms(10)).toBe(true);
+    expect(confirms(0.1)).toBe(false);
+  });
+
   it('ignores failed tool results for every trace assertion', () => {
     const failed = [{
       name: 'edit_session',

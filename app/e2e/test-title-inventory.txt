@@ -155,6 +155,7 @@ multiplayer.spec.ts › Multiplayer real-time sync › Delivery order › differ
 multiplayer.spec.ts › Multiplayer real-time sync › Delivery order › equal autosave data cannot claim another editor’s toggle
 multiplayer.spec.ts › Multiplayer real-time sync › Delivery order › only one conditional tempo replacement wins
 multiplayer.spec.ts › Multiplayer real-time sync › Delivery order › two editors cancel a toggle on the same step
+multiplayer.spec.ts › Multiplayer real-time sync › MCP swing matches the slider live and after reload
 multiplayer.spec.ts › Multiplayer real-time sync › add track syncs to other client
 multiplayer.spec.ts › Multiplayer real-time sync › mute/solo remain local (do not sync)
 multiplayer.spec.ts › Multiplayer real-time sync › pan reaches the engine after a local edit, remote sync, and reload

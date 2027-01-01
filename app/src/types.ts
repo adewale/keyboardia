@@ -62,7 +62,7 @@ export interface LoadedSessionState {
 export interface GridState {
   tracks: Track[];
   tempo: number;
-  swing: number; // 0-100, percentage of swing (0 = straight, 50 = triplet feel)
+  swing: number; // 0–100. With no extra track swing, 50 gives 5:3 and about 67 gives 2:1.
   effects?: EffectsState; // Phase 25: Audio effects state (optional for backwards compatibility)
   scale?: ScaleState; // Phase 29E: Scale state for Key Assistant (optional for backwards compatibility)
   isPlaying: boolean;
@@ -96,7 +96,7 @@ export interface Track {
   muted: boolean;
   soloed: boolean; // When any track is soloed, only soloed tracks play
   transpose: number; // Semitone offset (-24 to +24), initialized per instrument on creation
-  stepCount: number; // How many steps before loop (1-128), default 16
+  stepCount: number; // One of STEP_COUNT_OPTIONS (default 16), in sixteenth notes
   fmParams?: FMParams; // Optional FM synth params (only for tone:fm-* presets)
   envelope?: TrackEnvelope; // Optional amplitude envelope override; absent = preset
   envelopeTimeUnit?: EnvelopeTimeUnit;

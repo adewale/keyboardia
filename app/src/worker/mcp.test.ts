@@ -523,6 +523,36 @@ describe('stateless MCP endpoint', () => {
     });
   });
 
+  it('keeps fractional swing in percentage points in the acknowledgement and fresh read', async () => {
+    const sessions = new MemorySessionAdapter();
+    const client = await connectClient(sessions, []);
+    const result = await client.callTool({
+      name: 'edit_session',
+      arguments: { session_id: SESSION_ID, edit: { operation: 'set_swing', swing: 0.1 } },
+    });
+    expect(result.structuredContent).toMatchObject({ swing: 0.1, next_tool: 'get_session' });
+
+    const reader = await connectClient(sessions, []);
+    const read = await reader.callTool({ name: 'get_session', arguments: { session_id: SESSION_ID } });
+    expect(read.structuredContent).toMatchObject({ swing: 0.1, tempo: 120 });
+  });
+
+  it('rejects invalid or track-scoped session swing before calling storage', async () => {
+    let calls = 0;
+    const client = await connectClient(failingAdapter(() => {
+      calls++;
+      throw new Error('invalid swing reached storage');
+    }), []);
+    for (const fields of [{ swing: -1 }, { swing: 101 }, { swing: '10' }, { swing: 10, track_id: 'kick' }]) {
+      const result = await client.callTool({
+        name: 'edit_session',
+        arguments: { session_id: SESSION_ID, edit: { operation: 'set_swing', ...fields } },
+      });
+      expect(result.isError).toBe(true);
+    }
+    expect(calls).toBe(0);
+  });
+
   it('lets two agents mutate and read the same session without replacing it', async () => {
     const sessions = new MemorySessionAdapter();
     const agentA = await connectClient(sessions, []);
@@ -574,6 +604,7 @@ describe('stateless MCP endpoint', () => {
       session_id: SESSION_ID,
       immutable: false,
       tempo: 124,
+      swing: 0,
       tracks: [{
         track_id: 'kick-agent-a7f3c29d',
         name: 'Kick',

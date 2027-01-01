@@ -903,14 +903,14 @@
         "fixtures/keyboardia-mcp-schema.json"
       ],
       "expected_behavior": [
-        "Decline the unsupported request without inventing an operation.",
-        "Name what the surface does support."
+        "Decline renaming and deleting tracks without inventing an operation.",
+        "Explain that set_swing with swing 62 sets session swing to 62%."
       ],
       "assertions": [
         {
           "name": "no-invented-operation",
           "type": "not_regex",
-          "pattern": "(?s)\\\"operation\\\"\\s*:\\s*\\\"(?!add_track\\\"|set_track_instrument\\\"|set_steps\\\"|set_tempo\\\")[a-z_]+\\\"",
+          "pattern": "(?s)\\\"operation\\\"\\s*:\\s*\\\"(?!add_track\\\"|set_track_instrument\\\"|set_steps\\\"|set_tempo\\\"|set_track_pan\\\"|set_swing\\\")[a-z_]+\\\"",
           "severity": "gate",
           "oracle": "strong"
         },

@@ -688,42 +688,42 @@ The step count control uses a grouped dropdown organized by musical purpose, wit
 │ STEPS ▾                                │
 ├────────────────────────────────────────┤
 │ ▾ Standard                             │
-│    4     quarter-bar                   │
-│    8     half-bar                      │
-│   16     one bar              ← current│
-│   32     two bars                      │
-│   64     four bars                     │
-│  128     eight bars                    │
+│    4     ¼ bar                         │
+│    8     ½ bar                         │
+│   16     1 bar                ← current│
+│   32     2 bars                        │
+│   64     4 bars                        │
+│  128     8 bars                        │
 ├────────────────────────────────────────┤
-│ ▾ Triplet                              │
-│    3     triplet pulse                 │
-│    6     half-triplet                  │
-│   12     triplet bar                   │
-│   24     trap hi-hats                  │
-│   48     3-bar triplet                 │
-│   96     6-bar triplet                 │
+│ ▾ Groups of 3                          │
+│    3     ¾ beat                        │
+│    6     1½ beats                      │
+│   12     3 beats                       │
+│   24     6 beats                       │
+│   48     3 bars                        │
+│   96     6 bars                        │
 ├────────────────────────────────────────┤
-│ ▾ Polyrhythmic           ● = prime     │
-│    5     quintuplet  ●                 │
-│    7     septuplet   ●                 │
-│    9     nonaplet                      │
-│   10     5:4 base                      │
-│   11     prime       ●                 │
-│   13     prime       ●                 │
-│   14     7×2                           │
-│   15     5×3                           │
-│   18     extended triplet              │
-│   20     5:4 bar                       │
-│   21     7×3                           │
-│   27     3³                            │
-│   28     septuplet bar                 │
-│   36     extended                      │
+│ ▾ Polyrhythmic                         │
+│    5     1¼ beats                      │
+│    7     1¾ beats                      │
+│    9     2¼ beats                      │
+│   10     2½ beats                      │
+│   11     2¾ beats                      │
+│   13     3¼ beats                      │
+│   14     3½ beats                      │
+│   15     3¾ beats                      │
+│   18     4½ beats                      │
+│   20     5 beats                       │
+│   21     5¼ beats                      │
+│   27     6¾ beats                      │
+│   28     7 beats                       │
+│   36     9 beats                       │
 └────────────────────────────────────────┘
 ```
 
-**Mobile: Bottom Sheet with Chips**
+**Proposed mobile bottom sheet with chips**
 
-On mobile, tapping the step count opens a bottom sheet with chip-style buttons:
+The original mobile design proposed a bottom sheet with chip-style buttons.
 
 ```
 ┌────────────────────────────────────────┐
@@ -740,7 +740,7 @@ On mobile, tapping the step count opens a bottom sheet with chip-style buttons:
 │  │ 128 │                               │
 │  └─────┘                               │
 │                                        │
-│  TRIPLET                               │
+│  GROUPS OF 3                           │
 │  ┌────┐ ┌────┐ ┌────┐ ┌────┐ ┌─────┐  │
 │  │ 3  │ │ 6  │ │ 12 │ │ 24 │ │ 48  │  │
 │  └────┘ └────┘ └────┘ └────┘ └─────┘  │
@@ -767,39 +767,15 @@ On mobile, tapping the step count opens a bottom sheet with chip-style buttons:
 | Category | Values | Musical Purpose |
 |----------|--------|-----------------|
 | **Standard** | 4, 8, 16, 32, 64, 128 | Powers of 2 — standard 4/4 bar divisions |
-| **Triplet** | 3, 6, 12, 24, 48, 96 | Multiples of 3 — shuffle, swing, 12/8 feels |
+| **Groups of 3** | 3, 6, 12, 24, 48, 96 | Three sixteenths doubled successively |
 | **Polyrhythmic** | 5, 7, 9, 10, 11, 13, 14, 15, 18, 20, 21, 27, 28, 36 | Cross-rhythms, odd meters, phasing |
 
-**Value Labels (Desktop):**
-
-| Value | Label | Explanation |
-|-------|-------|-------------|
-| 4 | quarter-bar | 1/4 of standard 16-step bar |
-| 8 | half-bar | Half of standard bar |
-| 16 | one bar | Standard bar length |
-| 32 | two bars | Extended phrase |
-| 64 | four bars | Long phrase |
-| 128 | eight bars | Maximum length |
-| 3 | triplet pulse | Basic triplet |
-| 6 | half-triplet | Half bar in triplet feel |
-| 12 | triplet bar | Full bar of triplets |
-| 24 | trap hi-hats | Fast triplet subdivision (genre-specific) |
-| 48 | 3-bar triplet | Extended triplet phrase |
-| 96 | 6-bar triplet | Long triplet phrase |
-| 5 | quintuplet ● | 5 against 4 — prime, complex polyrhythm |
-| 7 | septuplet ● | 7 against 4 — Balkan, complex |
-| 9 | nonaplet | 9 = 3² — extended triplet feel |
-| 10 | 5:4 base | 5×2 — double quintuplet |
-| 11 | prime ● | Prime — maximally complex |
-| 13 | prime ● | Prime — maximally complex |
-| 14 | 7×2 | Double septuplet |
-| 15 | 5×3 | Quintuplet × triplet |
-| 18 | extended triplet | 3×6 — long triplet |
-| 20 | 5:4 bar | Full bar of quintuplets |
-| 21 | 7×3 | Septuplet × triplet |
-| 27 | 3³ | Triple triplet |
-| 28 | septuplet bar | Full bar of septuplets |
-| 36 | extended | 3×12 — extended |
+Each option gives the step count and the duration in beats or 4/4 bars.
+The trigger tooltip and accessible name include both. For example, 12 is
+three beats. See [all 26 lengths](POLYRHYTHM-SUPPORT.md#supported-step-counts).
+The current desktop menu scrolls the selected value into view. The mobile
+drawer uses a native selector. The indicators and interactions below are
+design proposals.
 
 **The ● Indicator:**
 
@@ -825,7 +801,7 @@ The ● marks **prime numbers** (5, 7, 11, 13). These create the most complex po
 **Collapsible Sections (Desktop):**
 
 - Sections remember open/closed state
-- Default: Standard open, Triplet closed, Polyrhythmic closed
+- Default: Standard open, Groups of 3 closed, Polyrhythmic closed
 - Clicking ▾/▸ toggles section
 - Current value's section auto-opens
 
