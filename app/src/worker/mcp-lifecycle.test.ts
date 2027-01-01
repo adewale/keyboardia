@@ -115,6 +115,31 @@ describe('exportSessionToMidi', () => {
     expect(exported.byte_length).toBe(browser._midiData.byteLength);
   });
 
+  it('omits a silent attack across a track boundary in both exports', () => {
+    const flute = track('flute', 'sampled:flute', [0, 1, 3], { stepCount: 4 });
+    flute.parameterLocks[3] = { volume: 0 };
+    flute.parameterLocks[0] = { tie: true };
+    const source = session([flute, track('kick', 'kick', [4])]);
+    source.state.loopRegion = { start: 3, end: 4 };
+
+    const exported = exportSessionToMidi(source);
+    const browser = exportToMidi({ ...source.state, tracks: sessionTracksToTracks(source.state.tracks) });
+    const bytes = Buffer.from(exported.data, 'base64');
+    expect(bytes).toEqual(Buffer.from(browser._midiData));
+    expect(parseMidi(bytes).tracks.flat().filter(e => e.type === 'noteOn'))
+      .toMatchObject([{ channel: 9, noteNumber: 36, deltaTime: 32 }]);
+    expect(exported.omitted_tracks).toMatchObject([{ track_id: 'flute', reason: 'empty' }]);
+    expect(exported.exported_track_ids).toEqual(['kick']);
+  });
+
+  it('rejects a session with only a zero-volume attack and ties', () => {
+    const flute = track('flute', 'sampled:flute', [0, 1]);
+    flute.parameterLocks[0] = { volume: 0 };
+    flute.parameterLocks[1] = { tie: true };
+    expect(() => exportSessionToMidi(session([flute])))
+      .toThrow(expect.objectContaining({ code: 'NOTHING_TO_EXPORT' }));
+  });
+
   it('returns a Standard MIDI File header', () => {
     const exported = exportSessionToMidi(session([track('kick', 'kick', [0])]));
 

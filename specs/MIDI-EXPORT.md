@@ -197,8 +197,12 @@ These are standard GM drum mappings (notes 35-81). Staying within this range ens
 
 ### Velocity Mapping
 
+A zero-volume attack silences its entire tie chain. Skip those notes and omit
+tracks with no sounding attacks in the exported range. Positive locks always
+produce a nonzero velocity because MIDI receivers treat velocity zero as note-off.
+
 ```typescript
-// Volume p-lock (0.0 - 1.0) → percentage (1 - 100)
+// Positive volume p-lock → percentage (1 - 100)
 // midi-writer-js then scales this to MIDI velocity (1 - 127)
 const velocity = Math.max(1, Math.round(volumePLock * 100));
 

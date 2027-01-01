@@ -25,10 +25,7 @@ import type { ParameterLock } from './sync-types';
 import { isDrumInstrument } from './instrument-classification';
 import type { CatalogInstrument, INSTRUMENT_GROUPS } from './instrument-catalog';
 import { TRACK_GATE_PARAMETER_DESCRIPTOR_V2 } from './envelope-contract-v2';
-import {
-  hasActiveSteps,
-  planPatternExpansion,
-} from './pattern-expansion';
+import { planPatternExpansion } from './pattern-expansion';
 
 // ============================================================================
 // Constants
@@ -337,16 +334,12 @@ export function midiOmission(
   region?: MidiState['loopRegion'],
 ): 'not_soloed' | 'muted' | 'empty' | undefined {
   if (anySoloed ? !track.soloed : track.muted) return anySoloed ? 'not_soloed' : 'muted';
-  if (!region) return hasActiveSteps(track) ? undefined : 'empty';
-  if (!Number.isInteger(region.start) || !Number.isInteger(region.end)
-    || region.start < 0 || region.end >= MAX_STEPS || region.end < region.start) {
+  if (region && (!Number.isInteger(region.start) || !Number.isInteger(region.end)
+    || region.start < 0 || region.end >= MAX_STEPS || region.end < region.start)) {
     throw new RangeError('Invalid MIDI loop region.');
   }
-  const length = track.stepCount ?? DEFAULT_STEP_COUNT;
-  for (let step = region.start; step <= region.end; step++) {
-    if (track.steps[step % length]) return;
-  }
-  return 'empty';
+  const length = region ? region.end - region.start + 1 : track.stepCount ?? DEFAULT_STEP_COUNT;
+  return audibleAttacks(track, region, length).next().done ? 'empty' : undefined;
 }
 
 export function calculatePatternLength(tracks: MidiTrack[]): number {
@@ -372,16 +365,12 @@ interface MidiNote {
   velocity: number;
 }
 
-function trackNotes(track: MidiTrack, state: MidiState, length: number): MidiNote[] {
+// A volume-zero attack is silent in playback. Consume its entire tie chain
+// before skipping it, or a continuation would become a fresh attack in MIDI.
+function* audibleAttacks(track: MidiTrack, region: MidiState['loopRegion'], length: number) {
   const count = track.stepCount ?? DEFAULT_STEP_COUNT;
-  const first = state.loopRegion?.start ?? 0;
-  const cycle = state.loopRegion ? length : count;
-  const gate = clamp(track.gate ?? TRACK_GATE_PARAMETER_DESCRIPTOR_V2.default, 0, 100);
-  const trackSwing = (track.swing ?? 0) / 100;
-  const swing = state.swing + (100 - state.swing) * trackSwing;
-  const drum = isDrumTrack(track);
-  const notes: MidiNote[] = [];
-
+  const first = region?.start ?? 0;
+  const cycle = region ? length : count;
   for (let position = 0; position < length;) {
     const step = (first + position) % count;
     if (!track.steps[step]) {
@@ -398,6 +387,19 @@ function trackNotes(track: MidiTrack, state: MidiState, length: number): MidiNot
       span++;
     }
 
+    if (track.parameterLocks[step]?.volume !== 0) yield { position, step, span };
+    position += span;
+  }
+}
+
+function trackNotes(track: MidiTrack, state: MidiState, length: number): MidiNote[] {
+  const gate = clamp(track.gate ?? TRACK_GATE_PARAMETER_DESCRIPTOR_V2.default, 0, 100);
+  const trackSwing = (track.swing ?? 0) / 100;
+  const swing = state.swing + (100 - state.swing) * trackSwing;
+  const drum = isDrumTrack(track);
+  const notes: MidiNote[] = [];
+
+  for (const { position, step, span } of audibleAttacks(track, state.loopRegion, length)) {
     const lock = track.parameterLocks[step];
     const pitch = drum ? getDrumNote(track) : getSynthNotePitch(track, lock);
     const start = stepToTicks(position, swing, step);
@@ -408,7 +410,6 @@ function trackNotes(track: MidiTrack, state: MidiState, length: number): MidiNot
     // never cut off a subsequent attack of the same key.
     if (previous?.pitch === pitch && previous.end > start) previous.end = start;
     notes.push({ pitch, start, end, velocity: getVelocity(lock) });
-    position += span;
   }
   return notes;
 }

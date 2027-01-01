@@ -637,6 +637,18 @@ describe('MIDI Velocity', () => {
     expect(notes[0].velocity).toBeLessThan(70);
   });
 
+  it.each(['sampled:flute', 'kick'])('omits zero-volume attacks and their ties on %s', sampleId => {
+    const track = createTrack({
+      sampleId, stepCount: 4, gate: 100,
+      steps: [true, true, true, true],
+      parameterLocks: [{ volume: 0 }, { tie: true }, { volume: 0.001 }, { tie: true, volume: 0 }],
+    });
+    const midi = parseMidiData(exportToMidi(createState({ tracks: [track] }))._midiData);
+    // Only the attack controls a tie chain. A quiet positive lock still sounds.
+    expect(extractNoteEvents(midi)).toMatchObject([{ startTick: 2 * TICKS_PER_STEP, velocity: 1 }]);
+    expect(extractNoteSpans(midi)).toMatchObject([{ durationTicks: 2 * TICKS_PER_STEP }]);
+  });
+
   it('enforces minimum velocity', () => {
     const steps = Array(128).fill(false);
     steps[0] = true;
