@@ -27,6 +27,7 @@ import {
   getSampledInstrumentQuarantine,
   isSampledInstrument,
 } from './sampled-instrument';
+import { instrumentPresetId } from '../shared/instrument-classification';
 import { collectSampledInstruments } from './instrument-types';
 import { DEFAULT_MIDI_VELOCITY } from './velocity';
 import { TrackBusManager } from './track-bus-manager';
@@ -2111,7 +2112,7 @@ export class AudioEngine {
     if (trackId) onStartFailure?.(() => this.advancedSynthRegistry.remove(trackId));
     synth.setPreset(presetName);
     const sampleId = presetName.startsWith('native:')
-      ? `synth:${presetName.slice('native:'.length)}`
+      ? `synth:${instrumentPresetId(presetName)}`
       : `advanced:${presetName}`;
     const useAuthoredEnvelope = authoredEnvelope
       || noteEnvelopeLock !== undefined
@@ -2292,7 +2293,7 @@ export class AudioEngine {
       } else if (t.sampleId.startsWith('advanced:')) {
         advancedWarms.push(this.warmAdvancedSynthForTrack(
           t.id,
-          t.sampleId.slice('advanced:'.length),
+          instrumentPresetId(t.sampleId),
         ));
       }
     }

@@ -503,7 +503,7 @@ export function encodeMidi(
   const active = state.tracks.filter(t => !midiOmission(t, anySoloed, state.loopRegion));
   const length = state.loopRegion
     ? state.loopRegion.end - state.loopRegion.start + 1
-    : planPatternExpansion(active).patternSteps;
+    : calculatePatternLength(active);
   const parts: Part[] = active.map(track => ({ track, notes: trackNotes(track, state, length), channel: DRUM_CHANNEL }));
   assignChannels(parts);
   const mix = drumMix(active);
