@@ -35,6 +35,12 @@ export function checkVelocityBankReport(report: Report) {
     throw new Error('Velocity step or peak outside limits for ' + instrumentId + ' at ' +
       sampleRate + ' Hz: ' + JSON.stringify(summary));
   }
+  // For aligned unison attacks the cross term in the sum's power has
+  // the sign of this correlation. A negative term indicates cancellation.
+  if (!Number.isFinite(summary.minAdjacentCorrelation) || summary.minAdjacentCorrelation < 0) {
+    throw new Error('Adjacent velocity cancellation for ' + instrumentId + ' at ' +
+      sampleRate + ' Hz: ' + summary.minAdjacentCorrelation);
+  }
 }
 
 export async function measureVelocityBank(args: string[]) {

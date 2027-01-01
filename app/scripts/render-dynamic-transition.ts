@@ -45,6 +45,8 @@ interface Sweep {
 
 interface Row extends Omit<Sweep, 'first' | 'ids'> {
   correlation: number;
+  minAdjacentCorrelation: number;
+  minAdjacentCorrelationVelocity: number;
   levelRatio: number;
   points: Strike[];
 }
@@ -248,6 +250,7 @@ export function summarizeDynamicTransitions(rows: readonly Row[]) {
     invertedNotes: new Set(inversions.map(s => s.midi)).size,
     inversions: inversions.length,
     stereoInversions: steps.filter(s => s.stereo < 0).length,
+    minAdjacentCorrelation: Math.min(...rows.map(r => r.minAdjacentCorrelation)),
     minStepDb: Math.min(...steps.map(s => s.rms)),
     minStereoStepDb: Math.min(...steps.map(s => s.stereo)),
     maxStepDb: Math.max(...steps.map(s => s.rms)),
@@ -284,6 +287,9 @@ export async function renderDynamicTransitions(
       sweep, voiceId, velocity: sweep.first + i,
     })));
     let initial: Float32Array | undefined;
+    let previous: Float32Array | undefined;
+    let minAdjacentCorrelation = Infinity;
+    let minAdjacentCorrelationVelocity = 0;
     let points: Strike[] = [];
     for (let start = 0; start < strikes.length; start += CHANNEL_PAIRS) {
       const batch = strikes.slice(start, start + CHANNEL_PAIRS);
@@ -324,16 +330,28 @@ export async function renderDynamicTransitions(
         rendered.copyFromChannel(right, i * 2 + 1);
         const { point, pcm } = measure(left, right, velocity, sampleRate, playbackNote !== undefined);
         initial ??= pcm;
+        // Compare consecutive rendered velocities even across context batches.
+        // A polarity switch can preserve both RMS levels but cancel a unison.
+        if (previous) {
+          const adjacent = correlation(previous, pcm);
+          if (adjacent < minAdjacentCorrelation) {
+            minAdjacentCorrelation = adjacent;
+            minAdjacentCorrelationVelocity = velocity;
+          }
+        }
+        previous = pcm;
         points.push(point);
         if (points.length === sweep.ids.length) {
           rows.push({
             midi: sweep.midi, root: sweep.root, split: sweep.split, variant: sweep.variant,
             lowerVariant: sweep.lowerVariant, upperVariant: sweep.upperVariant,
-            points, correlation: correlation(initial, pcm),
+            points, correlation: points.length === 2 ? minAdjacentCorrelation : correlation(initial, pcm),
+            minAdjacentCorrelation, minAdjacentCorrelationVelocity,
             levelRatio: 10 ** ((point.unityDb - points[0].unityDb) / 20),
           });
           points = [];
-          initial = undefined;
+          initial = previous = undefined;
+          minAdjacentCorrelation = Infinity;
         }
       }
     }

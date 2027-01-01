@@ -327,11 +327,20 @@ and decay. The separate saxophone requirements above still apply to sax.
 For `velocityBlend: "paired"`, the player measures the decoded mono fold of
 each adjacent pair at its root after onset, tuning and gain corrections.
 Short takes include silence through 650 ms. The louder take enters gradually
-and a common factor targets a straight line in dB. For strongly cancelling
-pairs (correlation below −0.5) the quieter contribution changes polarity
-during the blend. The two standalone endpoints keep their original polarity.
-Very weak or unusable pairs fall back to the linear mix. Calibration uses
-the current decoder and never changes a sample file.
+and a common factor targets a straight line in dB. Each recording keeps
+one polarity at every velocity, including unblended endpoints. This avoids
+cancelling simultaneous unison notes at adjacent velocities. The player
+aligns strongly correlated pairs (absolute correlation above 0.5), starting
+with equal round-robin indices and the strongest pairs. When alternate
+takes form a conflicting cycle, earlier assignments win. The 2× gain cap
+still applies. Weak or unusable signals fall back to a linear mix. Calibration
+uses the current decoder and never changes a sample file.
+
+The bank sweep also checks the mono waveform correlation of each adjacent
+velocity pair. A negative value means aligned unison voices can interfere
+destructively even when each strike alone passes every level check. This
+check holds the selected takes and start time constant. Other take
+combinations, arbitrary timing offsets and effects can change the result.
 
 `remediation-receipts/expression.json` records the changed widths, trims
 and tuning. The curation verifier reverses the changes and checks the old

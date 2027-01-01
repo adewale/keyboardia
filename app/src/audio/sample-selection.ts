@@ -166,21 +166,17 @@ export function velocityBlendGain(
   return Math.min(2, pair.levelRatio ** target / Math.sqrt(Math.max(0, power)));
 }
 
-/** Signed mix weights, computed from the selected takes' cached calibration. */
+/** Positive mix weights for a pair measured in its playback polarity. */
 export function pairedVelocityWeights(pair: VelocityBlendCalibration, fraction: number): [number, number] {
   if (fraction <= 0) return [1, 0];
   if (fraction >= 1) return [0, 1];
-  const { levelRatio, correlation } = pair;
+  const { levelRatio } = pair;
   // Split the level difference between the two takes. This slows the
   // entrance of a much louder take without over-boosting its quieter peer.
   const loud = fraction / (fraction + (1 - fraction) * Math.sqrt(levelRatio));
   const soft = 1 - loud;
-  // Avoid a null when the takes are strongly anticorrelated. Preserve
-  // the dominant take's polarity and the original dB target throughout.
-  const invert = correlation < -.5;
-  const gain = velocityBlendGain(invert ? { levelRatio, correlation: -correlation } : pair, loud, fraction);
-  const invertSoft = invert && soft < loud * levelRatio;
-  return [soft * (invertSoft ? -gain : gain), loud * (invert && !invertSoft ? -gain : gain)];
+  const gain = velocityBlendGain(pair, loud, fraction);
+  return [soft * gain, loud * gain];
 }
 
 function velocityGroups<T extends VelocityRange>(layers: readonly T[]): Array<{ min: number; max: number; layers: T[] }> {

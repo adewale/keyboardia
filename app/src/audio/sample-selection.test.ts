@@ -237,11 +237,13 @@ describe('paired velocity measurements', () => {
       .every(value => value > 0 && value <= 2)).toBe(true);
   });
 
-  it('inverts only the smaller contribution of a strongly cancelling pair', () => {
-    const pair = { correlation: -1, levelRatio: 1 };
-    expect(pairedVelocityWeights(pair, .25)).toEqual([.75, -.25]);
-    expect(pairedVelocityWeights(pair, .75)).toEqual([-.25, .75]);
+  it('preserves a consistent phase throughout an aligned blend', () => {
+    const pair = { correlation: 1, levelRatio: 1 };
+    expect(pairedVelocityWeights(pair, .25)).toEqual([.75, .25]);
+    expect(pairedVelocityWeights(pair, .75)).toEqual([.25, .75]);
     expect(pairedVelocityWeights({ ...pair, correlation: -.5 }, .5)).toEqual([1, 1]);
+    // A contradictory cycle among alternate takes cannot remove the gain cap.
+    expect(pairedVelocityWeights({ ...pair, correlation: -1 }, .5)).toEqual([1, 1]);
     expect(pairedVelocityWeights(pair, 0)).toEqual([1, 0]);
     expect(pairedVelocityWeights(pair, 1)).toEqual([0, 1]);
   });

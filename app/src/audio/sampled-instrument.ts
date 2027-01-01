@@ -313,6 +313,7 @@ interface LoadedSample {
   velocityMin: number;
   velocityMax: number;
   blendCalibration?: Map<LoadedSample, VelocityBlendCalibration>;
+  polarity: number;
   loop: LoopSpec | null;
   gainDb: number;
   tuneCents: number;
@@ -320,6 +321,48 @@ interface LoadedSample {
   roundRobinIndex?: number;
   articulation: string;
   releaseGroup?: string;
+}
+
+/**
+ * Keep a take's phase consistent at every velocity, including the two
+ * unblended endpoints. Flipping whichever take happens to be quieter can
+ * almost silence simultaneous tracks just one velocity step apart.
+ *
+ * Join strongly correlated pairs into components. Alternate takes can
+ * form conflicting cycles. Protect pairs that cycle together first, then
+ * the strongest remaining links. Use stable ties regardless of the
+ * order in which the decoder finished. Only small per-root maps are read.
+ */
+function alignTakePolarity(layers: LoadedSample[]) {
+  const groups = new Map<LoadedSample, LoadedSample>();
+  const edges = [];
+  for (const soft of layers) {
+    soft.polarity = 1;
+    groups.set(soft, soft);
+    if (!soft.blendCalibration) continue;
+    for (const [loud, { correlation }] of soft.blendCalibration) {
+      if (Math.abs(correlation) > .5) {
+        const together = soft.roundRobinIndex === loud.roundRobinIndex;
+        edges.push({ soft, loud, correlation, together });
+      }
+    }
+  }
+  edges.sort((a, b) => Number(b.together) - Number(a.together)
+    || Math.abs(b.correlation) - Math.abs(a.correlation)
+    || b.soft.velocityMax - a.soft.velocityMax
+    || (a.soft.roundRobinIndex ?? 0) - (b.soft.roundRobinIndex ?? 0)
+    || (a.loud.roundRobinIndex ?? 0) - (b.loud.roundRobinIndex ?? 0));
+  for (const { soft, loud, correlation } of edges) {
+    const a = groups.get(soft)!;
+    const b = groups.get(loud)!;
+    if (a === b) continue;
+    const flip = soft.polarity * loud.polarity * Math.sign(correlation);
+    for (const layer of layers) {
+      if (groups.get(layer) !== b) continue;
+      groups.set(layer, a);
+      layer.polarity *= flip;
+    }
+  }
 }
 
 interface LoadedReleaseRegion extends ReleaseRegion {
@@ -558,6 +601,7 @@ export class SampledInstrument {
         note: mapping.note,
         file: mapping.file,
         buffer: this.spriteBuffer,
+        polarity: 1,
         offset: mapping.offset,
         duration: mapping.duration,
         velocityMin: mapping.velocityMin ?? 0,
@@ -639,6 +683,7 @@ export class SampledInstrument {
       }
     }
     existing.push(sample);
+    if (mode === 'paired') alignTakePolarity(existing);
     this.samples.set(sample.note, existing);
     if (sample.cacheKey) {
       for (let owner = 0; owner < this.cacheReferenceOwners; owner++) sampleCache.acquire(sample.cacheKey);
@@ -731,6 +776,7 @@ export class SampledInstrument {
       buffer,
       offset: start,
       duration: end !== undefined ? end - (start ?? 0) : undefined,
+      polarity: 1,
       velocityMin: mapping.velocityMin ?? 0,
       velocityMax: mapping.velocityMax ?? 127,
       loop: validatedLoop(
@@ -1184,7 +1230,7 @@ export class SampledInstrument {
         * dbToGain(sampleInfo.sample.gainDb)
         * Math.abs(sampleInfo.weight);
       // AR/ADSR exponential ramps require positive peaks. Apply polarity
-      // separately and only on the quieter side of a cancelling blend.
+      // separately so an inverted source still has a positive envelope.
       if (sampleInfo.weight < 0) {
         const polarity = this.audioContext.createGain();
         polarity.gain.value = -1;
@@ -1306,13 +1352,15 @@ export class SampledInstrument {
       const [soft, loud] = selected;
       const pair = soft.sample.blendCalibration?.get(loud.sample);
       if (pair && this.manifest?.velocityBlend === 'paired') {
-        [soft.weight, loud.weight] = pairedVelocityWeights(pair, loud.weight);
+        const correlation = pair.correlation * soft.sample.polarity * loud.sample.polarity;
+        [soft.weight, loud.weight] = pairedVelocityWeights({ ...pair, correlation }, loud.weight);
       } else if (pair) {
         const gain = velocityBlendGain(pair, loud.weight);
         soft.weight *= gain;
         loud.weight *= gain;
       }
     }
+    for (const entry of selected) entry.weight *= entry.sample.polarity;
     return selected;
   }
 

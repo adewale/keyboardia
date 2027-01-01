@@ -97,3 +97,69 @@ it('keeps the kalimba filter bypass even between keys and detects the prior leve
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+it('rejects adjacent unison cancellation even when individual clarinet strikes get louder', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'velocity-unison-'));
+  try {
+    const id = 'clarinet';
+    const directory = join(root, id);
+    const output = join(root, 'reports');
+    cpSync(join('public/instruments', id), directory, { recursive: true });
+    const path = join(directory, 'manifest.json');
+    const bank = JSON.parse(readFileSync(path, 'utf8'));
+    bank.playableRange = { min: 70, max: 70 };
+    bank.samples = bank.samples.filter((s: { note: number }) => s.note === 70);
+    const run = (...args: string[]) => {
+      writeFileSync(path, JSON.stringify(bank));
+      return measureVelocityBank(['--bank-root', root, id, ...args]);
+    };
+
+    // With the old mid-blend polarity switch the v94/95 correlation was
+    // below -0.999 at both rates, despite every RMS step being positive.
+    const paired = await run('--check');
+    for (const { summary } of paired.reports) expect(summary.minAdjacentCorrelation).toBeGreaterThan(.9);
+
+    // Isolate the two raw takes at the same boundary. Each is a valid
+    // single strike, but their opposite phases make a poor unison.
+    delete bank.velocityBlend;
+    delete bank.velocityCrossfade;
+    bank.samples = bank.samples.filter((s: { velocityMax: number }) => s.velocityMax >= 94);
+    bank.samples[0].velocityMin = 0;
+    const control = await run('--output', output);
+    for (const { sampleRate, summary } of control.reports) {
+      expect(summary.minStepDb).toBeGreaterThan(0);
+      expect(summary.maxStepDb).toBeLessThan(1);
+      expect(summary.minAdjacentCorrelation).toBeLessThan(-.9);
+      const { rows } = JSON.parse(readFileSync(join(output, id + '-' + sampleRate + '.json'), 'utf8'));
+      expect(rows[0]).toMatchObject({ midi: 70, split: 94, minAdjacentCorrelationVelocity: 95 });
+    }
+    await expect(run('--check')).rejects.toThrow(/Adjacent velocity cancellation/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it('keeps the finger bass round-robin pairs aligned when other pairings conflict at 48 kHz', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'velocity-cycle-'));
+  try {
+    const id = 'finger-bass';
+    const directory = join(root, id);
+    cpSync(join('public/instruments', id), directory, { recursive: true });
+    const path = join(directory, 'manifest.json');
+    const bank = JSON.parse(readFileSync(path, 'utf8'));
+    bank.playableRange = { min: 35, max: 37 };
+    bank.samples = bank.samples.filter((s: { note: number }) => s.note === 36);
+    writeFileSync(path, JSON.stringify(bank));
+    // The cross-pair constraints form an inconsistent cycle. Resolving
+    // them before the two paired variants caused a 0.54 dB reversal at 31.
+    const { reports } = await measureVelocityBank(['--bank-root', root, '--check', id]);
+    expect(reports.map(r => r.sampleRate)).toEqual([44100, 48000]);
+    for (const { summary } of reports) {
+      expect(summary.sweeps).toBe(18);
+      expect(summary.minStepDb).toBeGreaterThan(0);
+      expect(summary.minAdjacentCorrelation).toBeGreaterThan(.8);
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
