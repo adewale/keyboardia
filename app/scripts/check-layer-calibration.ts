@@ -61,7 +61,7 @@ function checkEndpoints(before: Report, after: Report, bank: Manifest, trims: Tr
   }
 }
 
-function checkPlan(after: Report, bank: Manifest) {
+export function checkPlan(after: Report, bank: Manifest) {
   if (bank.id !== after.instrumentId) throw Error('Unexpected bank ' + bank.id);
   const plan = planDynamicTransitions(bank, undefined, !!after.summary.fullVelocity);
   if (plan.length !== after.rows.length) throw Error('Incomplete bank coverage for ' + bank.id);
@@ -117,7 +117,7 @@ export function checkLayerCalibration(before: Report, after: Report, bank: Manif
   return { ...checkWindows(before, after), maxRootDriftDb };
 }
 
-function checkWindows(before: Report, after: Report, control?: 'upper horn') {
+export function checkWindows(before: Report, after: Report, control?: 'upper horn') {
   const comparison = compareVelocityBankReports(before, after);
   const measure = (report: Report, historical = false) => {
     const steps = adjacentNoteSteps(report.rows);

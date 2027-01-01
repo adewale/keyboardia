@@ -1,4 +1,6 @@
-"""Bound the worst jump attainable with the current per-key gain envelope.
+"""Bound the worst jump attainable with the per-key gain envelope at b760cfc.
+
+This bound excludes later independent velocity-band envelopes.
 
 From app/, run with BEFORE AFTER and the same bank IDs as check-layer-calibration.ts
 --keys. Requires NumPy and SciPy. The CSV identifies a witness for each unresolved
