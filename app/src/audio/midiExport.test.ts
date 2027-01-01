@@ -140,19 +140,19 @@ describe('getSynthProgram', () => {
     expect(getSynthProgram(track)).toBe(expectedProgram);
   });
 
-  it('strips synth: prefix', () => {
+  it('maps a synth by full ID', () => {
     const track = createTrack({ sampleId: 'synth:lead' });
     expect(getSynthProgram(track)).toBe(SYNTH_PROGRAM_MAP['lead']);
   });
 
-  it('strips tone: prefix', () => {
+  it('maps a Tone.js preset by full ID', () => {
     const track = createTrack({ sampleId: 'tone:fm-epiano' });
-    expect(getSynthProgram(track)).toBe(SYNTH_PROGRAM_MAP['fm-epiano']);
+    expect(getSynthProgram(track)).toBe(5);
   });
 
-  it('strips sampled: prefix', () => {
+  it('maps a sampled voice by full ID', () => {
     const track = createTrack({ sampleId: 'sampled:piano' });
-    expect(getSynthProgram(track)).toBe(SYNTH_PROGRAM_MAP['piano']);
+    expect(getSynthProgram(track)).toBe(1);
   });
 
   it('returns DEFAULT_PROGRAM (1) for unknown presets', () => {

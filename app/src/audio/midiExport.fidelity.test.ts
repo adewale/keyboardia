@@ -13,6 +13,10 @@ import type { MidiData } from 'midi-file';
 import {
   exportToMidi,
 } from './midiExport';
+import { calculateSwingDelay } from './timing-calculations';
+import { seconds } from './audio-time';
+import { STEP_COUNT_OPTIONS } from '../types';
+import { INSTRUMENT_GROUPS, VALID_SAMPLE_IDS } from '../shared/instrument-catalog';
 import {
   TICKS_PER_STEP,
   BASE_NOTE,
@@ -234,15 +238,29 @@ describe('MIDI File Structure', () => {
     expect(names).toContain('My Kick');
   });
 
-  it('does not emit pan automation or otherwise change MIDI bytes', () => {
-    const steps = Array(128).fill(false);
-    steps[0] = true;
-    const centered = exportToMidi(createState({ tracks: [createTrack({ steps, pan: 0 })] }))._midiData;
-    const left = exportToMidi(createState({ tracks: [createTrack({ steps, pan: -1 })] }))._midiData;
-    const right = exportToMidi(createState({ tracks: [createTrack({ steps, pan: 1 })] }))._midiData;
+  it.each([[-1, 0], [0, 64], [1, 127]])('exports pan %i and volume on the note channel', (pan, expected) => {
+    const tracks = ['kick', 'sampled:flute', 'sampled:harp']
+      .map(sampleId => createTrack({ sampleId, steps: [true], pan, volume: 0.5 }));
+    const midi = parseMidiData(exportToMidi(createState({ tracks }))._midiData);
+    for (const events of midi.tracks.slice(1)) {
+      const note = events.find(event => event.type === 'noteOn');
+      expect(note?.velocity).toBe(90);
+      expect(events.filter(event => event.type === 'controller')).toMatchObject([
+        { channel: note?.channel, controllerType: 7, value: 64 },
+        { channel: note?.channel, controllerType: 10, value: expected },
+      ]);
+    }
+  });
 
-    expect([...left]).toEqual([...centered]);
-    expect([...right]).toEqual([...centered]);
+  it('scales drum velocities when different levels share channel 10', () => {
+    const tracks = [
+      createTrack({ sampleId: 'kick', steps: [true], volume: 1 }),
+      createTrack({ sampleId: 'snare', steps: [true], volume: 0.5, pan: 1 }),
+    ];
+    const midi = parseMidiData(exportToMidi(createState({ tracks }))._midiData);
+    expect(extractNoteEvents(midi).map(n => n.velocity)).toEqual([90, 45]);
+    const controls = midi.tracks.flat().filter(event => event.type === 'controller');
+    expect(controls.filter(e => e.controllerType === 10).map(e => e.value)).toEqual([64]);
   });
 });
 
@@ -343,6 +361,102 @@ describe('MIDI Note Timing', () => {
     expect(notes[2].startTick).toBe(4 * TICKS_PER_STEP);
   });
 
+  it('swings an odd-length track by its own step position on every pass', () => {
+    // Against a 2-step loop, a 5-step loop plays twice (LCM 10). Its second
+    // pass starts at file step 5, which is the track's step 0: on the beat.
+    const fiveSteps = Array(128).fill(false);
+    fiveSteps[0] = true;
+    fiveSteps[1] = true;
+    const pulseSteps = Array(128).fill(false);
+    pulseSteps[0] = true;
+    const state = createState({
+      tracks: [
+        createTrack({ id: 'five', steps: fiveSteps, stepCount: 5 }),
+        createTrack({ id: 'pulse', sampleId: 'snare', steps: pulseSteps, stepCount: 2 }),
+      ],
+      swing: 100,
+    });
+    const notes = extractNoteEvents(parseMidiData(exportToMidi(state)._midiData))
+      .filter(note => note.note === DRUM_NOTE_MAP.kick);
+
+    expect(notes.map(note => note.startTick)).toEqual([
+      0,
+      TICKS_PER_STEP + 16,
+      5 * TICKS_PER_STEP,
+      6 * TICKS_PER_STEP + 16,
+    ]);
+  });
+
+  it.each(STEP_COUNT_OPTIONS)('matches playback swing on every pass of a %i-step track', stepCount => {
+    // This pulse makes every odd-length track play at least two passes.
+    const tracks = [
+      createTrack({ steps: Array(stepCount).fill(true), stepCount, swing: 50 }),
+      createTrack({ sampleId: 'snare', steps: [true], stepCount: 4 }),
+    ];
+    for (const swing of [0, 33, 50, 100]) {
+      const ticks = extractNoteEvents(parseMidiData(exportToMidi(createState({ tracks, swing }))._midiData))
+        .filter(note => note.note === 36)
+        .map(note => note.startTick);
+      const length = stepCount * (stepCount % 2 ? 4 : stepCount % 4 ? 2 : 1);
+      const playbackTicks = Array.from({ length }, (_, fileStep) => Math.round(
+        fileStep * TICKS_PER_STEP
+          + calculateSwingDelay(fileStep % stepCount, swing / 100, 0.5, seconds(TICKS_PER_STEP)),
+      ));
+      expect(ticks).toEqual(playbackTicks);
+    }
+  });
+
+  it('exports the inclusive loop once, preserving track phase, ties and trailing silence', () => {
+    const tracks = [
+      createTrack({ sampleId: 'lead', steps: [true, true, false, true, true], stepCount: 5,
+        gate: 25, parameterLocks: [null, { tie: true }] }),
+      createTrack({ steps: [true], stepCount: 16 }), // Outside the loop
+    ];
+    const state = { ...createState({ tracks, swing: 50 }), loopRegion: { start: 5, end: 7 } };
+    const midi = parseMidiData(exportToMidi(state)._midiData);
+    expect(midi.tracks).toHaveLength(2);
+    expect(extractNoteSpans(midi)).toEqual([{ note: 60, startTick: 0, durationTicks: 40 }]);
+    expect(midi.tracks[0].reduce((ticks, e) => ticks + e.deltaTime, 0)).toBe(96);
+  });
+
+  it('re-attacks an all-tied track once per cycle and gives a zero gate one tick', () => {
+    const tracks = [
+      createTrack({ sampleId: 'lead', steps: [true, true, true], stepCount: 3,
+        gate: 0, parameterLocks: Array(3).fill({ tie: true }) }),
+      createTrack({ steps: [true], stepCount: 6, gate: 0 }),
+    ];
+    const midi = parseMidiData(exportToMidi(createState({ tracks }))._midiData);
+    expect(extractNoteSpans(midi)).toEqual([
+      { note: 60, startTick: 0, durationTicks: 64 },
+      { note: 60, startTick: 96, durationTicks: 64 },
+      { note: 36, startTick: 0, durationTicks: 1 },
+    ]);
+  });
+
+  it('ends each track exactly once and preserves overlap across different keys', () => {
+    const track = createTrack({ steps: [false, true, true], sampleId: 'lead', gate: 100,
+      parameterLocks: [null, null, { pitch: 2 }] });
+    const midi = parseMidiData(exportToMidi(createState({ tracks: [track], swing: 100 }))._midiData);
+    expect(extractNoteSpans(midi)).toEqual([
+      { note: 60, startTick: 48, durationTicks: 32 },
+      { note: 62, startTick: 64, durationTicks: 32 },
+    ]);
+    for (const events of midi.tracks) {
+      expect(events.filter(e => e.type === 'endOfTrack')).toHaveLength(1);
+      expect(events.at(-1)?.type).toBe('endOfTrack');
+      expect(events.reduce((tick, e) => tick + e.deltaTime, 0)).toBe(16 * TICKS_PER_STEP);
+    }
+  });
+
+  it('releases a swung note before re-attacking the same pitch', () => {
+    const track = createTrack({ steps: [false, true, true], sampleId: 'lead', gate: 100 });
+    const midi = parseMidiData(exportToMidi(createState({ tracks: [track], swing: 100 }))._midiData);
+    expect(extractNoteSpans(midi)).toEqual([
+      { note: 60, startTick: 48, durationTicks: 16 },
+      { note: 60, startTick: 64, durationTicks: 32 },
+    ]);
+  });
+
   it('exports tied steps as one extended note rather than reattacks', () => {
     const steps = Array(128).fill(false);
     steps[0] = true;
@@ -359,7 +473,7 @@ describe('MIDI Note Timing', () => {
     expect(spans[0]).toMatchObject({
       note: BASE_NOTE,
       startTick: 0,
-      durationTicks: 2 * TICKS_PER_STEP - 1,
+      durationTicks: TICKS_PER_STEP + 29, // Last step held for the default 90% gate
     });
   });
 });
@@ -593,6 +707,96 @@ describe('MIDI Channel Assignment', () => {
 // ============================================================================
 
 describe('MIDI Program Changes', () => {
+  it('addresses all 15 pitched channels and leaves percussion on 10 in the same file', () => {
+    // Independent, one-based General MIDI references. Check both message kinds
+    // because a channel-16 overflow decodes as aftertouch on channel 1.
+    const voices = [
+      ['sampled:clean-guitar', 27], ['sampled:finger-bass', 33], ['sampled:hammond-organ', 17],
+      ['sampled:alto-sax', 66], ['sampled:harp', 47], ['sampled:clarinet', 72],
+      ['sampled:flute', 74], ['sampled:marimba', 13], ['sampled:french-horn', 61],
+      ['sampled:steel-drums', 115], ['sampled:kalimba', 109], ['sampled:string-section', 49],
+      ['tone:fm-epiano', 5], ['advanced:supersaw', 82], ['sampled:vibraphone', 12],
+    ] as const;
+    const tracks = voices.map(([sampleId]) => createTrack({ sampleId, steps: [true] }));
+    tracks.splice(4, 0, createTrack({ sampleId: 'sampled:808-snare', steps: [true] }));
+    const midi = parseMidiData(exportToMidi(createState({ tracks }))._midiData);
+    expect(midi.tracks.flat().some(e => e.type === 'channelAftertouch')).toBe(false);
+    const pitched = midi.tracks.slice(1);
+    const [drum] = pitched.splice(4, 1);
+    expect(drum.find(e => e.type === 'noteOn')).toMatchObject({ channel: 9, noteNumber: 38 });
+    expect(drum.some(e => e.type === 'programChange')).toBe(false);
+    expect(pitched).toHaveLength(15);
+    pitched.forEach((events, i) => {
+      const channel = i < 9 ? i : i + 1;
+      expect(events.filter(e => 'channel' in e)).toMatchObject([
+        { type: 'programChange', channel, programNumber: voices[i][1] - 1 },
+        { type: 'controller', channel, controllerType: 7 },
+        { type: 'controller', channel, controllerType: 10 },
+        { type: 'noteOn', channel },
+        { type: 'noteOff', channel },
+      ]);
+    });
+  });
+
+  it('assigns each drum family to its General MIDI key', () => {
+    const families: [number, string[]][] = [
+      [36, ['kick', 'sampled:808-kick', 'sampled:acoustic-kick', 'tone:membrane-kick']],
+      [38, ['snare', 'sampled:808-snare', 'sampled:acoustic-snare']],
+      [42, ['hihat', 'sampled:808-hihat-closed', 'sampled:acoustic-hihat-closed', 'tone:metal-hihat']],
+      [46, ['openhat', 'sampled:808-hihat-open', 'sampled:acoustic-hihat-open']],
+      [39, ['clap', 'sampled:808-clap']], [45, ['tom', 'tone:membrane-tom']],
+      [49, ['sampled:acoustic-crash', 'tone:metal-cymbal']], [51, ['sampled:acoustic-ride']],
+      [40, ['sampled:brushes-snare']], [37, ['rim']], [56, ['cowbell']], [70, ['shaker']],
+      [63, ['conga']], [54, ['tambourine']], [75, ['clave']], [69, ['cabasa']], [76, ['woodblock']],
+    ];
+    expect(families.flatMap(([, ids]) => ids).sort()).toEqual(
+      INSTRUMENT_GROUPS.drums.instruments.map(i => i.id).sort(),
+    );
+    for (const [key, ids] of families) {
+      const tracks = ids.map(sampleId => createTrack({ sampleId, steps: [true] }));
+      const notes = extractNoteEvents(parseMidiData(exportToMidi(createState({ tracks }))._midiData));
+      expect(notes).toMatchObject(ids.map(() => ({ channel: 10, note: key })));
+    }
+  });
+
+  it('covers the full catalogue without a silent piano fallback', () => {
+    const drums = new Set<string>(INSTRUMENT_GROUPS.drums.instruments.map(i => i.id));
+    for (const sampleId of VALID_SAMPLE_IDS) {
+      const tracks = [createTrack({ sampleId, steps: [true] })];
+      const events = parseMidiData(exportToMidi(createState({ tracks }))._midiData).tracks[1];
+      const program = events.find(e => e.type === 'programChange');
+      const note = events.find(e => e.type === 'noteOn');
+      if (drums.has(sampleId)) {
+        expect(program, sampleId).toBeUndefined();
+        expect(note?.channel, sampleId).toBe(9);
+        expect(note?.noteNumber, sampleId).toBeGreaterThanOrEqual(35);
+        expect(note?.noteNumber, sampleId).toBeLessThanOrEqual(81);
+      } else {
+        expect(note?.channel, sampleId).toBe(0);
+        expect(program?.channel, sampleId).toBe(0);
+        expect(program?.programNumber, sampleId).toBeGreaterThanOrEqual(sampleId === 'sampled:piano' ? 0 : 1);
+        expect(program?.programNumber, sampleId).toBeLessThan(128);
+      }
+    }
+  });
+
+  it('shares only a compatible channel for a sixteenth pitched track', () => {
+    const tracks = Array.from({ length: 16 }, (_, i) =>
+      createTrack({ sampleId: 'sampled:flute', steps: [true], transpose: i }));
+    const midi = parseMidiData(exportToMidi(createState({ tracks }))._midiData);
+    expect(extractNoteEvents(midi)).toHaveLength(16);
+    expect(extractChannels(midi).size).toBe(15);
+    for (const track of tracks) track.transpose = 0;
+    expect(() => exportToMidi(createState({ tracks }))).toThrow(/15/);
+  });
+
+  it('exports the sounding bass register from the two different sample libraries', () => {
+    const tracks = ['sampled:finger-bass', 'sampled:slap-bass'].map(sampleId =>
+      createTrack({ sampleId, steps: [true], transpose: -12 }));
+    const midi = parseMidiData(exportToMidi(createState({ tracks }))._midiData);
+    expect(extractNoteEvents(midi).map(n => n.note)).toEqual([48, 36]);
+  });
+
   it('includes program change for synth tracks', () => {
     const steps = Array(128).fill(false);
     steps[0] = true;
@@ -610,7 +814,7 @@ describe('MIDI Program Changes', () => {
     const steps = Array(128).fill(false);
     steps[0] = true;
 
-    // bass = GM program 33 (1-indexed), so 32 (0-indexed)
+    // Procedural bass is a synthesized saw wave.
     const track = createTrack({ sampleId: 'bass', steps });
     const state = createState({ tracks: [track] });
     const { _midiData } = exportToMidi(state);

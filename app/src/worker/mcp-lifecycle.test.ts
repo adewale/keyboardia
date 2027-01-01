@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { parseMidi } from 'midi-file';
 import { exportToMidi } from '../audio/midiExport';
 import type { Session, SessionTrack } from '../shared/state';
 import { createDefaultTrack } from '../shared/state-mutations';
@@ -81,7 +82,12 @@ describe('toBase64', () => {
 
 describe('exportSessionToMidi', () => {
   it('produces the same bytes as the browser export for the same music', () => {
-    const source = session([track('kick', 'kick', [0, 4, 8, 12])]);
+    const source = session([
+      track('kick', 'kick', [0, 4, 8, 12]),
+      track('sax', 'sampled:alto-sax', [1], { volume: 0.5, pan: 1, gate: 25, swing: 50 }),
+      track('outside', 'sampled:harp', [0]),
+    ]);
+    source.state.loopRegion = { start: 1, end: 4 };
 
     const exported = exportSessionToMidi(source);
     const browser = exportToMidi(
@@ -89,11 +95,22 @@ describe('exportSessionToMidi', () => {
         tracks: sessionTracksToTracks(source.state.tracks),
         tempo: source.state.tempo,
         swing: source.state.swing,
+        loopRegion: source.state.loopRegion,
       },
       { sessionName: source.name }
     );
 
     expect(Buffer.from(exported.data, 'base64')).toEqual(Buffer.from(browser._midiData));
+    expect(exported.exported_track_ids).toEqual(['kick', 'sax']);
+    expect(exported.omitted_tracks).toMatchObject([{ track_id: 'outside', reason: 'empty' }]);
+    const sax = parseMidi(Buffer.from(exported.data, 'base64')).tracks[2];
+    expect(sax.filter(e => 'channel' in e)).toMatchObject([
+      { type: 'programChange', channel: 0, programNumber: 65 },
+      { type: 'controller', value: 64 },
+      { type: 'controller', value: 127 },
+      { type: 'noteOn', channel: 0, deltaTime: 8 },
+      { type: 'noteOff', channel: 0, deltaTime: 8 },
+    ]);
     expect(exported.filename).toBe(browser.filename);
     expect(exported.byte_length).toBe(browser._midiData.byteLength);
   });
@@ -108,6 +125,11 @@ describe('exportSessionToMidi', () => {
     expect(() => exportSessionToMidi(session([]))).toThrow(McpSessionEditError);
     expect(() => exportSessionToMidi(session([track('kick', 'kick', [])])))
       .toThrow(/no audible notes/);
+  });
+
+  it('reports the single-port limit when sixteen voices cannot share a channel', () => {
+    const source = session(Array.from({ length: 16 }, (_, i) => track(String(i), 'sampled:flute', [0])));
+    expect(() => exportSessionToMidi(source)).toThrow(expect.objectContaining({ code: 'MIDI_CHANNEL_LIMIT' }));
   });
 
   it('reports muted and empty tracks as omitted', () => {
@@ -171,36 +193,39 @@ describe('describeUnsupportedMidiFeatures', () => {
     expect(describeUnsupportedMidiFeatures(source, source.state.tracks)).toEqual([]);
   });
 
-  it('reports per-track swing, which the exporter cannot represent', () => {
-    expect(features(session([track('kick', 'kick', [0], { swing: 40 })])))
-      .toMatchObject({ per_track_swing: ['kick'] });
+  it('limits mix warnings to drum tracks with incompatible controls', () => {
+    const reported = features(session([
+      track('kick', 'kick', [0], { swing: 40, volume: 0.4 }),
+      track('snare', 'snare', [0], { pan: 0.5 }),
+      track('keys', 'sampled:piano', [0], { pan: 0.3, volume: 0.8 }),
+    ]));
+    expect(reported.per_track_swing).toBeUndefined();
+    expect(reported.track_volume).toEqual(['kick', 'snare']);
+    expect(reported.track_pan).toEqual(['kick', 'snare']);
   });
 
-  it('reports track mix levels, which never become velocity', () => {
-    expect(features(session([track('kick', 'kick', [0], { volume: 0.4 })])))
-      .toMatchObject({ track_volume: ['kick'] });
+  it('reports all recording IDs written as a placeholder note', () => {
+    expect(features(session(['mic:abc', 'recording-123', 'slice-123-1'].map(id => track(id, id, [0])))))
+      .toMatchObject({ custom_recordings: ['mic:abc', 'recording-123', 'slice-123-1'] });
   });
 
-  it('reports microphone recordings written as a placeholder note', () => {
-    expect(features(session([track('vox', 'mic:recording-1', [0])])))
-      .toMatchObject({ custom_recordings: ['vox'] });
-  });
-
-  it('reports instruments with no General MIDI program', () => {
+  it('separates unknown programs from approximate patches and authored envelopes', () => {
     const reported = features(session([
       track('saw', 'advanced:supersaw', [0]),
-      track('keys', 'tone:fm-epiano', [0]),
+      track('keys', 'tone:fm-epiano', [0], { parameterLocks: [{ attack: 0.1 }] }),
+      track('unknown', 'future:unmapped', [0]),
+      track('piano', 'sampled:piano', [0]),
     ]));
-
-    // fm-epiano maps to Electric Piano 1; supersaw has no GM equivalent.
-    expect(reported.instrument_program).toEqual(['saw']);
+    expect(reported.instrument_program).toEqual(['unknown']);
+    expect(reported.instrument_timbre).toEqual(['saw', 'keys', 'unknown', 'piano']);
+    expect(reported.envelope).toEqual(['keys']);
   });
 
   it('does not treat a drum track as an unmapped instrument', () => {
     expect(features(session([track('kick', 'kick', [0])])).instrument_program).toBeUndefined();
   });
 
-  it('reports effects and the loop region as session-level omissions', () => {
+  it('reports effects and the one-pass limit for an explicit loop', () => {
     const source = session([track('kick', 'kick', [0])]);
     source.state.effects = { reverb: 0.3 } as never;
     source.state.loopRegion = { start: 0, end: 8 };
@@ -209,6 +234,7 @@ describe('describeUnsupportedMidiFeatures', () => {
       .map(({ feature }) => feature);
 
     expect(reported).toContain('effects');
-    expect(reported).toContain('loop_region');
+    expect(reported).toContain('loop_repetition');
+    expect(reported).not.toContain('loop_region');
   });
 });

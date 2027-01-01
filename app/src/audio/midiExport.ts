@@ -19,7 +19,7 @@ export interface MidiExportResult {
 }
 
 export function exportToMidi(
-  state: Pick<GridState, 'tracks' | 'tempo' | 'swing'>,
+  state: Pick<GridState, 'tracks' | 'tempo' | 'swing' | 'loopRegion'>,
   options: MidiExportOptions = {}
 ): MidiExportResult {
   const { filename, midiData } = encodeMidi(state, options);
@@ -44,7 +44,7 @@ import type { MidiWorkerResponse, MidiWorkerError } from './midiExport.types';
  * @see docs/LESSONS-LEARNED.md - Lesson 20
  */
 function exportToMidiAsync(
-  state: Pick<GridState, 'tracks' | 'tempo' | 'swing'>,
+  state: Pick<GridState, 'tracks' | 'tempo' | 'swing' | 'loopRegion'>,
   options: MidiExportOptions = {}
 ): Promise<{ blob: Blob; filename: string }> {
   return new Promise((resolve, reject) => {
@@ -104,7 +104,7 @@ function hasFileSystemAccess(): boolean {
  * @param sessionName - Optional session name for default filename
  */
 export async function downloadMidi(
-  state: Pick<GridState, 'tracks' | 'tempo' | 'swing'>,
+  state: Pick<GridState, 'tracks' | 'tempo' | 'swing' | 'loopRegion'>,
   sessionName?: string | null
 ): Promise<void> {
   const { blob, filename } = await exportToMidiAsync(state, { sessionName });

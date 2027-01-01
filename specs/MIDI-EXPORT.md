@@ -12,7 +12,7 @@ Export Keyboardia sessions as Standard MIDI Files for use in DAWs and other musi
 | **File extension** | `.mid` |
 | **Tracks** | One MIDI track per Keyboardia track |
 | **Resolution** | 128 ticks per quarter note (midi-writer-js default) |
-| **Tempo** | Embedded in file header |
+| **Tempo** | Tempo meta event on track 0 |
 
 ### Why Type 1?
 
@@ -59,17 +59,17 @@ We use 128 ticks per quarter note because it's the default resolution used by th
 
 ---
 
-## Core Principle: What You Hear Is What You Export
+## Playback and export
 
-**MIDI export MUST produce the same audible result as session playback.**
+Browser and MCP exports share `app/src/shared/midi-core.ts`. They select the
+same tracks as playback and preserve tempo, pitch, timing and mix controls
+within MIDI resolution. Exporting does not change the session or native audio.
 
-This is the fundamental requirement. If a track plays during real-time playback, it appears in the exported MIDI. If a track is silent during playback, it is omitted from the export.
-
-This ensures users experience no surprises when opening their exported MIDI in a DAW.
-
-One explicit exception is stereo pan. Keyboardia stores pan as a continuous
-audio-mix control, but the current SMF export does not emit MIDI CC 10. Exported
-tracks therefore open centered and can be positioned in the destination DAW.
+The receiver supplies the sounds. GM patches approximate instrument identity.
+Custom samples, FM settings, envelope stages, one-shot behaviour, articulations,
+effects, and humanization cannot be transferred exactly. A synth can respond
+differently to velocity, volume, pan or note-off. MCP reports affected tracks
+and whether a patch was approximated or an unknown ID fell back to piano.
 
 ---
 
@@ -146,7 +146,10 @@ Step (off)                    →     (nothing)
 Parameter lock: pitch         →     Note number offset
 Parameter lock: volume        →     Velocity (0-127)
 Track transpose               →     Added to note number
-Track pan                     →     Not exported (no MIDI CC 10)
+Track volume                  →     Channel volume (CC 7)
+Track pan                     →     Pan (CC 10)
+Track gate and ties           →     Note duration
+Loop region                   →     One pass through the inclusive region
 Track selection               →     See "Track Selection Logic" above
 Swing                         →     Timing offset on off-beat steps
 ```
@@ -163,6 +166,10 @@ Example:
 - Step pitch lock: +7
 - Final MIDI note: 60 + 5 + 7 = 72 (C5)
 ```
+
+Slap Bass is the exception. The recorded Growlybass instrument sounds an
+octave below the written pitch, so its base note is 48. Upright Bass
+(`sampled:finger-bass`) uses 60. See `docs/SAMPLE-PITCH-AUDIT.md`.
 
 **Note Range Validation (Required):**
 ```typescript
@@ -195,54 +202,40 @@ These are standard GM drum mappings (notes 35-81). Staying within this range ens
 // midi-writer-js then scales this to MIDI velocity (1 - 127)
 const velocity = Math.max(1, Math.round(volumePLock * 100));
 
-// No p-lock = default velocity (100% = MIDI 127)
-const DEFAULT_VELOCITY = 100;
+// No p-lock = MIDI velocity 90
+const DEFAULT_VELOCITY = 71;
 ```
 
 **Important:** See [midi-writer-js Quirks](#midi-writer-js-quirks) section — the library treats velocity as percentage (0-100), not MIDI value (0-127).
 
-### Timing Calculation
+### Timing and duration
 
-```typescript
-const TICKS_PER_QUARTER = 128;  // midi-writer-js default
-const STEPS_PER_BEAT = 4;  // 16th notes
-const TICKS_PER_STEP = TICKS_PER_QUARTER / STEPS_PER_BEAT;  // 32 ticks
+At 128 ticks per quarter note, one sixteenth is 32 ticks. Global and per-track
+swing are fractions `g` and `t`. Only odd **local** steps are delayed, by
+`round(16 × (g + t − g × t))` ticks. A five-step part restarts on its own
+step zero, even if that falls on an odd step in the file.
 
-function stepToTicks(step: number, swing: number): number {
-  const baseTicks = step * TICKS_PER_STEP;
+An attack owns subsequent ties. Duration is the number of complete preceding
+steps plus the final step's gate fraction, rounded to ticks. A missing gate
+defaults to 90%, and a zero-duration event occupies one tick. An all-tied
+part re-attacks once per cycle. Releases are clipped at the file boundary
+or a new attack on the same key. Releases sort first at equal ticks.
+All tracks end exactly once at the pattern boundary, including trailing rests.
 
-  // Apply swing to off-beat steps (1, 3, 5, 7...)
-  if (step % 2 === 1 && swing > 0) {
-    // Swing offset ranges from 0 to half a step (0-16 ticks at 100% swing)
-    const swingOffset = (swing / 100) * TICKS_PER_STEP * 0.5;
-    return Math.round(baseTicks + swingOffset);
-  }
+### Mix and channels
 
-  return baseTicks;
-}
-```
+One GM port provides 15 pitched channels (1–9 and 11–16). A sixteenth
+pitched part can share if program, volume and pan match, and voices on
+the same key do not overlap or touch. Otherwise export stops. The
+browser shows a message and MCP returns `MIDI_CHANNEL_LIMIT`. Mute a
+pitched part or export separate groups to proceed.
 
-### Note Duration and Note-Off Timing
-
-```typescript
-// One-shot mode: note plays for one step minus 1 tick
-const NOTE_DURATION_TICKS = TICKS_PER_STEP - 1;  // 31 ticks
-
-// Gate mode (future): duration = number of consecutive steps
-```
-
-**Why minus 1 tick?**
-
-When the same MIDI note plays repeatedly, if note-off and next note-on occur at the same tick, the order matters:
-- Wrong order (note-on then note-off): note never plays
-- Correct order (note-off then note-on): note plays correctly
-
-Using `TICKS_PER_STEP - 1` ensures note-off always occurs before the next note-on:
-```
-Note-on:  tick 0
-Note-off: tick 31
-Next note-on: tick 32  ✅ No conflict
-```
+Pitched channels carry CC 7 (0–127) and CC 10 (left 0, centre 64,
+right 127). All percussion shares channel 10. A common drum mix uses
+the same controllers. When levels differ, per-note velocity carries
+relative levels. Different drum pan settings collapse to centre.
+Changing a shared channel control in the receiver affects every part
+on that channel.
 
 ---
 
@@ -264,7 +257,7 @@ MIDI File
 │
 ├── Track 1: First Keyboardia track
 │   ├── Track name: "Kick" (or instrument name)
-│   ├── Program change (for synths)
+│   ├── Program change (pitched channels) and volume/pan controls
 │   ├── Note events...
 │   └── End of track
 │
@@ -316,6 +309,7 @@ Add a download icon (↓) to the header. One click downloads MIDI.
 | Empty session | Downloads valid empty MIDI file |
 | All tracks muted | Downloads MIDI with tempo only |
 | Some tracks soloed | Downloads only soloed tracks |
+| Incompatible pitched channels | Shows how to export in groups |
 
 ### Future: Multiple Export Formats
 
@@ -337,7 +331,7 @@ This keeps the header clean and groups "take this elsewhere" actions together.
 ### What Gets Exported
 
 - All tracks where `shouldExport === true` (see Track Selection Logic)
-- Full pattern length (LCM of per-track step counts for polyrhythms)
+- One pass through the explicit loop or the LCM of active track lengths
 - Tempo and swing embedded
 - No options — sensible defaults only
 
@@ -369,16 +363,21 @@ function getVelocity(pLock: ParameterLock | null): number {
   if (pLock?.volume !== undefined) {
     return Math.max(1, Math.round(pLock.volume * 100));  // percentage
   }
-  return 100;  // 100% = MIDI 127
+  return 71;  // MIDI 90
 }
 ```
 
 **Program numbers are 0-indexed:**
 ```typescript
 // GM spec uses 1-indexed (1-128), MIDI files use 0-indexed (0-127)
-const program = getSynthProgram(track);  // Returns 1-indexed (e.g., 33 for bass)
-new MidiWriter.ProgramChangeEvent({ instrument: program - 1, channel });  // 0-indexed
+const program = getSynthProgram(track);  // 33 for Upright Bass
+new MidiWriter.ProgramChangeEvent({ instrument: program - 1, channel: channel - 1 });
 ```
+
+Only the program-change constructor takes a zero-based channel.
+Note-on, note-off and controller events take one-based channels.
+Writing ordered deltas avoids duplicate end-of-track events in the
+library's absolute-start merge path.
 
 **Fixed PPQN of 128:**
 The library always uses 128 ticks per quarter note. This is sufficient for step-sequencer music but differs from the industry-standard 480 PPQN.
@@ -394,7 +393,7 @@ The reference implementation below is simplified for clarity. See
 - Separate functions for drum vs synth note pitch
 - Note clamping to 0-127 range (prevents wrap-around)
 - deterministic byte output plus the browser `MidiExportResult` Blob adapter
-- `Pick<GridState, 'tracks' | 'tempo' | 'swing'>` for minimal type requirements
+- `Pick<GridState, 'tracks' | 'tempo' | 'swing' | 'loopRegion'>` for minimal type requirements
 - ArrayBuffer workaround for TypeScript Blob compatibility
 
 ```typescript
@@ -441,7 +440,7 @@ function exportToMidi(state: GridState): MidiExportResult {
 
 ```typescript
 function downloadMidi(
-  state: Pick<GridState, 'tracks' | 'tempo' | 'swing'>,
+  state: Pick<GridState, 'tracks' | 'tempo' | 'swing' | 'loopRegion'>,
   sessionName: string | null = null
 ): void {
   const { blob, filename } = exportToMidi(state, { sessionName });
@@ -467,7 +466,10 @@ function downloadMidi(
 
 ### Polyrhythms (Different Step Counts)
 
-Each track exports its own loop length. MIDI file length = LCM of all active track lengths.
+An explicit loop exports its inclusive range once, starting at file tick
+zero. Each track keeps its original local phase. Enable repeat in the
+receiving application to continue looping. Without a region, file length
+equals the least common multiple of active track lengths.
 
 ```
 Track A: 16 steps (1 bar)   → loops 4×
@@ -485,96 +487,41 @@ Skip tracks with no active steps.
 
 Drum samples from microphone recordings export as notes on channel 10, using a placeholder note (e.g., 60). User can reassign in DAW.
 
-### Synth Presets → Program Changes
+### General MIDI assignments
 
-| Keyboardia Preset | General MIDI Program |
-|-------------------|---------------------|
-| bass | 33 (Electric Bass Finger) |
-| subbass | 39 (Synth Bass 2) |
-| lead | 81 (Lead 1 Square) |
-| pad | 89 (Pad 1 New Age) |
-| chord | 89 (Pad 1 New Age) |
-| pluck | 46 (Orchestral Harp) |
-| acid | 87 (Lead 7 Fifths) |
-| rhodes | 5 (Electric Piano 1) |
-| organ | 17 (Drawbar Organ) |
-| strings | 49 (String Ensemble 1) |
-| brass | 62 (Brass Section) |
-| piano | 1 (Acoustic Grand Piano) |
-| funkbass | 37 (Slap Bass 1) |
-| fm-epiano | 5 (Electric Piano 1) |
-| am-synth | 81 (Lead 1 Square) |
-| membrane | 47 (Timpani) |
-| metal | 14 (Tubular Bells) |
-| pluck-synth | 46 (Orchestral Harp) |
-| *default* | 1 (Acoustic Grand Piano) |
+`DRUM_NOTE_MAP` and `SYNTH_PROGRAM_MAP` in `app/src/shared/midi-core.ts`
+use full IDs from the instrument catalogue. TypeScript requires an explicit
+key or program for every entry. Unknown pitched IDs in imported sessions
+fall back to Acoustic Grand Piano and MCP flags them as `instrument_program`.
+Some DAWs ignore program changes or override them with a plugin.
 
-**Program Change Limitations:**
+| Instrument | GM program (one-based) |
+|---|---|
+| Clean Guitar | 27 · Electric Guitar (clean) |
+| Upright Bass | 33 · Acoustic Bass |
+| Slap Bass | 37 · Slap Bass 1 |
+| Hammond Organ | 17 · Drawbar Organ |
+| Alto Sax | 66 · Alto Sax |
+| Flute | 74 · Flute |
+| Clarinet | 72 · Clarinet |
+| Harp | 47 · Orchestral Harp |
 
-GM program changes are included for compatibility with GM-compatible hardware and basic soft-synth libraries. However:
+### Automated verification
 
-- Modern DAWs with custom soft-synths often ignore program changes
-- Most producers immediately replace GM instruments with their preferred VSTs
-- If using non-GM instruments, users may need to disable program changes in their DAW settings
+From `app/`, run the byte-level tests and optionally compare every
+instrument to an independent format-0 reference through a locally installed
+FluidSynth and General MIDI SoundFont. Supply the SoundFont path, followed
+by the executable path if `fluidsynth` is outside `PATH`.
 
-**Never include GM RESET SysEx messages** — they override all settings and force all parts to "Concert Grand," which is catastrophic for user experience.
-
-### Adding New Instruments
-
-When adding new samples or synth presets to Keyboardia, update the MIDI export mappings:
-
-**For new drum samples:**
-1. Add to `DRUM_NOTE_MAP` in `app/src/shared/midi-core.ts`
-2. Use standard GM drum notes (35-81) when possible
-3. Add test case to `getDrumNote` test suite
-
-**For new synth presets:**
-1. Add to `SYNTH_PROGRAM_MAP` in `app/src/shared/midi-core.ts`
-2. Choose closest GM program number (see [General MIDI spec](https://en.wikipedia.org/wiki/General_MIDI))
-3. Add test case to `getSynthProgram` test suite
-
-**Fallback Behavior (Current):**
-```typescript
-// Unknown presets silently fall back to piano (program 1)
-return SYNTH_PROGRAM_MAP[preset] ?? SYNTH_PROGRAM_MAP.default;
+```sh
+npx vitest run src/audio/midiExport src/shared/midi-core src/worker/mcp-lifecycle.test.ts
+node --import tsx scripts/verify-midi-gm.ts /usr/share/sounds/sf2/TimGM6mb.sf2
 ```
 
-⚠️ **Warning:** If you add a new preset without updating `SYNTH_PROGRAM_MAP`, it will export as piano with no error or test failure. Users may be confused when their bass synth appears as piano in their DAW.
-
-**Cross-References:**
-| File | Contains |
-|------|----------|
-| `app/src/audio/synth.ts` | `SYNTH_PRESETS` (32 presets) |
-| `app/src/audio/toneSynths.ts` | `TONE_SYNTH_PRESETS` |
-| `app/src/audio/advancedSynth.ts` | `ADVANCED_SYNTH_PRESETS` (8 presets) |
-| `app/src/shared/midi-core.ts` | `DRUM_NOTE_MAP`, `SYNTH_PROGRAM_MAP`, deterministic MIDI bytes |
-| `app/src/audio/midiExport.ts` | Browser Blob, Web Worker, and download adapter |
-
-### Recommended: Coverage Test
-
-To prevent silent fallbacks, add a test that verifies all presets have explicit MIDI mappings.
-
-**Implementation Note:** `SYNTH_PROGRAM_MAP` is exported from the shared core. A coverage test can:
-1. Import `SYNTH_PROGRAM_MAP` from `shared/midi-core.ts`, OR
-2. Add a helper function `hasExplicitMapping(presetId: string): boolean`
-
-```typescript
-import { SYNTH_PRESETS } from './synth';
-import { SYNTH_PROGRAM_MAP } from '../shared/midi-core';
-
-describe('MIDI Export: Preset Coverage', () => {
-  it('all synth presets have explicit MIDI program mappings', () => {
-    const unmapped = Object.keys(SYNTH_PRESETS).filter(
-      preset => !SYNTH_PROGRAM_MAP[preset]
-    );
-
-    expect(unmapped).toEqual([]);
-    // If this fails, add the missing presets to SYNTH_PROGRAM_MAP
-  });
-});
-```
-
-**Status:** ⚠️ Not yet implemented. This test would fail today because only 17 of 32 synth presets have explicit mappings.
+The renderer compares dry PCM for isolated attacks and rejects silence.
+Four key programs are pinned independently. The other references use the
+catalogue's declared patches. This checks delivery to a GM synth. It does
+not rank how realistic the patches sound.
 
 ---
 
@@ -657,7 +604,7 @@ The behavioral parity tests above verify track selection logic. We also have com
 | **Program Changes** | Correct GM programs, 0-indexed |
 | **Polyrhythms** | LCM expansion, correct loop counts |
 | **Track Selection** | Mute/solo behavior |
-| **Pan omission** | Changing track pan leaves the exported MIDI bytes unchanged; no CC 10 is emitted |
+| **Mix** | CC 7 and CC 10 follow the note channel. Shared percussion uses the documented fallback. |
 
 **Implementation:** `app/src/audio/midiExport.fidelity.test.ts`
 
@@ -742,7 +689,7 @@ For debugging malformed MIDI files:
 3. **Missing end-of-track markers** — File ends abruptly
 4. **Truncated download** — File transfer interrupted
 
-The midi-writer-js library handles track/header structure correctly. If corruption occurs, check for interrupted downloads or memory issues.
+Validate the serialized file, including exactly one terminal event per track.
 
 ---
 
@@ -755,7 +702,7 @@ The midi-writer-js library handles track/header structure correctly. If corrupti
 | Note pitches match (including transpose + p-locks) | ✅ Verified | 34 fidelity tests verify all pitch scenarios |
 | Note timing correct (tick positions, swing) | ✅ Verified | Fidelity tests verify absolute tick positions |
 | Velocities reflect volume p-locks | ✅ Verified | Fidelity tests verify MIDI velocity values |
-| Swing timing is audible | ✅ Verified | Fidelity tests verify swing tick offsets |
+| Swing timing matches playback | ✅ Verified | All supported track lengths exercise local swing |
 | Drums appear on channel 10 | ✅ Verified | Fidelity tests check channel assignment |
 | Synths have correct GM programs | ✅ Verified | Fidelity tests verify 0-indexed program numbers |
 | Polyrhythms expand correctly | ✅ Verified | Fidelity tests verify LCM calculation |
@@ -763,7 +710,7 @@ The midi-writer-js library handles track/header structure correctly. If corrupti
 | Export completes in < 100ms | ⚠️ Unmeasured | No performance benchmarks yet |
 | Works on mobile Safari/Chrome | ⚠️ Untested | File download should work; no Web MIDI API needed |
 | Behavioral parity (mute/solo states) | ✅ Verified | 6+ dedicated unit tests + fidelity tests |
-| Track pan behavior | ✅ Explicitly omitted | No CC 10; fidelity test proves pan does not alter MIDI bytes |
+| Track pan behavior | ✅ Verified | Fidelity tests decode CC 10, including shared drums |
 
 ---
 

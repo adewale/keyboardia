@@ -839,9 +839,10 @@ describe('stateless MCP endpoint', () => {
     }));
 
     const reported = (exported.unsupported as Array<{ feature: string }>).map((entry) => entry.feature);
-    expect(reported).toContain('track_volume');
-    expect(reported).toContain('instrument_program');
-    expect(reported).toContain('loop_region');
+    expect(reported).not.toContain('track_volume');
+    expect(reported).not.toContain('instrument_program');
+    expect(reported).toContain('instrument_timbre');
+    expect(reported).toContain('loop_repetition');
   });
 
   it('explains the music without changing it', async () => {
