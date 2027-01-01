@@ -155,7 +155,7 @@ describe('Worklet lifecycle', () => {
     expect(running.isPlaying()).toBe(true);
   });
 
-  it('abandons an upgrade that lost its context while loading the module', async () => {
+  it.each([0, 1000])('abandons an upgrade that lost its context after %i ms', async elapsed => {
     let confirm!: () => void;
     let finish!: (loaded: boolean) => void;
     const entered = new Promise<void>(r => { confirm = r; });
@@ -165,18 +165,53 @@ describe('Worklet lifecycle', () => {
     }));
     const stale = upgradeToWorkletScheduler(ctx());
     await entered;
+    await vi.advanceTimersByTimeAsync(elapsed);
     releaseWorkletScheduler();
     const replacement = ctx();
     expect(await upgradeToWorkletScheduler(replacement)).toBe(true);
     const active = exportedScheduler;
     finish(true);
     expect(await stale).toBe(false);
+    // After the deadline the caller is already done. Flush the independent
+    // initialize() completion and its cleanup before inspecting either node.
+    await vi.advanceTimersByTimeAsync(0);
     expect(exportedScheduler).toBe(active);
     expect(nodes[1].disconnect).toHaveBeenCalledOnce();
     expect(nodes[0].disconnect).not.toHaveBeenCalled();
   });
 
-  it('bounds a stalled module load and disposes the candidate if it eventually arrives', async () => {
+  it('accepts a late module before Play without making the first caller wait longer', async () => {
+    const context = ctx();
+    let started!: () => void;
+    const loading = new Promise<void>(resolve => { started = resolve; });
+    let finish!: (ok: boolean) => void;
+    vi.mocked(loadWorkletModule).mockImplementationOnce(() => new Promise<boolean>(resolve => {
+      finish = resolve;
+      started();
+    }));
+    const result = vi.fn();
+    void upgradeToWorkletScheduler(context).then(result);
+    await loading;
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(result).toHaveBeenCalledWith(false);
+    expect(exportedScheduler).toBeInstanceOf(Scheduler);
+    const beat = vi.fn();
+    exportedScheduler.setOnBeat(beat);
+    exportedScheduler.setMultiplayerMode(true, () => 1250);
+    finish(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(audioMetrics.getSnapshot().implementation).toBe('worklet');
+    expect(await upgradeToWorkletScheduler(context)).toBe(true);
+    expect(exportedScheduler.getOnBeat()).toBe(beat);
+    exportedScheduler.start(grid, 1000);
+    expect(nodes).toHaveLength(1);
+    expect(nodes[0].port.postMessage).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'start', multiplayer: true, initialStep: 2,
+    }));
+    expect(result).toHaveBeenCalledTimes(1);
+  });
+
+  it('bounds a stalled module load and disposes a late candidate during playback', async () => {
     let started!: () => void;
     const loading = new Promise<void>(resolve => { started = resolve; });
     let finish!: (ok: boolean) => void;

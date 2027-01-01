@@ -510,7 +510,8 @@ export function upgradeToWorkletScheduler(ctx: AudioContext): Promise<boolean> {
 }
 
 // A stalled network fetch or addModule must not strand Play or preview.
-// Once the timer wins, late candidates cannot replace it, even while idle.
+// The deadline bounds the caller's wait. A module that finishes during
+// instrument preload can still take over before Play on this context.
 async function selectScheduler(request: SchedulerOwner): Promise<boolean> {
   if (owner !== request) return false;
   let deadline: ReturnType<typeof setTimeout> | undefined;
@@ -518,10 +519,7 @@ async function selectScheduler(request: SchedulerOwner): Promise<boolean> {
     return await Promise.race([
       loadScheduler(request),
       new Promise<false>(resolve => {
-        deadline = setTimeout(() => {
-          if (owner === request) owner = undefined;
-          resolve(false);
-        }, 1000);
+        deadline = setTimeout(() => resolve(false), 1000);
       }),
     ]);
   } finally {
@@ -546,6 +544,8 @@ async function loadScheduler(request: SchedulerOwner): Promise<boolean> {
     });
     if (!ok || owner !== request || ctx.state === 'closed' || scheduler.isPlaying()) return false;
     activate(candidate);
+    // The original caller may already have received the timeout result.
+    request.ready = Promise.resolve(true);
     return true;
   } catch (err) {
     logger.audio.warn('Worklet scheduler upgrade failed, keeping main-thread scheduler:', err);

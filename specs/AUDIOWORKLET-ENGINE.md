@@ -362,8 +362,10 @@ Both implement a common `IScheduler` interface so the rest of the engine is unaw
 The scheduler worklet is enabled by default. Set
 `VITE_FEATURE_WORKLET_SCHEDULER=false` at build time to use the timer.
 
-1. Load the worklet in parallel with synthesized samples. Fall back if the
-   browser lacks support, loading fails or selection exceeds one second.
+1. Load the worklet in parallel with synthesized samples. Use the timer if
+   the browser lacks support or loading fails. Stop waiting after one second.
+   A late module can still activate while the same context is idle, including
+   during sample preload.
 2. Move registered callbacks and the room clock before Play. An earlier
    load cannot interrupt a running timer or reclaim a closed context.
 3. Schedule the first 150 ms synchronously. Continue in the processor at
