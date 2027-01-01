@@ -245,6 +245,9 @@ export interface InstrumentManifest {
   /** Per played MIDI key, after layer blending and filtering. Values in dB
    * are the attack and body trims and an optional shared hard-strike offset. */
   keyBalanceDb?: Partial<Record<number, [number, number, number?]>>;
+  /** Alternating attack/body cuts for each velocity band of a recorded root.
+   * Splits follow the bank's velocity fades, even on single-take reference keys. */
+  velocityBalanceDb?: { splits: number[]; roots: Partial<Record<number, number[]>> };
   /** Shared non-destructive decode-onset trim (for codec encoder delay). */
   startOffset?: number;
   /**
@@ -1191,15 +1194,31 @@ export class SampledInstrument {
     // range. Correct the played key, never a temporary fallback sample.
     // Keep the two takes on the same curve, including during a crossfade.
     const levels = calibrationNote === undefined ? undefined : this.manifest.keyBalanceDb?.[calibrationNote];
+    const profile = this.manifest.velocityBalanceDb;
+    const cuts = calibrationNote === undefined ? undefined : profile?.roots[selectedSourceNote];
     let balance: GainNode | undefined;
-    if (levels) {
-      const [attack, body, hard = 0] = levels;
+    if (levels || cuts) {
+      const [attack, body, hard = 0] = levels ?? [0, 0];
       const delta = hard * Math.max(0, Math.min(1, (velocity - 32) / 80));
-      const initial = dbToGain(Math.min(0, attack + delta));
+      let initialDb = Math.min(0, attack + delta);
+      let heldDb = Math.min(0, body + delta);
+      if (profile && cuts) {
+        const width = this.manifest.velocityCrossfade ?? 0;
+        let band = 0;
+        // Stay constant between fades. Inside a fade interpolate the two
+        // envelopes in dB, independently of the waveforms' phase and weights.
+        while (band < profile.splits.length && velocity >= profile.splits[band] + .5 + width / 2) band++;
+        const i = 2 * band;
+        const mix = band < profile.splits.length && width > 0
+          ? Math.max(0, .5 + (velocity - profile.splits[band] - .5) / width) : 0;
+        initialDb += (1 - mix) * cuts[i] + mix * (cuts[i + 2] ?? 0);
+        heldDb += (1 - mix) * cuts[i + 1] + mix * (cuts[i + 3] ?? 0);
+      }
+      const initial = dbToGain(Math.min(0, initialDb));
       balance = this.audioContext.createGain();
       balance.gain.setValueAtTime(initial, startTime);
       balance.gain.setValueAtTime(initial, startTime + .075);
-      balance.gain.linearRampToValueAtTime(dbToGain(Math.min(0, body + delta)), startTime + .175);
+      balance.gain.linearRampToValueAtTime(dbToGain(Math.min(0, heldDb)), startTime + .175);
       balance.connect(dest);
     }
     let velocityFilter: BiquadFilterNode | null = null;

@@ -461,3 +461,26 @@ describe('balance at the requested key', () => {
     expect(context.createdGains).toHaveLength(velocity === 72 ? 4 : 3);
   });
 });
+
+describe('balance at the recorded root', () => {
+  it.each([[40, 0], [70, .25], [75, .75], [100, 1]])(
+    'tracks the velocity fade with one ramp on the played key at velocity %i',
+    async (velocity, mix) => {
+      const { context, instrument } = await loadedInstrument({
+        samples: [
+          { note: 60, velocityMax: 72, file: 'soft.wav' },
+          { note: 60, velocityMin: 73, file: 'loud.wav' },
+        ],
+        velocityCrossfade: 10,
+        keyBalanceDb: { 61: [-.25, -.5] },
+        velocityBalanceDb: { splits: [72], roots: { 60: [-2, 0, 0, -1] } },
+      });
+      instrument.playVoice({ id: 'test', midiNote: 61, time: 2, mode: 'gate', velocity });
+      const [trim, ...takes] = context.createdGains;
+      expect(takes).toHaveLength(mix === 0 || mix === 1 ? 1 : 2);
+      for (const take of takes) expect(take.connectedTo).toContain(trim);
+      expect(trim.gain.eventsOfType('setValueAtTime')[0].value).toBeCloseTo(10 ** ((-.25 - 2 * (1 - mix)) / 20), 6);
+      expect(trim.gain.eventsOfType('linearRampToValueAtTime')[0].value).toBeCloseTo(10 ** ((-.5 - mix) / 20), 6);
+    },
+  );
+});

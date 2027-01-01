@@ -59,6 +59,22 @@ export function beforeRootTrims(id: string, text: string, changes = receipt) {
         [initial, body, initial + hard, body + hard].every(n => n > -3 && Math.round(n * 10000) <= 1),
       id + ': invalid key balance at MIDI ' + key);
     }
+    if (bank.velocityBalanceDb) {
+      const { splits, roots } = bank.velocityBalanceDb;
+      const max = bank.samples.map(s => s.velocityMax ?? 127);
+      assert.deepEqual(splits, [...new Set(max.filter(n => n < 127))].sort((a, b) => a - b));
+      const width = bank.velocityCrossfade ?? 0;
+      assert(splits.every((v, i) => width > 0 && (i === 0 || v - splits[i - 1] >= width)));
+      assert(Object.keys(roots).length > 0);
+      for (const [key, cuts] of Object.entries(roots)) {
+        assert(bank.samples.some(sample => String(sample.note) === key));
+        assert(Array.isArray(cuts) && cuts.length === 2 * (1 + splits.length));
+        assert(cuts.every((cut, i) => Number.isFinite(cut) && cut > -3 && cut <= 0 &&
+          (i < 2 || Math.abs(cut - cuts[i - 2]) <= .2 * width + .0001)),
+        id + ': invalid velocity balance at root ' + key);
+      }
+      delete bank.velocityBalanceDb;
+    }
     delete bank.keyBalanceDb;
     assert.equal(hash(JSON.stringify(bank, null, 2) + '\n'), revision.beforeKeyBalanceSha256,
       id + ': manifest before key balance mismatch');

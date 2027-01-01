@@ -18,13 +18,17 @@ export async function* browserVelocityReports(
   midi?: number,
   fullVelocity = false,
 ) {
-  const assets = new Map<string, string>();
+  // Each rate and each WebKit witness fetches its own copy. Snapshot the
+  // candidate once so a concurrent bank rebuild cannot mix two revisions.
+  const assets = new Map<string, Buffer>();
   for (const { id, directory } of banks) {
-    const manifest: InstrumentManifest = JSON.parse(readFileSync(path.join(directory, 'manifest.json'), 'utf8'));
+    const bytes = readFileSync(path.join(directory, 'manifest.json'));
+    const manifest: InstrumentManifest = JSON.parse(bytes.toString('utf8'));
     if (id !== manifest.id || !/^[a-z0-9-]+$/.test(id)) throw new Error('Unexpected instrument id ' + id);
-    for (const file of ['manifest.json', ...manifest.samples.map(s => s.file)]) {
-      if (!file || !/^[\w.-]+$/.test(file)) throw new Error('Unexpected asset ' + file);
-      assets.set('/instruments/' + id + '/' + file, path.join(directory, file));
+    assets.set('/instruments/' + id + '/manifest.json', bytes);
+    for (const file of new Set(manifest.samples.map(s => s.file))) {
+      if (!file || file === 'manifest.json' || !/^[\w.-]+$/.test(file)) throw new Error('Unexpected asset ' + file);
+      assets.set('/instruments/' + id + '/' + file, readFileSync(path.join(directory, file)));
     }
   }
   const server = await createServer({
@@ -41,7 +45,7 @@ export async function* browserVelocityReports(
         res.statusCode = 404;
         return res.end();
       }
-      return res.end(readFileSync(file));
+      return res.end(file);
     });
     await server.listen();
     const address = server.httpServer?.address();

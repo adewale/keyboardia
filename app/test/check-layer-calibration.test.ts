@@ -130,3 +130,24 @@ it('predicts the ramp at both endpoints and rejects invalid energy moments', () 
   before.rows[1].points[0].moments![7] = .5;
   expect(() => checkKeyBalance(before, after, calibrated)).toThrow(/Invalid ramp measurements/);
 });
+
+it('checks the root and key envelope together, including the total energy limit', () => {
+  const before = fixture('bodyDb', [0, 1, 0]);
+  for (const row of before.rows) {
+    for (const p of row.points) p.moments = [0, 0, 0, 0, 0, 0, 1, 1];
+  }
+  const after = structuredClone(before);
+  for (const p of after.rows[1].points) p.bodyDb! -= 1;
+  const calibrated = {
+    ...bank, keyBalanceDb: { 61: [0, -.25] as [number, number] },
+    velocityBalanceDb: { splits: [], roots: { 61: [0, -.75] } },
+  };
+  expect(checkKeyBalance(before, after, calibrated).verified).toBe(6);
+  calibrated.velocityBalanceDb.roots[61] = [-.5, 0];
+  expect(() => checkKeyBalance(before, after, calibrated)).toThrow(/Key balance mismatch/);
+  for (const rows of after.rows) for (const p of rows.points) {
+    p.rmsDb -= 3;
+    p.stereoRmsDb -= 3;
+  }
+  expect(() => checkKeyBalance(before, after, calibrated)).toThrow(/Excess whole-note correction/);
+});

@@ -2,6 +2,8 @@
  * Compare two complete velocity audits across native audio, Chromium and WebKit.
  * Run from app/ with node --import tsx scripts/check-layer-calibration.ts BEFORE AFTER ID...
  * Add --keys before BEFORE to verify the subsequent key-balance pass.
+ * Use --compare to guard all four windows against the immediately preceding
+ * calibrated release as well. Only --keys takes an unbalanced reference.
  * Each root directory contains native/, chromium/ and webkit/ audit outputs.
  */
 import { readFileSync } from 'node:fs';
@@ -109,7 +111,7 @@ export function checkLayerCalibration(before: Report, after: Report, bank: Manif
   return { ...checkWindows(before, after), maxRootDriftDb };
 }
 
-function checkWindows(before: Report, after: Report) {
+export function checkWindows(before: Report, after: Report) {
   const comparison = compareVelocityBankReports(before, after);
   const measure = (report: Report) => {
     const summary = summarizeDynamicTransitions(report.rows);
@@ -159,7 +161,7 @@ export function checkKeyBalance(before: Report, after: Report, bank: Manifest) {
   if (!bank.keyBalanceDb) throw Error('No key calibration for ' + bank.id);
   checkPlan(after, bank);
   const result = checkWindows(before, after);
-  let verified = 0, differentTakes = 0, maxErrorDb = 0;
+  let verified = 0, differentTakes = 0, maxErrorDb = 0, maxStrikeCutDb = 0;
   const fields = ['rmsDb', 'stereoRmsDb', 'attackDb', 'bodyDb'] as const;
   for (const [index, row] of after.rows.entries()) {
     const [attack, body, hard = 0] = bank.keyBalanceDb[row.midi] ?? [0, 0];
@@ -174,8 +176,23 @@ export function checkKeyBalance(before: Report, after: Report, bank: Manifest) {
       const moments = source.moments;
       if (moments?.length !== 8) throw Error('Missing ramp measurements for ' + bank.id);
       const delta = hard * Math.max(0, Math.min(1, (point.velocity - 32) / 80));
-      const u = 10 ** (Math.min(0, attack + delta) / 20);
-      const w = 10 ** (Math.min(0, body + delta) / 20) - u;
+      // Independently integrate the changes across all velocity bands.
+      // The runtime instead selects only the active band and its neighbor.
+      const profile = bank.velocityBalanceDb;
+      const cuts = profile?.roots[row.root];
+      const change = (side: number) => {
+        if (!profile || !cuts) return 0;
+        let db = cuts[side];
+        for (const [index, split] of profile.splits.entries()) {
+          const width = bank.velocityCrossfade!;
+          const mix = Math.min(1, Math.max(0, (point.velocity - (split + .5 - width / 2)) / width));
+          const i = 2 * index + side;
+          db += mix * (cuts[i + 2] - cuts[i]);
+        }
+        return db;
+      };
+      const u = 10 ** ((Math.min(0, attack + delta) + change(0)) / 20);
+      const w = 10 ** ((Math.min(0, body + delta) + change(1)) / 20) - u;
       for (const [j, field] of fields.entries()) {
         const t = moments[j * 2], square = moments[j * 2 + 1];
         const a = source[field], b = point[field];
@@ -183,6 +200,13 @@ export function checkKeyBalance(before: Report, after: Report, bank: Manifest) {
         if (a === null || b === null || t === null || square === null ||
             !(t >= 0 && t <= 1 && t * t <= square + 1e-10 && square <= t + 1e-10)) {
           throw Error('Invalid ramp measurements for ' + bank.id);
+        }
+        if (field === 'rmsDb' || field === 'stereoRmsDb') {
+          maxStrikeCutDb = Math.max(maxStrikeCutDb, a - b);
+          if (a - b >= 3 || b - a > tolerance) {
+            throw Error('Excess whole-note correction for ' + bank.id + ' at MIDI ' + row.midi +
+              ', velocity ' + point.velocity + ', ' + field);
+          }
         }
         const expected = 10 * Math.log10(u * u + 2 * u * w * t + w * w * square);
         const error = Math.abs(b - a - expected);
@@ -194,18 +218,19 @@ export function checkKeyBalance(before: Report, after: Report, bank: Manifest) {
     }
   }
   if (!verified) throw Error('No comparable strikes for ' + bank.id);
-  return { ...result, verified, differentTakes, maxErrorDb };
+  return { ...result, verified, differentTakes, maxErrorDb, maxStrikeCutDb };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const keys = process.argv[2] === '--keys';
-  const [before, after, ...ids] = process.argv.slice(keys ? 3 : 2);
+  const compare = process.argv[2] === '--compare';
+  const [before, after, ...ids] = process.argv.slice(keys || compare ? 3 : 2);
   if (!before || !after || !ids.length || new Set(ids).size !== ids.length || ids.some(id => !/^[a-z0-9-]+$/.test(id))) {
     throw Error('Expected BEFORE AFTER and one or more unique instrument IDs');
   }
   const reports = [];
   for (const id of ids) {
-    if (!keys && !layerTrims(id)) throw Error('No layer calibration receipt for ' + id);
+    if (!keys && !compare && !layerTrims(id)) throw Error('No layer calibration receipt for ' + id);
     const text = readFileSync(join('public/instruments', id, 'manifest.json'), 'utf8');
     // Bind the delivered bank and the reversible layer edits to their hashes.
     beforeRootTrims(id, text);
@@ -213,7 +238,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     for (const engine of ['native', 'chromium', 'webkit']) {
       for (const rate of [44100, 48000]) {
         const read = (root: string) => {
-          const dense = keys && (id === 'acoustic-guitar' || id === 'kalimba');
+          const dense = (keys || compare) && (id === 'acoustic-guitar' || id === 'kalimba');
           const filename = join(root, engine, id + (dense ? '-full-velocity' : '') + '-' + rate + '.json');
           const report: Report = JSON.parse(readFileSync(filename, 'utf8'));
           if (!!report.summary.fullVelocity !== dense || report.instrumentId !== id || report.sampleRate !== rate || (report.browser ?? 'native') !== engine) {
@@ -221,7 +246,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
           }
           return report;
         };
-        reports.push((keys ? checkKeyBalance : checkLayerCalibration)(read(before), read(after), bank));
+        const prior = read(before), current = read(after);
+        if (compare) {
+          checkPlan(current, bank);
+          reports.push(checkWindows(prior, current));
+        } else {
+          reports.push((keys ? checkKeyBalance : checkLayerCalibration)(prior, current, bank));
+        }
       }
     }
   }

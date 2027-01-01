@@ -102,7 +102,7 @@
     {
       "id": "clarinet",
       "baseManifestSha256": "6b1f78cdb042a85f2329ce841f5726c1f3889e5e31a7fdf7cae3595a7e8c52b6",
-      "manifestSha256": "d2399afdaf7d67bc7a6a221faa0083019c62aeeecbe898d741ad2c7eb4612a89",
+      "manifestSha256": "e5573c05de08c6ce3cb37fea5b8653de27e40edbeae37350e27c309dc4655b61",
       "previousWidth": 8,
       "width": 9,
       "gains": [
@@ -177,7 +177,7 @@
     {
       "id": "finger-bass",
       "baseManifestSha256": "3c7965468b24c0d7791516c403f10b921884c9cf933cc2f54bfa3911f79617d0",
-      "manifestSha256": "4b22368dfc7b40396ce27699306ab498d28aa15673ad38d711c38f80f11f9973",
+      "manifestSha256": "4d50111b8a366427b3a5d19ac581bbd8ae52e32fd1fa448e77bff0abb5e9d32d",
       "previousName": "Finger Bass",
       "previousWidth": 4,
       "width": 10,
@@ -252,7 +252,7 @@
     {
       "id": "flute",
       "baseManifestSha256": "8067baa92883dde3dfc044077d349e4c8c32e9ecdd651adf6ce56d21c28c2bd6",
-      "manifestSha256": "2814e59230e0caa7477958767e10ac3a198cbd68b66b22bf580d1f9af72c2a79",
+      "manifestSha256": "e97baeea5c2d43d961536c6c0f218aeca02bb7578090619229856ebc55f9f73d",
       "previousWidth": 8,
       "width": 24,
       "gains": [
@@ -300,7 +300,7 @@
     {
       "id": "french-horn",
       "baseManifestSha256": "ed91120643337b0f1db4cae4845a98843e21514d03fc139b1640dd14c3e16fd4",
-      "manifestSha256": "20774b71a9124a78baf8e4d9769247ed470b7033e00d802403f19b5a75e41abf",
+      "manifestSha256": "ef82e4084b254f889ba589284d44cefb888174693b61c5bc1f1d18c927f2ae40",
       "previousWidth": 8,
       "width": 18,
       "gains": [],
@@ -381,7 +381,7 @@
     {
       "id": "kalimba",
       "baseManifestSha256": "4f4ac68b7bd605915eb4bf324aed9a2e4d71318c4c46f0a4d114e242b7d5d9bf",
-      "manifestSha256": "fca8aa1a45d6f39ac03d9d041096fcb13cc5af0e7d8e152d37400806662f9547",
+      "manifestSha256": "0f123123b2994be3ad638db4d637602638625f93c1cd1f61995a76ea878f64b2",
       "previousWidth": null,
       "width": null,
       "gains": [
@@ -438,7 +438,7 @@
     {
       "id": "marimba",
       "baseManifestSha256": "f29bfdf8134fda058ac1f0bf29fcc139cb1197bcc156f695150d63202ecdda72",
-      "manifestSha256": "67f86c1b1d3e45f5bd10ed000067e56bc04dbf37613f979f676eb98c3ee7dfd7",
+      "manifestSha256": "54d7256b36c6bf833a5e7650711c1e3c790643cbd65897cdeee43c1415a6f5e9",
       "previousWidth": 8,
       "width": 14,
       "gains": [
@@ -534,7 +534,7 @@
     {
       "id": "slap-bass",
       "baseManifestSha256": "439ff7a4ab16bef93b0f8e8786fd4886b7d93be41f03d4e5a39488f3a07be787",
-      "manifestSha256": "b855f06c54d54bebed003e047a92c7a1244c95420d0d59701311af9c69989ff4",
+      "manifestSha256": "aba1bfe70fb3f2f9bb04a5fe9902a764ad7a0b346afe9747f46a594770bada70",
       "previousWidth": 4,
       "width": 24,
       "gains": [],
@@ -570,7 +570,7 @@
     {
       "id": "string-section",
       "baseManifestSha256": "15f7a755110a57ec196cfb2cb5e555eaf0075db4ac98253f60f2e813ba6a2a10",
-      "manifestSha256": "895ddbd6f9dc2243c5c63987de1baa5e230988f3f6440f2576581f26b78142b0",
+      "manifestSha256": "0df63482575559d1b5e481d58d219748cad54e84990b8d87dfc42c2773577c8a",
       "previousWidth": 4,
       "width": 26,
       "gains": [],
