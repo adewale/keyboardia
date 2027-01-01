@@ -181,18 +181,25 @@ state.tracks.forEach(track => {
 });
 ```
 
-### Session Persistence
+### Listener mix and saved sessions
 
-Solo state should be saved to session:
+Mute and solo buttons control each listener's mix. Connected players and
+new arrivals keep hearing the shared arrangement when another player solos
+a track. An autosave can still include both flags. On an existing session
+the Worker ignores those incoming values, preserves the stored values by
+track ID and starts newly added tracks with both flags off. It also ignores
+direct mute and solo WebSocket messages.
 
-```typescript
-interface SessionTrack {
-  // ... existing fields
-  soloed: boolean;
-}
-```
+| Path | Mix used today |
+|---|---|
+| Browser playback and MIDI download | The current listener's mix |
+| MCP MIDI export | The session's stored flags |
+| Replacement save after editing notes or tempo | Existing stored flags, even if they came from an older session |
 
-**Migration:** Existing sessions without `soloed` field default to `false`.
+Sessions created with mute or solo flags can therefore have a different
+MCP export from a listener's download. [Issue #75](https://github.com/adewale/keyboardia/issues/75)
+tracks the decision about these stored flags and future export behavior.
+No migration has been applied.
 
 ---
 
@@ -224,7 +231,7 @@ describe('Solo behavior', () => {
 describe('Solo UI', () => {
   it('clicking solo button toggles solo state', () => {});
   it('solo button highlights when active', () => {});
-  it('solo state persists in session', () => {});
+  it('autosaving a step leaves other listeners’ mixes unchanged', () => {});
 });
 ```
 
