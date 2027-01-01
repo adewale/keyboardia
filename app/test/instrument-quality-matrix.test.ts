@@ -86,7 +86,7 @@ describe('dry PCM instrument matrix', () => {
       pcmArtifactRoot: sharedPcmRoot,
       capture: async matrixCase => sineCapture(matrixCase),
     });
-  }, 60_000);
+  }, 30_000);
 
   afterAll(() => {
     fs.rmSync(sharedPcmRoot, { recursive: true, force: true });
@@ -419,7 +419,7 @@ describe('dry PCM instrument matrix', () => {
       pcmArtifactRoot,
       requirePass: true,
     })).toThrow(/Strict dry PCM matrix verification failed: 0 fatal findings, [1-9]\d* evidence gaps/);
-  }, 60_000);
+  });
 
   it('applies the residual hard gate only to declared voice lifecycles', async () => {
     const profiles = [

@@ -213,7 +213,15 @@ function answerArtifactFiles(
   };
 }
 
+// Only embedded answer receipts are shared. Tests that edit files or Git
+// history continue to own a separate repository via exampleReceipt().
+let pristineAnswer: ReturnType<typeof buildReceipt> | undefined;
 function answerReceiptFixture() {
+  pristineAnswer ??= buildAnswerReceipt();
+  return structuredClone(pristineAnswer);
+}
+
+function buildAnswerReceipt() {
   const { root, source } = committedInputs();
   const manifest = source.files.find((file) => file.role === 'manifest');
   const inputBundleHash = skillEvalInputBundleHash({
@@ -329,7 +337,7 @@ function answerReceiptFixture() {
     'commit', '-qm', 'patch answer harness',
   ]);
   attachPatchedHarness(receipt, createPatchedGitBinding(root));
-  return { root, receipt };
+  return receipt;
 }
 
 function rewriteAnswerTrace(
@@ -497,10 +505,10 @@ describe('eval receipts', () => {
       { sanitize: false },
     );
     expect(verifyReceipt(fabricatedPatch).join('\n')).toContain('harness reconstruction failed');
-  }, 60_000);
+  });
 
   it('rederives answer runs, summary, audit readiness and input bundles', () => {
-    const { receipt } = answerReceiptFixture();
+    const receipt = answerReceiptFixture();
     expect(verifyReceipt(receipt)).toEqual([]);
 
     const multiReportReceipt = structuredClone(receipt);
@@ -652,10 +660,10 @@ describe('eval receipts', () => {
       files['metadata.json'] = JSON.stringify(metadata);
     });
     expect(verifyReceipt(adapterMismatch).join('\n')).toContain('provider/runner metadata does not match');
-  }, 60_000);
+  });
 
   it('reconstructs no-lift findings from the embedded benchmark', () => {
-    const { receipt } = answerReceiptFixture();
+    const receipt = answerReceiptFixture();
     const noLiftBenchmark = JSON.parse(
       receipt.artifacts[receipt.invocation.benchmark_ref].content,
     );
@@ -697,7 +705,7 @@ describe('eval receipts', () => {
   });
 
   it('preserves a fully committed provider timeout as negative evidence', () => {
-    const { receipt } = answerReceiptFixture();
+    const receipt = answerReceiptFixture();
     const benchmark = JSON.parse(
       receipt.artifacts[receipt.invocation.benchmark_ref].content,
     );
@@ -802,7 +810,7 @@ describe('eval receipts', () => {
   });
 
   it('is shallow-history safe and rejects unsanitized host paths', () => {
-    const { receipt } = answerReceiptFixture();
+    const receipt = answerReceiptFixture();
     const unrelated = mkdtempSync(resolve(tmpdir(), 'keyboardia-unrelated-git-'));
     git(unrelated, 'init', '-q');
     writeFileSync(resolve(unrelated, 'README.md'), 'unrelated\n');
@@ -836,7 +844,7 @@ describe('eval receipts', () => {
       '/Users/example/private/eval-output.json',
     );
     expect(verifyReceipt(deeplyEncodedPath).join('\n')).toContain('unsanitized host path');
-  }, 60_000);
+  });
 
   it('fails closed when a registered capability survives in any encoding or key', () => {
     const { source } = committedInputs();

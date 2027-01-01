@@ -3,9 +3,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   firstStableSampleQualityReceiptMismatch,
+  runInstrumentQualityAudit,
   stableSampleQualityReceiptsEqual,
   summarizeStableSampleQualityReceiptNumericMismatches,
 } from '../scripts/audit-instrument-quality';
@@ -15,6 +16,12 @@ import {
   sampleQualityEvaluatorBundleSha256,
   sha256File,
 } from '../scripts/sample-quality-baseline-core';
+
+// Calls use the real executable except for the single replay scoped below.
+vi.mock('node:child_process', async importOriginal => {
+  const original = await importOriginal<typeof import('node:child_process')>();
+  return { ...original, spawnSync: vi.fn(original.spawnSync) };
+});
 
 const APP_ROOT = path.resolve(import.meta.dirname, '..');
 const REPOSITORY_ROOT = path.resolve(APP_ROOT, '..');
@@ -90,7 +97,7 @@ function currentCandidateSampleReport(): Record<string, unknown> {
       '--import', 'tsx', 'scripts/validate-sample-quality.ts',
       '--strict', '--require-clean-subject', '--json', report,
       '--markdown', path.join(root, 'report.md'),
-    ], { cwd: APP_ROOT, timeout: 120_000 });
+    ], { cwd: APP_ROOT, timeout: 90_000 });
     return JSON.parse(fs.readFileSync(report, 'utf8')) as Record<string, unknown>;
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
@@ -125,10 +132,11 @@ function filteredSampleReport(overrides: Record<string, unknown> = {}): Record<s
   };
 }
 
-function runRequiredAudit(
+function withAuditInputs<T>(
   report: Record<string, unknown>,
-  liveReport: ReturnType<typeof liveReceiptFixture> | null = null,
-): ReturnType<typeof spawnSync> {
+  liveReport: ReturnType<typeof liveReceiptFixture> | null,
+  run: (args: string[]) => T,
+): T {
   const temporaryRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'keyboardia-sample-report-'));
   try {
     const reportPath = path.join(temporaryRoot, 'sample.json');
@@ -137,10 +145,7 @@ function runRequiredAudit(
     if (liveReport !== null) {
       fs.writeFileSync(liveReportPath, `${JSON.stringify(liveReport, null, 2)}\n`);
     }
-    return spawnSync(process.execPath, [
-      '--import',
-      'tsx',
-      'scripts/audit-instrument-quality.ts',
+    return run([
       '--sample-report',
       reportPath,
       '--live-report',
@@ -154,15 +159,24 @@ function runRequiredAudit(
       '--subject-commit',
       currentSubjectCommit(),
       '--require-evidence',
-    ], {
-      cwd: APP_ROOT,
-      encoding: 'utf8',
-      maxBuffer: 64 * 1024 * 1024,
-      timeout: 120_000,
-    });
+    ]);
   } finally {
     fs.rmSync(temporaryRoot, { recursive: true, force: true });
   }
+}
+
+function runRequiredAudit(
+  report: Record<string, unknown>,
+  liveReport: ReturnType<typeof liveReceiptFixture> | null = null,
+): ReturnType<typeof spawnSync> {
+  return withAuditInputs(report, liveReport, args => spawnSync(process.execPath, [
+    '--import', 'tsx', 'scripts/audit-instrument-quality.ts', ...args,
+  ], {
+    cwd: APP_ROOT,
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+    timeout: 90_000,
+  }));
 }
 
 describe('instrument quality audit evidence coverage', () => {
@@ -377,7 +391,7 @@ describe('instrument quality audit evidence coverage', () => {
     let captured: Record<string, unknown>;
     beforeAll(() => {
       captured = currentCandidateSampleReport();
-    }, 120_000);
+    }, 90_000);
 
     it('accepts a complete receipt after independent canonical decoded recomputation', () => {
       const baseline = JSON.parse(fs.readFileSync(
@@ -388,7 +402,7 @@ describe('instrument quality audit evidence coverage', () => {
       const diagnostic = `${result.stdout}\n${result.stderr}`;
       expect(diagnostic).toContain('JSON report:');
       expect(result.status, diagnostic).toBe(0);
-    }, 120_000);
+    }, 90_000);
 
     it('rejects a fabricated waiver even when dependent totals match', () => {
       const tampered = structuredClone(captured);
@@ -398,14 +412,29 @@ describe('instrument quality audit evidence coverage', () => {
         severity: 'review', value: 10, threshold: 6,
       } }];
       tampered.totals = { ...(tampered.totals as Record<string, unknown>), waivedIssues: 1 };
-      const result = runRequiredAudit(tampered, liveReceiptFixture(currentSubjectCommit()));
-      expect(result.status).not.toBe(0);
-      const diagnostic = `${result.stdout}\n${result.stderr}`;
-      expect(diagnostic).toMatch(/does not match canonical decoded recomputation/);
-      expect(diagnostic).toContain(
-        `$.totals.waivedIssues: count=1, maxAbsoluteDelta=1, tolerance=0, `
-        + `representative=$.totals.waivedIssues, supplied=1, recomputed=0`,
-      );
-    }, 120_000);
+      // Exercise the same CLI entry point, including its call to the verifier.
+      // Only the decoder process replays the pristine capture. Any other child
+      // request, skipped comparison or silent fallback must fail this test.
+      const decode = vi.mocked(spawnSync).mockClear();
+      decode.mockImplementation((file, args) => {
+        expect(file).toBe(process.execPath);
+        if (!Array.isArray(args)) throw new Error('Expected sample decoder arguments');
+        expect(args.slice(0, 6)).toEqual([
+          '--import', 'tsx', path.join(APP_ROOT, 'scripts/validate-sample-quality.ts'),
+          '--strict', '--require-clean-subject', '--json',
+        ]);
+        fs.writeFileSync(args[6], JSON.stringify(captured));
+        return { pid: 0, status: 0, signal: null, output: [], stdout: '', stderr: '' };
+      });
+      try {
+        const live = liveReceiptFixture(currentSubjectCommit());
+        expect(() => withAuditInputs(tampered, live, runInstrumentQualityAudit)).toThrow(
+          /does not match canonical decoded recomputation; .*\$\.totals\.waivedIssues: count=1, maxAbsoluteDelta=1, tolerance=0, representative=\$\.totals\.waivedIssues, supplied=1, recomputed=0/,
+        );
+        expect(decode).toHaveBeenCalledTimes(1);
+      } finally {
+        decode.mockReset();
+      }
+    });
   });
 });

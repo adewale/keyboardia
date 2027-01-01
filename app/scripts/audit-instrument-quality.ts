@@ -1087,8 +1087,8 @@ function renderMarkdown(
   return `${lines.join('\n')}\n`;
 }
 
-function main(): void {
-  const options = parseArgs(process.argv.slice(2));
+export function runInstrumentQualityAudit(argv: readonly string[]): void {
+  const options = parseArgs(argv);
   const rawSampleReport = readJson<unknown>(options.sampleReport);
   const rawLiveReport = readJson<unknown>(options.liveReport);
   const matrixReport = readJson<DryPcmMatrixReport>(options.matrixReport);
@@ -1418,5 +1418,5 @@ if (
   process.argv[1] !== undefined
   && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
 ) {
-  main();
+  runInstrumentQualityAudit(process.argv.slice(2));
 }
