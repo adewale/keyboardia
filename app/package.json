@@ -14,6 +14,8 @@
     "test": "npm run test:unit",
     "test:unit": "vitest run --project unit",
     "test:audio-render": "vitest run --project audio-render",
+    "audit:background-playback": "node scripts/background-playback/run.mjs",
+    "audit:scheduler-recovery": "node scripts/audit-scheduler-recovery.mjs",
     "test:verification-tooling": "vitest run --project verification-tooling",
     "test:unit:watch": "vitest",
     "test:mcp": "vitest run src/worker/mcp-edits.test.ts src/worker/mcp-guard.test.ts src/worker/mcp.test.ts src/worker/mcp-evals.test.ts",
