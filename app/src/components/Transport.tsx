@@ -229,8 +229,9 @@ export function Transport({
             type="range"
             min="0"
             max="100"
+            step="any"
             value={swing}
-            onChange={(e) => onSwingChange(Number(e.target.value))}
+            onChange={(e) => onSwingChange(Math.round(e.currentTarget.valueAsNumber))}
           />
           <span className="swing-value">{swing}%</span>
         </div>

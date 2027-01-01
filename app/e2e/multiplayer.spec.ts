@@ -198,6 +198,40 @@ test.describe('Multiplayer real-time sync', () => {
     console.log('[TEST] Tempo change synced successfully between clients');
   });
 
+  test('MCP swing matches the slider live and after reload', async () => {
+    const client = new Client({ name: 'swing-control', version: '1.0.0' },
+      { versionNegotiation: { mode: { pin: '2026-07-28' } } });
+    await client.connect(new StreamableHTTPClientTransport(new URL('/mcp', baseUrl)));
+    const range = page1.locator('#swing');
+    const checkSwing = async (swing: number) => {
+      await expect(page1.locator('#swing + .swing-value')).toHaveText(`${swing}%`);
+      await expect(range).toHaveValue(String(swing));
+    };
+    try {
+      await page1.goto(`${baseUrl}/s/${sessionId}`);
+      await waitForCollaborationReady(page1);
+      for (const swing of [62.5, 0.1]) {
+        const result = await client.callTool({
+          name: 'edit_session', arguments: { session_id: sessionId, edit: { operation: 'set_swing', swing } },
+        });
+        expect(result.structuredContent).toMatchObject({ swing });
+        await checkSwing(swing);
+        await page1.reload();
+        await waitForCollaborationReady(page1);
+        await checkSwing(swing);
+      }
+      // The browser still authors whole percentages.
+      await range.press('ArrowUp');
+      await checkSwing(1);
+      await expect.poll(async () => {
+        const result = await client.callTool({ name: 'get_session', arguments: { session_id: sessionId } });
+        return result.structuredContent?.swing;
+      }).toBe(1);
+    } finally {
+      await client.close();
+    }
+  });
+
   test('pan reaches the engine after a local edit, remote sync, and reload', async ({ browserName }) => {
     test.skip(
       browserName === 'webkit',
