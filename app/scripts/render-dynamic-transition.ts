@@ -1,53 +1,86 @@
 /**
- * Render each MIDI velocity spanning a two-recording crossfade, including
- * the first unblended strike at either end. Shared by Node and browser runs.
- * Each output channel is one independent, simultaneous mono-folded strike.
+ * Render production sampler strikes on both sides of every layer boundary,
+ * including each unblended endpoint. Each stereo channel pair is one strike.
+ * The historical sax metrics are measured on the mono fold. Stereo RMS and
+ * channel peaks catch cancellations and overloads that a fold could hide.
  */
+import { ChokeGroupRegistry } from '../src/audio/choke-groups';
+import { SCHEDULER_BASE_MIDI_NOTE } from '../src/audio/constants';
 import { sampleCache } from '../src/audio/lru-sample-cache';
 import { resolveNoteDynamics } from '../src/audio/note-dynamics';
 import { nearestSampleNote } from '../src/audio/sample-selection';
-import { SampledInstrument, type InstrumentManifest } from '../src/audio/sampled-instrument';
-import { peakDbfs, rmsDb, spectralCentroidHz } from '../src/test/audio-measures';
+import { ManagedSampleVoice } from '../src/audio/sample-voice';
+import {
+  SampledInstrument, stableSelectionIndex, velocityVariantKey, type InstrumentManifest,
+} from '../src/audio/sampled-instrument';
+import { VELOCITY_FILTER_BYPASS_VELOCITY } from '../src/audio/velocity-sample-filter';
+import { spectralCentroidHz } from '../src/test/audio-measures';
 
 const HELD_SECONDS = .65;
 const ATTACK_SECONDS = .125;
+const CHANNEL_PAIRS = 16;
 
 interface Strike {
   velocity: number;
   rmsDb: number;
+  stereoRmsDb: number;
+  peakDbfs: number;
   attackDb: number;
-  bodyDb: number;
+  bodyDb: number | null;
   unityDb: number;
   unityPeakDbfs: number;
   centroidHz: number;
 }
 
-interface Row {
+interface Sweep {
   midi: number;
   root: number;
+  split: number | null;
+  variant: number;
+  lowerVariant: number;
+  upperVariant: number;
+  first: number;
+  ids: string[];
+}
+
+interface Row extends Omit<Sweep, 'first' | 'ids'> {
   correlation: number;
   levelRatio: number;
   points: Strike[];
 }
 
-function measure(pcm: Float32Array, velocity: number, rate: number): Strike {
+function measure(l: Float32Array, r: Float32Array, velocity: number, rate: number, percussion: boolean) {
   const attack = Math.round(rate * ATTACK_SECONDS);
   const gainDb = 20 * Math.log10(resolveNoteDynamics(velocity / 127).noteGain);
-  const level = rmsDb(pcm);
-  const result = {
+  const pcm = new Float32Array(l.length);
+  let total = 0, initial = 0, body = 0, stereo = 0, peak = 0;
+  for (let i = 0; i < l.length; i++) {
+    pcm[i] = (l[i] + r[i]) / 2;
+    const power = pcm[i] ** 2;
+    total += power;
+    if (i < attack) initial += power;
+    else body += power;
+    stereo += (l[i] ** 2 + r[i] ** 2) / 2;
+    peak = Math.max(peak, Math.abs(l[i]), Math.abs(r[i]));
+  }
+  const level = 10 * Math.log10(total / l.length);
+  // A short hi-hat can end before the sustained-note spectrum window.
+  const start = percussion ? 0 : .15;
+  const point: Strike = {
     velocity,
     rmsDb: level,
-    attackDb: rmsDb(pcm, { end: attack }),
-    bodyDb: rmsDb(pcm, { start: attack }),
+    stereoRmsDb: 10 * Math.log10(stereo / l.length),
+    attackDb: 10 * Math.log10(initial / attack),
+    bodyDb: body === 0 ? null : 10 * Math.log10(body / (l.length - attack)),
     unityDb: level - gainDb,
-    unityPeakDbfs: peakDbfs(pcm) - gainDb,
-    // An 80 ms sustained segment, outside the initial attack.
-    centroidHz: spectralCentroidHz(pcm.subarray(rate * .15, rate * .23), rate),
+    peakDbfs: 20 * Math.log10(peak),
+    unityPeakDbfs: 20 * Math.log10(peak) - gainDb,
+    centroidHz: spectralCentroidHz(pcm.subarray(rate * start, rate * (start + .08)), rate),
   };
-  if (!Object.values(result).every(Number.isFinite) || result.centroidHz <= 0) {
+  if (!Object.values(point).every(v => v === null || Number.isFinite(v)) || point.centroidHz <= 0) {
     throw new Error('Missing or invalid signal at velocity ' + velocity);
   }
-  return result;
+  return { pcm, point };
 }
 
 /** Zero-lag normalized inner product. Use aligned, production-trimmed PCM. */
@@ -63,51 +96,172 @@ function correlation(soft: Float32Array, loud: Float32Array): number {
   return dot / Math.sqrt(aa * bb);
 }
 
-/** Compare unblended endpoint measurements by root, independent of the current curve. */
+interface Layer {
+  min: number;
+  max: number;
+  key: string;
+  variants: number;
+}
+
+/**
+ * The production selector hashes the voice ID and a layer-specific suffix.
+ * Generate distinct IDs mapping to the same pair for the entire sweep. For
+ * powers of two, FNV's low bits are permuted by each suffix, so only the
+ * larger variant count is reachable. Otherwise require the full product.
+ */
+function variantPairs(midi: number, lower: Layer, upper: Layer, length: number) {
+  const a = lower.variants, b = upper.variants;
+  const required = lower === upper || ((a & (a - 1)) === 0 && (b & (b - 1)) === 0)
+    ? Math.max(a, b) : a * b;
+  const pairs = new Map<number, { lowerVariant: number; upperVariant: number; ids: string[] }>();
+  let full = 0;
+  for (let seed = 0; seed < 100_000 && full < required; seed++) {
+    const id = 'sweep-' + midi + '-' + lower.max + '-' + seed;
+    const lowerVariant = stableSelectionIndex(id + ':' + lower.key, a);
+    const upperVariant = stableSelectionIndex(id + ':' + upper.key, b);
+    const key = lowerVariant * b + upperVariant;
+    const pair = pairs.get(key) ?? { lowerVariant, upperVariant, ids: [] };
+    if (pair.ids.length >= length) continue;
+    pair.ids.push(id);
+    pairs.set(key, pair);
+    if (pair.ids.length === length) full++;
+  }
+  if (full !== required || pairs.size !== required) throw Error('Incomplete round-robin sweep at MIDI ' + midi);
+  return [...pairs.values()].sort((x, y) => x.lowerVariant - y.lowerVariant || x.upperVariant - y.upperVariant);
+}
+
+export function planDynamicTransitions(manifest: InstrumentManifest): Sweep[] {
+  const { playableRange, samples, velocityCrossfade: width = 0 } = manifest;
+  if (!playableRange || !Number.isInteger(playableRange.min) || !Number.isInteger(playableRange.max)
+      || playableRange.min < 0 || playableRange.max > 127 || playableRange.min > playableRange.max
+      || !Number.isFinite(width) || width < 0 || width > 32) {
+    throw new Error('Expected a playable range and a valid velocity crossfade');
+  }
+  const roots = [...new Set(samples.map(s => s.note))];
+  const plan: Sweep[] = [];
+  for (let midi = playableRange.min; midi <= playableRange.max; midi++) {
+    const root = nearestSampleNote(roots, midi);
+    if (root === undefined) throw Error('Missing root at MIDI ' + midi);
+    const layers = new Map<number, Layer>();
+    const group = samples.filter(s => s.note === root);
+    if (new Set(group.map(s => s.articulation ?? 'default')).size !== 1) throw Error('Expected one articulation per root');
+    for (const s of group) {
+      const min = s.velocityMin ?? 0, max = s.velocityMax ?? 127;
+      const key = velocityVariantKey(root, min, max, s.articulation ?? 'default', s.roundRobinGroup);
+      const layer = layers.get(min) ?? { min, max, key, variants: 0 };
+      if (key !== layer.key || (layer.variants && !s.roundRobinGroup)) throw Error('Ambiguous velocity layer at MIDI ' + midi);
+      layer.variants++;
+      layers.set(min, layer);
+    }
+    const zones = [...layers.values()].sort((a, b) => a.min - b.min);
+    if (zones[0].min > 1 || zones.at(-1)!.max !== 127) throw Error('Incomplete velocity map at MIDI ' + midi);
+    for (let i = 0; i < Math.max(1, zones.length - 1); i++) {
+      const lower = zones[i], upper = zones[i + 1] ?? lower;
+      const split = upper === lower ? null : lower.max;
+      // Single-layer notes have no crossfade. Exercise the sequencer's
+      // filter bypass step separately and mark it explicitly in the report.
+      const first = split === null ? VELOCITY_FILTER_BYPASS_VELOCITY - 1 : Math.floor(split + .5 - width / 2);
+      const last = split === null ? VELOCITY_FILTER_BYPASS_VELOCITY : Math.ceil(split + .5 + width / 2);
+      if (first < 1 || last > 127 || (split !== null && (upper.min !== split + 1 ||
+          (i > 0 && first < lower.min - .5 + width / 2) ||
+          (i + 2 < zones.length && last > upper.max + .5 - width / 2)))) {
+        throw Error('No isolated velocity endpoints at MIDI ' + midi);
+      }
+      variantPairs(midi, lower, upper, last - first + 1).forEach((pair, variant) => {
+        plan.push({ midi, root, split, first, variant, ...pair });
+      });
+    }
+  }
+  return plan;
+}
+
+/** Keep each split and take pairing separate on multilevel banks. */
 function describeVelocityBlend(rows: readonly Row[]) {
   const median = (values: number[]) => {
     values.sort((a, b) => a - b);
     return Number(((values[Math.floor((values.length - 1) / 2)] + values[Math.floor(values.length / 2)]) / 2).toFixed(3));
   };
-  return Object.fromEntries([...new Set(rows.map(r => r.root))].map(root => {
-    const group = rows.filter(r => r.root === root);
-    return [root, {
-      correlation: median(group.map(r => r.correlation)),
-      levelRatio: median(group.map(r => r.levelRatio)),
-    }];
-  }));
+  const simple = new Set(rows.filter(r => r.split !== null).map(r => r.split)).size === 1 && rows.every(r => r.variant === 0);
+  const groups = new Map<string, Row[]>();
+  for (const r of rows) {
+    if (r.split === null) continue;
+    const key = simple ? String(r.root) : [r.root, r.split, r.lowerVariant, r.upperVariant].join('/');
+    const group = groups.get(key) ?? [];
+    group.push(r);
+    groups.set(key, group);
+  }
+  return Object.fromEntries([...groups].map(([key, group]) => [key, {
+    correlation: median(group.map(r => r.correlation)),
+    levelRatio: median(group.map(r => r.levelRatio)),
+  }]));
 }
 
 export function summarizeDynamicTransitions(rows: readonly Row[]) {
   if (!rows.length) throw new Error('No velocity measurements');
-  const noteSteps = rows.slice(1).flatMap(({ points }, i) =>
-    points.flatMap(p => {
-      const neighbor = rows[i].points.find(n => n.velocity === p.velocity);
-      return neighbor ? [Math.abs(p.rmsDb - neighbor.rmsDb)] : [];
-    }));
-  const steps = rows.flatMap(({ midi, points }) => points.slice(1).map((next, i) => ({
-    midi,
-    rms: next.rmsDb - points[i].rmsDb,
-    attack: next.attackDb - points[i].attackDb,
-    body: next.bodyDb - points[i].bodyDb,
-    unity: next.unityDb - points[i].unityDb,
-    centroid: 100 * Math.abs(next.centroidHz / points[i].centroidHz - 1),
-  })));
+  const neighbors = new Map<string, Row>();
+  const signatures = new Map<string, number>();
+  const noteSteps: number[] = [];
+  for (const row of rows) {
+    // A shared endpoint can legitimately repeat at the same pitch. The
+    // same exact PCM statistics at a different pitch indicate a stale
+    // batch or a pitch-routing failure. Never score such a sweep.
+    for (const p of row.points) {
+      const signature = [p.rmsDb, p.stereoRmsDb, p.peakDbfs, p.centroidHz].join('/');
+      const prior = signatures.get(signature);
+      if (prior !== undefined && prior !== row.midi) {
+        throw new Error('Repeated PCM across MIDI ' + prior + ' and ' + row.midi);
+      }
+      signatures.set(signature, row.midi);
+    }
+    // A root can have fewer takes than its neighbors (steel drums MIDI 82).
+    // An ordinal position need not refer to the same lower/upper pair.
+    const key = [row.split, row.lowerVariant, row.upperVariant].join('/');
+    const previous = neighbors.get(key);
+    if (previous && previous.midi === row.midi - 1) {
+      for (const p of row.points) {
+        const neighbor = previous.points.find(n => n.velocity === p.velocity);
+        if (neighbor) noteSteps.push(Math.abs(p.rmsDb - neighbor.rmsDb));
+      }
+    }
+    neighbors.set(key, row);
+  }
+  const steps = rows.flatMap(({ midi, points }) => points.slice(1).map((next, i) => {
+    const prev = points[i];
+    return {
+      midi,
+      rms: next.rmsDb - prev.rmsDb,
+      stereo: next.stereoRmsDb - prev.stereoRmsDb,
+      attack: next.attackDb - prev.attackDb,
+      body: next.bodyDb === null || prev.bodyDb === null ? null : next.bodyDb - prev.bodyDb,
+      unity: next.unityDb - prev.unityDb,
+      centroid: 100 * Math.abs(next.centroidHz / prev.centroidHz - 1),
+    };
+  }));
+  const bodies = steps.flatMap(s => s.body === null ? [] : [s.body]);
+  const peaks = rows.flatMap(r => r.points.map(p => p.peakDbfs));
   const inversions = steps.filter(s => s.rms < 0);
   return {
-    notes: rows.length,
+    notes: new Set(rows.map(r => r.midi)).size,
+    sweeps: rows.length,
+    bypassSweeps: rows.filter(row => row.split === null).length,
     renders: rows.length + steps.length,
     invertedNotes: new Set(inversions.map(s => s.midi)).size,
     inversions: inversions.length,
+    stereoInversions: steps.filter(s => s.stereo < 0).length,
     minStepDb: Math.min(...steps.map(s => s.rms)),
+    minStereoStepDb: Math.min(...steps.map(s => s.stereo)),
     maxStepDb: Math.max(...steps.map(s => s.rms)),
+    maxStereoStepDb: Math.max(...steps.map(s => s.stereo)),
     maxAdjacentNoteStepDb: noteSteps.length ? Math.max(...noteSteps) : null,
     maxDipDb: Math.max(...rows.map(({ points }) =>
       Math.min(points[0].rmsDb, points.at(-1)!.rmsDb) - Math.min(...points.map(p => p.rmsDb)))),
     minAttackStepDb: Math.min(...steps.map(s => s.attack)),
-    minBodyStepDb: Math.min(...steps.map(s => s.body)),
+    silentBodySteps: steps.length - bodies.length,
+    minBodyStepDb: bodies.length ? Math.min(...bodies) : null,
     minUnityStepDb: Math.min(...steps.map(s => s.unity)),
     maxCentroidStepPct: Math.max(...steps.map(s => s.centroid)),
+    maxPeakDbfs: Math.max(...peaks),
+    overFullScale: peaks.filter(p => p > 0).length,
     maxUnityPeakDbfs: Math.max(...rows.flatMap(r => r.points.map(p => p.unityPeakDbfs))),
   };
 }
@@ -119,59 +273,74 @@ export async function renderDynamicTransitions(
   AudioOffline = OfflineAudioContext,
   baseUrl = '/instruments',
 ) {
-  const { id, playableRange, samples, velocityCrossfade: width } = manifest;
-  if (!playableRange || !Number.isInteger(playableRange.min) || !Number.isInteger(playableRange.max)
-      || playableRange.min < 0 || playableRange.max > 127 || playableRange.min > playableRange.max
-      || !width || !Number.isFinite(width) || width < 1 || width > 32) {
-    throw new Error('Expected a playable range and a positive velocity crossfade');
-  }
-  const roots = [...new Set(samples.map(s => s.note))];
-  const instrument = new SampledInstrument(id, baseUrl);
+  const { id, playbackNote, chokeGroup } = manifest;
+  const plan = planDynamicTransitions(manifest);
+  const registry = new ChokeGroupRegistry();
+  const instrument = new SampledInstrument(id, baseUrl, { chokeRegistry: registry });
   sampleCache.clear();
   const rows: Row[] = [];
   try {
-    for (let midi = playableRange.min; midi <= playableRange.max; midi++) {
-      const root = nearestSampleNote(roots, midi);
-      const layers = samples.filter(s => s.note === root).sort((a, b) => (a.velocityMin ?? 0) - (b.velocityMin ?? 0));
-      const split = layers[0]?.velocityMax;
-      if (root === undefined || layers.length !== 2 || split === undefined || layers[1].velocityMin !== split + 1
-          || layers.some(s => s.roundRobinGroup || (s.articulation ?? 'default') !== 'default')) {
-        throw new Error('Expected exactly two adjacent velocity layers at MIDI ' + midi);
+    const strikes = plan.flatMap(sweep => sweep.ids.map((voiceId, i) => ({
+      sweep, voiceId, velocity: sweep.first + i,
+    })));
+    let initial: Float32Array | undefined;
+    let points: Strike[] = [];
+    for (let start = 0; start < strikes.length; start += CHANNEL_PAIRS) {
+      const batch = strikes.slice(start, start + CHANNEL_PAIRS);
+      const context = new AudioOffline(batch.length * 2, Math.round(sampleRate * HELD_SECONDS), sampleRate);
+      instrument.initialize(context as unknown as AudioContext, context.destination);
+      if (!instrument.isReady() && (!await instrument.ensureLoaded() || await instrument.waitForBackgroundLoad() !== 'complete')) {
+        throw new Error('Incomplete sample set for ' + id);
       }
-      const first = Math.floor(split + .5 - width / 2);
-      const last = Math.ceil(split + .5 + width / 2);
-      if (first < 1 || last > 127) throw new Error('Cannot render both endpoints at MIDI ' + midi);
-      const channels: Float32Array[] = [];
-      // Stay under the Web Audio channel limit even at a width of 32.
-      for (let start = first; start <= last; start += 20) {
-        const count = Math.min(20, last + 1 - start);
-        const context = new AudioOffline(count, Math.round(sampleRate * HELD_SECONDS), sampleRate);
-        instrument.initialize(context as unknown as AudioContext, context.destination);
-        if (!instrument.isReady() && (!await instrument.ensureLoaded() || await instrument.waitForBackgroundLoad() !== 'complete')) {
-          throw new Error('Incomplete sample set for ' + id);
+      const merger = context.createChannelMerger(batch.length * 2);
+      merger.connect(context.destination);
+      for (const [i, { sweep, voiceId, velocity }] of batch.entries()) {
+        const dest = context.createGain();
+        dest.channelCountMode = 'explicit';
+        dest.channelCount = 2;
+        const split = context.createChannelSplitter(2);
+        dest.connect(split);
+        split.connect(merger, 0, i * 2);
+        split.connect(merger, 1, i * 2 + 1);
+        const { noteGain, midiVelocity } = resolveNoteDynamics(velocity / 127);
+        const midiNote = playbackNote === undefined ? sweep.midi : SCHEDULER_BASE_MIDI_NOTE + sweep.midi - playbackNote;
+        const voice = instrument.playVoice({
+          id: voiceId, midiNote, time: 0, duration: HELD_SECONDS,
+          volume: noteGain, velocity: midiVelocity, destination: dest, mode: 'loop',
+        });
+        if (!(voice instanceof ManagedSampleVoice) || voice.primarySource?.buffer?.sampleRate !== sampleRate) {
+          throw Error('Invalid source for MIDI ' + sweep.midi);
         }
-        const merger = context.createChannelMerger(count);
-        merger.connect(context.destination);
-        for (let i = 0; i < count; i++) {
-          const dest = context.createGain();
-          dest.connect(merger, 0, i);
-          const { noteGain, midiVelocity } = resolveNoteDynamics((start + i) / 127);
-          const voice = instrument.playNote(midi + '-' + midiVelocity, midi, 0, HELD_SECONDS, noteGain, midiVelocity, dest);
-          if (!voice || voice.buffer?.sampleRate !== sampleRate) throw new Error('Invalid source for MIDI ' + midi);
-        }
-        const rendered = await context.startRendering();
-        for (let i = 0; i < count; i++) channels.push(rendered.getChannelData(i));
+        // These are independent strikes, not a simultaneous hi-hat pattern.
+        if (chokeGroup) registry.remove(chokeGroup, voice);
       }
-      const points = channels.map((pcm, i) => measure(pcm, first + i, sampleRate));
-      rows.push({
-        midi, root, points,
-        correlation: correlation(channels[0], channels.at(-1)!),
-        levelRatio: 10 ** ((points.at(-1)!.unityDb - points[0].unityDb) / 20),
-      });
+      const rendered = await context.startRendering();
+      // In long WebKit sweeps a hot getChannelData callback could return a
+      // previous batch's samples. Read each pair into owned storage.
+      const left = new Float32Array(rendered.length);
+      const right = new Float32Array(rendered.length);
+      for (const [i, { sweep, velocity }] of batch.entries()) {
+        rendered.copyFromChannel(left, i * 2);
+        rendered.copyFromChannel(right, i * 2 + 1);
+        const { point, pcm } = measure(left, right, velocity, sampleRate, playbackNote !== undefined);
+        initial ??= pcm;
+        points.push(point);
+        if (points.length === sweep.ids.length) {
+          rows.push({
+            midi: sweep.midi, root: sweep.root, split: sweep.split, variant: sweep.variant,
+            lowerVariant: sweep.lowerVariant, upperVariant: sweep.upperVariant,
+            points, correlation: correlation(initial, pcm),
+            levelRatio: 10 ** ((point.unityDb - points[0].unityDb) / 20),
+          });
+          points = [];
+          initial = undefined;
+        }
+      }
     }
   } finally {
     instrument.dispose();
     sampleCache.clear();
   }
+  if (rows.length !== plan.length) throw Error('Incomplete sweep');
   return { instrumentId: id, sampleRate, rows, summary: summarizeDynamicTransitions(rows), velocityBlend: describeVelocityBlend(rows) };
 }

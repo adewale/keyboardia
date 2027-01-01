@@ -13,7 +13,7 @@
       "softMax": 55,
       "mapping": "Programs/modules/maps_green/ord.sfz",
       "mappingSha256": "738d3676ae77f9a12cab3736645b61d39b466306777b608a7108337ad073a1e0",
-      "manifestSha256": "65006bf458585f7a1cb95db3969fbcaec0a3cd4d4d695ed83562c8f70785f553",
+      "manifestSha256": "7e6f6a7c55a5c2bd7c3abd67e6b40abd9f59e794721c7ae262489e0bf4ca4e09",
       "retained": [
         {
           "note": 40,
@@ -203,7 +203,7 @@
       "license": "CC0-1.0",
       "licenseSha256": "36ffd9dc085d529a7e60e1276d73ae5a030b020313e6c5408593a6ae2af39673",
       "softMax": 75,
-      "manifestSha256": "15f7a755110a57ec196cfb2cb5e555eaf0075db4ac98253f60f2e813ba6a2a10",
+      "manifestSha256": "9cdb69fc3581b12af4c405d1d9a7af01ae0a5acfe1dd0d340e87dff5af698e44",
       "retained": [
         {
           "note": 36,
@@ -489,7 +489,7 @@
       "softMax": 60,
       "mapping": "growlybass_clean.sfz",
       "mappingSha256": "a912e7e142841e68f04fed16415f9294e5f8e8566cf6a442f9cd636deeeced25",
-      "manifestSha256": "439ff7a4ab16bef93b0f8e8786fd4886b7d93be41f03d4e5a39488f3a07be787",
+      "manifestSha256": "d596fd1c081759aaf88e900693b0174757bcda80808153d7c354c9dac8f6ff0b",
       "retained": [
         {
           "note": 32,

@@ -1,0 +1,85 @@
+/**
+ * npm run audit:velocity-bank -- [--check] [--bank-root DIR] [--output DIR] [--browser chromium|webkit] [ID ...]
+ * Measure all local banks by default. Use one output directory per run.
+ * Check the actual note gain and stereo pair. The stricter saxophone gate also
+ * tests the attack and sustained body independently of sequencer volume.
+ */
+import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { parseArgs } from 'node:util';
+import { measureDynamicTransitions, verifyVelocitySweep } from './sample-dynamic-transition';
+
+async function* nativeVelocityReports(banks: readonly { id: string; directory: string }[]) {
+  for (const { id, directory } of banks) {
+    for (const rate of [44100, 48000]) yield await measureDynamicTransitions(id, rate, directory);
+  }
+}
+
+type Report = Awaited<ReturnType<typeof measureDynamicTransitions>>;
+
+/** A three dB step doubles power in a single MIDI increment. Require both
+ * the mono fold and the unfurled stereo RMS to rise at every boundary.
+ * Short percussion can legitimately end before the body window starts. */
+export function checkVelocityBankReport(report: Report) {
+  const { instrumentId, sampleRate, summary } = report;
+  if (instrumentId === 'alto-sax') verifyVelocitySweep(report);
+  // On a single-layer bank, the same bypass velocities are available
+  // on every key. Check the change between neighboring keys as well.
+  if (summary.bypassSweeps === summary.sweeps && summary.notes > 1 &&
+      !(summary.maxAdjacentNoteStepDb !== null && summary.maxAdjacentNoteStepDb < 3)) {
+    throw new Error('Neighboring note step outside limits for ' + instrumentId + ' at ' + sampleRate + ' Hz');
+  }
+  if (!(summary.minStepDb > 0 && summary.minStereoStepDb > 0 &&
+      summary.maxStepDb < 3 && summary.maxStereoStepDb < 3 && summary.maxPeakDbfs < 0)) {
+    throw new Error('Velocity step or peak outside limits for ' + instrumentId + ' at ' +
+      sampleRate + ' Hz: ' + JSON.stringify(summary));
+  }
+}
+
+export async function measureVelocityBank(args: string[]) {
+  const { positionals, values } = parseArgs({
+    args, allowPositionals: true, options: {
+      'bank-root': { type: 'string', default: 'public/instruments' },
+      output: { type: 'string' },
+      browser: { type: 'string' },
+      check: { type: 'boolean' },
+    },
+  });
+  const { 'bank-root': root, browser, output } = values;
+  if (browser !== undefined && browser !== 'chromium' && browser !== 'webkit') {
+    throw new Error('Expected --browser chromium or --browser webkit');
+  }
+  const ids = positionals.length ? positionals : readdirSync(root, { withFileTypes: true })
+    .filter(entry => entry.isDirectory()).map(entry => entry.name).sort();
+  if (!ids.length || new Set(ids).size !== ids.length || ids.some(id => !/^[a-z0-9-]+$/.test(id))) {
+    throw new Error('Expected one or more distinct instrument IDs');
+  }
+  const banks = ids.map(id => ({ id, directory: join(root, id) }));
+  if (output) mkdirSync(output, { recursive: true });
+  const stream = browser
+    ? (await import('./browser-dynamic-transition')).browserVelocityReports(browser, banks)
+    : nativeVelocityReports(banks);
+  const reports = [];
+  const failures: string[] = [];
+  for await (const report of stream) {
+    const { instrumentId, sampleRate, summary } = report;
+    reports.push({ instrumentId, sampleRate, summary });
+    if (values.check) {
+      try {
+        checkVelocityBankReport(report);
+      } catch (error) {
+        failures.push(String(error));
+      }
+    }
+    if (output) writeFileSync(join(output, instrumentId + '-' + sampleRate + '.json'), JSON.stringify(report));
+  }
+  const result = { engine: browser ?? 'node', reports };
+  if (output) writeFileSync(join(output, 'summary.json'), JSON.stringify(result, null, 2) + '\n');
+  if (failures.length) throw Error(failures.join('\n'));
+  return result;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  console.log(JSON.stringify(await measureVelocityBank(process.argv.slice(2)), null, 2));
+}

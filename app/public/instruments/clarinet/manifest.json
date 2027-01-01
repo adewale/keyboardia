@@ -5,7 +5,7 @@
   "releaseTime": 0.4,
   "maxAdaptiveCodecDelay": 0.06,
   "gainDb": 4.415,
-  "velocityCrossfade": 8,
+  "velocityCrossfade": 9,
   "credits": {
     "source": "VSCO 2 Community Edition (Clarinet sustain)",
     "url": "https://github.com/sgossner/VSCO-2-CE/tree/52ceb8232052f43e60090dbdccc6eff7d0252ac2",
@@ -21,7 +21,7 @@
       "file": "50-1.m4a",
       "velocityMin": 0,
       "velocityMax": 55,
-      "gainDb": -2.676
+      "gainDb": -8.276
     },
     {
       "note": 50,
@@ -84,7 +84,7 @@
       "file": "62-1.m4a",
       "velocityMin": 0,
       "velocityMax": 55,
-      "gainDb": -6.626
+      "gainDb": -7.226
     },
     {
       "note": 62,
@@ -168,7 +168,7 @@
       "file": "77-1.m4a",
       "velocityMin": 0,
       "velocityMax": 55,
-      "gainDb": -2.199
+      "gainDb": -10.099
     },
     {
       "note": 77,
@@ -247,5 +247,6 @@
       "velocityMax": 127,
       "gainDb": -2.069
     }
-  ]
+  ],
+  "velocityBlend": "paired"
 }

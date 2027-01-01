@@ -225,5 +225,6 @@
       "gainDb": 0.966
     }
   ],
-  "velocityCrossfade": 4
+  "velocityCrossfade": 26,
+  "velocityBlend": "paired"
 }

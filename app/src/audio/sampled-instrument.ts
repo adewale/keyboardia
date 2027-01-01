@@ -22,6 +22,7 @@ import {
   selectRoundRobinVariant,
   selectVelocityGroupBlend,
   measureVelocityBlend,
+  pairedVelocityWeights,
   velocityBlendGain,
   type VelocityBlendCalibration,
   validatedLoop,
@@ -77,7 +78,7 @@ class BackgroundSampleLoadPreempted extends Error {
 }
 
 /** Stable FNV-1a selection so collaborators resolve the same RR layer. */
-function stableSelectionIndex(key: string, variantCount: number): number {
+export function stableSelectionIndex(key: string, variantCount: number): number {
   if (variantCount <= 1) return 0;
   let hash = 0x811c9dc5;
   for (let index = 0; index < key.length; index++) {
@@ -85,6 +86,13 @@ function stableSelectionIndex(key: string, variantCount: number): number {
     hash = Math.imul(hash, 0x01000193);
   }
   return (hash >>> 0) % variantCount;
+}
+
+// Shared with the velocity sweep so the same event selects the same takes.
+export function velocityVariantKey(
+  note: number, min: number, max: number, articulation: string, rrGroup?: string,
+): string {
+  return `${note}:${min}-${max}:${articulation}:${rrGroup ?? 'single'}`;
 }
 
 /**
@@ -243,8 +251,8 @@ export interface InstrumentManifest {
   maxAdaptiveCodecDelay?: number;
   /** Width in MIDI velocity units for adjacent layer blending. */
   velocityCrossfade?: number;
-  /** Optional gain compensation for two-recording velocity blends by sampled root. */
-  velocityBlend?: 'measured';
+  /** 'measured' for two mono takes, 'paired' for adjacent layers including tuned, stereo or RR takes. */
+  velocityBlend?: 'measured' | 'paired';
   /** Notes whose complete layer/RR sets must decode before playback is ready. */
   priorityNotes?: number[];
   /** Sample rate of the pinned decoded assets used to author frame metadata. */
@@ -304,7 +312,7 @@ interface LoadedSample {
   duration?: number;
   velocityMin: number;
   velocityMax: number;
-  blendCalibration?: VelocityBlendCalibration;
+  blendCalibration?: Map<LoadedSample, VelocityBlendCalibration>;
   loop: LoopSpec | null;
   gainDb: number;
   tuneCents: number;
@@ -592,11 +600,7 @@ export class SampledInstrument {
     const backgroundMappings = manifest.samples.filter(mapping => !priorityNotes.has(mapping.note));
     if (priorityMappings.length === 0) throw new Error('No mappings exist for the declared priority notes');
 
-    const priorityResults = await this.settleSampleLoads(priorityMappings, generation, true, (result, mapping) => {
-      if (generation !== this.lifecycleGeneration) return;
-      if (result.status === 'fulfilled') this.installLoadedSample(result.value);
-      else this.recordLoadFailure(mapping, result.reason, true);
-    });
+    const priorityResults = await this.settleSampleLoads(priorityMappings, generation, 'priority');
     if (generation !== this.lifecycleGeneration) return false;
 
     const priorityFailed = priorityResults.some(result => result.status === 'rejected');
@@ -609,7 +613,7 @@ export class SampledInstrument {
     return !priorityFailed;
   }
 
-  private installLoadedSample(sample: LoadedSample): void {
+  private installLoadedSample(sample: LoadedSample, windows?: Map<LoadedSample, Float32Array>): void {
     const existing = this.samples.get(sample.note) ?? [];
     const duplicate = existing.some(candidate =>
       candidate.file === sample.file
@@ -620,14 +624,21 @@ export class SampledInstrument {
       && candidate.articulation === sample.articulation
     );
     if (duplicate) return;
-    existing.push(sample);
-    if (this.manifest?.velocityBlend === 'measured' && existing.length === 2) {
-      const [a, b] = existing;
-      const [soft, loud] = a.velocityMin < b.velocityMin ? [a, b] : [b, a];
-      if (soft.velocityMax + 1 === loud.velocityMin && soft.tuneCents === loud.tuneCents) {
-        soft.blendCalibration = measureVelocityBlend(soft, loud);
+    // Progressive loads can finish in either order. Measure each adjacent
+    // pair once, retaining only the two scalars for the exact selected takes.
+    const mode = this.manifest?.velocityBlend;
+    if (mode === 'paired' || (mode === 'measured' && existing.length === 1)) {
+      const outputGain = dbToGain(sampledInstrumentOutputGainDb(this.instrumentId, this.manifest?.gainDb));
+      for (const other of existing) {
+        if (other.articulation !== sample.articulation) continue;
+        const [soft, loud] = other.velocityMin < sample.velocityMin ? [other, sample] : [sample, other];
+        if (soft.velocityMax + 1 !== loud.velocityMin) continue;
+        if (mode === 'measured' && soft.tuneCents !== loud.tuneCents) continue;
+        const pair = measureVelocityBlend(soft, loud, mode, outputGain, windows);
+        if (pair) (soft.blendCalibration ??= new Map()).set(loud, pair);
       }
     }
+    existing.push(sample);
     this.samples.set(sample.note, existing);
     if (sample.cacheKey) {
       for (let owner = 0; owner < this.cacheReferenceOwners; owner++) sampleCache.acquire(sample.cacheKey);
@@ -656,9 +667,11 @@ export class SampledInstrument {
   private async settleSampleLoads(
     mappings: readonly SampleMapping[],
     generation: number,
-    priority: boolean,
-    onSettled: (result: PromiseSettledResult<LoadedSample>, mapping: SampleMapping) => void,
+    batch: 'priority' | 'background' | 'retry',
   ): Promise<Array<{ status: 'fulfilled' } | { status: 'rejected'; reason: unknown }>> {
+    // Share aligned PCM only while this batch is loading. A completed
+    // instrument retains the calibration scalars, never these windows.
+    const windows = this.manifest?.velocityBlend === 'paired' ? new Map<LoadedSample, Float32Array>() : undefined;
     const results = new Array<{ status: 'fulfilled' } | { status: 'rejected'; reason: unknown }>(mappings.length);
     let cursor = 0;
     const worker = async (): Promise<void> => {
@@ -667,11 +680,11 @@ export class SampledInstrument {
         const index = cursor++;
         const mapping = mappings[index];
         try {
-          const value = await this.loadSingleSample(mapping, generation, priority);
-          onSettled({ status: 'fulfilled', value }, mapping);
+          const value = await this.loadSingleSample(mapping, generation, batch !== 'background');
+          if (generation === this.lifecycleGeneration) this.installLoadedSample(value, windows);
           results[index] = { status: 'fulfilled' };
         } catch (reason) {
-          onSettled({ status: 'rejected', reason }, mapping);
+          if (generation === this.lifecycleGeneration) this.recordLoadFailure(mapping, reason, batch === 'priority');
           results[index] = { status: 'rejected', reason };
         }
       }
@@ -685,11 +698,7 @@ export class SampledInstrument {
 
   /** Successful background decodes install as each request settles. */
   private async loadRemainingSamples(mappings: SampleMapping[], generation: number): Promise<void> {
-    await this.settleSampleLoads(mappings, generation, false, (result, mapping) => {
-      if (generation !== this.lifecycleGeneration) return;
-      if (result.status === 'fulfilled') this.installLoadedSample(result.value);
-      else this.recordLoadFailure(mapping, result.reason, false);
-    });
+    await this.settleSampleLoads(mappings, generation, 'background');
     if (generation !== this.lifecycleGeneration) return;
     this.loadState = this.loadFailures.length > 0 ? 'degraded' : 'complete';
     logger.audio.log(`[PROGRESSIVE] ${this.samples.size} note roots loaded; state=${this.loadState}`);
@@ -1173,8 +1182,17 @@ export class SampledInstrument {
       const effectiveVolume = volume
         * instrumentGain
         * dbToGain(sampleInfo.sample.gainDb)
-        * sampleInfo.weight;
-      source.connect(gainNode);
+        * Math.abs(sampleInfo.weight);
+      // AR/ADSR exponential ramps require positive peaks. Apply polarity
+      // separately and only on the quieter side of a cancelling blend.
+      if (sampleInfo.weight < 0) {
+        const polarity = this.audioContext.createGain();
+        polarity.gain.value = -1;
+        source.connect(polarity);
+        polarity.connect(gainNode);
+      } else {
+        source.connect(gainNode);
+      }
       gainNode.connect(voiceDestination);
       const playableDuration = (sampleInfo.sample.duration
         ?? Math.max(0, sampleInfo.sample.buffer.duration - (sampleInfo.sample.offset ?? 0)))
@@ -1265,16 +1283,13 @@ export class SampledInstrument {
       ? allLayers
       : allLayers.filter(layer => layer.articulation === articulation);
     const blend = selectVelocityGroupBlend(layers, velocity, this.manifest?.velocityCrossfade ?? 0);
-    const gain = blend.length === 2 && layers.length === 2
-      ? velocityBlendGain(blend[0].layers[0].blendCalibration, blend[1].weight)
-      : 1;
-    return blend.flatMap(group => {
+    const selected = blend.flatMap(group => {
       const rrGroup = group.layers[0]?.roundRobinGroup;
       const variants = rrGroup === undefined
         ? group.layers
         : group.layers.filter(layer => layer.roundRobinGroup === rrGroup);
       if (variants.length === 0) return [];
-      const key = `${nearestNote}:${variants[0].velocityMin}-${variants[0].velocityMax}:${articulation ?? 'default'}:${rrGroup ?? 'single'}`;
+      const key = velocityVariantKey(nearestNote, variants[0].velocityMin, variants[0].velocityMax, variants[0].articulation, rrGroup);
       const cursor = selectionKey === undefined
         ? (this.roundRobinCursors.get(key) ?? 0)
         : stableSelectionIndex(`${selectionKey}:${key}`, variants.length);
@@ -1285,8 +1300,20 @@ export class SampledInstrument {
       }
       const semitoneOffset = midiNote - nearestNote;
       const pitchRatio = Math.pow(2, semitoneOffset / 12 + sample.tuneCents / 1200);
-      return [{ sample, pitchRatio, weight: group.weight * gain }];
+      return [{ sample, pitchRatio, weight: group.weight }];
     });
+    if (selected.length === 2) {
+      const [soft, loud] = selected;
+      const pair = soft.sample.blendCalibration?.get(loud.sample);
+      if (pair && this.manifest?.velocityBlend === 'paired') {
+        [soft.weight, loud.weight] = pairedVelocityWeights(pair, loud.weight);
+      } else if (pair) {
+        const gain = velocityBlendGain(pair, loud.weight);
+        soft.weight *= gain;
+        loud.weight *= gain;
+      }
+    }
+    return selected;
   }
 
   /**
@@ -1334,11 +1361,7 @@ export class SampledInstrument {
     const generation = ++this.lifecycleGeneration;
     this.loadState = 'loading';
     this.loadFailures = this.loadFailures.filter(failure => !failedFiles.has(failure.file));
-    await this.settleSampleLoads(mappings, generation, true, (result, mapping) => {
-      if (generation !== this.lifecycleGeneration) return;
-      if (result.status === 'fulfilled') this.installLoadedSample(result.value);
-      else this.recordLoadFailure(mapping, result.reason, false);
-    });
+    await this.settleSampleLoads(mappings, generation, 'retry');
     if (generation !== this.lifecycleGeneration) return false;
     this.loadState = this.loadFailures.length > 0 ? 'degraded' : 'complete';
     this.isLoaded = this.samples.size > 0;

@@ -31,19 +31,23 @@
     },
     {
       "note": 46,
-      "file": "Bb2.wav"
+      "file": "Bb2.wav",
+      "tuneCents": 8.65
     },
     {
       "note": 49,
-      "file": "Db3.wav"
+      "file": "Db3.wav",
+      "tuneCents": 9.97
     },
     {
       "note": 52,
-      "file": "E3.wav"
+      "file": "E3.wav",
+      "tuneCents": 8.36
     },
     {
       "note": 55,
-      "file": "G3.wav"
+      "file": "G3.wav",
+      "tuneCents": 6.37
     },
     {
       "note": 58,
@@ -73,13 +77,13 @@
     {
       "note": 74,
       "file": "D5.wav",
-      "gainDb": 1.421,
+      "gainDb": 2.971,
       "tuneCents": 13.5
     },
     {
       "note": 77,
       "file": "F5.wav",
-      "gainDb": -2.412,
+      "gainDb": -3.712,
       "tuneCents": 11.98
     },
     {

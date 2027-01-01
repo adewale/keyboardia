@@ -5,7 +5,7 @@
   "releaseTime": 0.4,
   "maxAdaptiveCodecDelay": 0.06,
   "gainDb": 1.933,
-  "velocityCrossfade": 8,
+  "velocityCrossfade": 24,
   "credits": {
     "source": "VSCO 2 Community Edition (Flute non-vibrato sustain)",
     "url": "https://github.com/sgossner/VSCO-2-CE/tree/52ceb8232052f43e60090dbdccc6eff7d0252ac2",
@@ -21,7 +21,7 @@
       "file": "60-1.m4a",
       "velocityMin": 0,
       "velocityMax": 76,
-      "gainDb": -6.352
+      "gainDb": -6.952
     },
     {
       "note": 60,
@@ -133,7 +133,7 @@
       "file": "93-1.m4a",
       "velocityMin": 0,
       "velocityMax": 76,
-      "gainDb": -5.946
+      "gainDb": -8.646
     },
     {
       "note": 93,
@@ -147,5 +147,6 @@
       "file": "96-1.m4a",
       "gainDb": -2.271
     }
-  ]
+  ],
+  "velocityBlend": "paired"
 }

@@ -1,5 +1,6 @@
 import { OfflineAudioContext, type AudioBuffer } from 'node-web-audio-api';
 import { midiToFrequency } from '../src/audio/instrument-ranges';
+import { analyzeWindExpression } from './wind-expression';
 import { observeBass } from './matrix-pitch-evidence';
 import { estimateAbsolutePitch, estimatePitch, estimateSourcePitch, mixToMono } from './sample-quality-core';
 import { limitBassCorrection, limitCorrection, trackRoot } from './sample-tuning-spectrum';
@@ -47,7 +48,7 @@ export async function renderCorrection(original: AudioBuffer, cents: number) {
 
 // Derive the correction at 44.1 kHz. Replay those exact cents at 48 kHz,
 // where the decoder, observation boundaries and FFT bins can all differ.
-export async function checkTuning(source: Source, prior: number, exchanged: boolean) {
+export async function checkTuning(source: Source, prior: number, exchanged: boolean, expressive = false) {
   const { original, note, id } = source;
   const rate = original.sampleRate;
   const pcm = mixToMono(original);
@@ -57,7 +58,7 @@ export async function checkTuning(source: Source, prior: number, exchanged: bool
   // For a settling strike, the native pitch describes the sustain. A
   // separately measured sharp attack can still merit a correction, provided
   // the same shift improves the sustain and every other observation too.
-  const inRange = !prior && !exchanged && Math.abs(first) <= 10;
+  const inRange = !prior && !exchanged && !expressive && Math.abs(first) <= 10;
   if (inRange && native.method !== 'modal-settling') return { rejection: 'within tolerance' };
   const before = trackRoot(pcm, rate, note);
   if (inRange && before && Math.abs(before[0].cents) <= 10) return { rejection: 'within tolerance' };
@@ -86,8 +87,20 @@ export async function checkTuning(source: Source, prior: number, exchanged: bool
     if (id === 'finger-bass' && Math.abs(actual) > 10) return true;
     return Math.abs(actual) >= Math.abs(peak.cents) || Math.abs(actual - peak.cents - applied) > 1;
   })) return { rejection: 'rendered partial failed independent verification' };
+  // A finer adjustment also needs agreement across the entire held note,
+  // independently of the two onset observations and three spectral windows.
+  let median;
+  if (expressive) {
+    if (Math.abs(applied) < 5) return { rejection: 'adjustment below five cents' };
+    const from = analyzeWindExpression(pcm, rate, note).pitchMedianCents;
+    const to = analyzeWindExpression(rendered, rate, note).pitchMedianCents;
+    if (from === null || to === null || !(Math.abs(from) >= 5 && Math.abs(to) < 5)) {
+      return { rejection: 'sustained median did not move from outside to inside five cents' };
+    }
+    median = { from, to };
+  }
   return {
-    rate, method: native.method, first, second, correction: applied, result: measured.first, control: measured.second, before, after,
+    median, rate, method: native.method, first, second, correction: applied, result: measured.first, control: measured.second, before, after,
   };
 }
 

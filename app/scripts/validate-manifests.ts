@@ -100,7 +100,7 @@ interface Manifest {
   maxAdaptiveCodecDelay?: number;
   unpitched?: boolean;
   velocityCrossfade?: number;
-  velocityBlend?: 'measured';
+  velocityBlend?: 'measured' | 'paired';
   priorityNotes?: number[];
 }
 
@@ -527,7 +527,19 @@ function validateManifest(
     });
   }
 
-  if (manifest.velocityBlend !== undefined) {
+  if (manifest.velocityBlend === 'paired') {
+    // The velocity coverage check above verifies contiguous layers and
+    // round-robin groups. A bank can contain single-layer roots as well.
+    if (!manifest.velocityCrossfade || manifest.sprite ||
+        !manifest.samples.some(s => (s.velocityMin ?? 0) > 0) ||
+        manifest.samples.some(s => s.loop || s.endOffset !== undefined)) {
+      errors.push({
+        type: 'critical',
+        code: 'INVALID_VELOCITY_BLEND',
+        message: 'Paired velocity blending requires a crossfade and adjacent unlooped individual layers',
+      });
+    }
+  } else if (manifest.velocityBlend !== undefined) {
     const roots = new Set(manifest.samples?.map(s => s.note));
     if (manifest.velocityBlend !== 'measured' || !manifest.velocityCrossfade || manifest.sprite ||
         [...roots].some(root => {

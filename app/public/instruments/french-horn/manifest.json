@@ -5,7 +5,7 @@
   "releaseTime": 0.6,
   "maxAdaptiveCodecDelay": 0.06,
   "gainDb": 7.25,
-  "velocityCrossfade": 8,
+  "velocityCrossfade": 18,
   "credits": {
     "source": "VSCO 2 Community Edition (F Horn Sustain)",
     "url": "https://github.com/sgossner/VSCO-2-CE",
@@ -133,5 +133,6 @@
       "file": "F5-soft.m4a",
       "gainDb": -0.988
     }
-  ]
+  ],
+  "velocityBlend": "paired"
 }

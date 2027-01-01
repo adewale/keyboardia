@@ -55,7 +55,8 @@
       "file": "E3.mp3",
       "velocityMin": 56,
       "velocityMax": 127,
-      "gainDb": 1.505
+      "gainDb": 1.505,
+      "tuneCents": -8.42
     },
     {
       "note": 58,
@@ -111,7 +112,8 @@
       "file": "E5.mp3",
       "velocityMin": 56,
       "velocityMax": 127,
-      "gainDb": 1.505
+      "gainDb": 1.505,
+      "tuneCents": 6.95
     },
     {
       "note": 80,
@@ -128,5 +130,6 @@
       "gainDb": -0.771
     }
   ],
-  "velocityCrossfade": 4
+  "velocityCrossfade": 22,
+  "velocityBlend": "paired"
 }

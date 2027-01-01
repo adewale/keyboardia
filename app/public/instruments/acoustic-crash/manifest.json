@@ -125,5 +125,7 @@
       "roundRobinGroup": "crash-49-86-127",
       "roundRobinIndex": 3
     }
-  ]
+  ],
+  "velocityCrossfade": 8,
+  "velocityBlend": "paired"
 }

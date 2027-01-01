@@ -1,0 +1,346 @@
+{
+  "version": 1,
+  "sourceCommit": "83caf6db0f26f15b5a4a5568ef613113252f7ec5",
+  "perceptualPreferenceClaimed": false,
+  "instruments": [
+    {
+      "id": "acoustic-crash",
+      "baseManifestSha256": "8d41e7fc6a550c26f504ff0fe0fa7e8686eb5c307e59972834c51a0bc094c19d",
+      "manifestSha256": "19faaacd28a50f40ea27bc7d554335d1782d439b78ddc991ff6463316c0d22ee",
+      "previousWidth": null,
+      "width": 8,
+      "gains": []
+    },
+    {
+      "id": "acoustic-guitar",
+      "baseManifestSha256": "61d7d1672bdb4b36286f60cd6ebb44df341cddba64af85b9c7626c14c5c66744",
+      "manifestSha256": "bcb59fc3914ab6ec5d65c42595c26a0a52da9de20b43ecf295851ae07b4a8b02",
+      "previousWidth": null,
+      "width": null,
+      "gains": [
+        {
+          "file": "D5.wav",
+          "note": 74,
+          "velocityMin": 0,
+          "previousGainDb": 1.421,
+          "gainDb": 2.971
+        },
+        {
+          "file": "F5.wav",
+          "note": 77,
+          "velocityMin": 0,
+          "previousGainDb": -2.412,
+          "gainDb": -3.712
+        }
+      ]
+    },
+    {
+      "id": "acoustic-hihat-closed",
+      "baseManifestSha256": "a96189f8d2eb6f84712ba9c3e77410dde7422c23dc28d195aaaedf44bbccd052",
+      "manifestSha256": "dc5ce28756761f376586728efa2ccc1984b58f3d19526e8f856f5c93b7d3d7b0",
+      "previousWidth": null,
+      "width": 10,
+      "gains": []
+    },
+    {
+      "id": "acoustic-hihat-open",
+      "baseManifestSha256": "79346d0b95f2b90c8c3b28f94d96a73344336c679f99a5ebc4efe4a2b5687f8b",
+      "manifestSha256": "fe71a8d7f557a18701e1a25fc93cda5ae97a2fd8d3294feb23750f034f86b3d0",
+      "previousWidth": null,
+      "width": 10,
+      "gains": []
+    },
+    {
+      "id": "acoustic-kick",
+      "baseManifestSha256": "2b087da28794187b74929abc77a127145a68abcabd92a67155c76c6dd5a103e9",
+      "manifestSha256": "074287782bb2bd8e04fa891f243b8ab9875a881c52af7cec0f52f50908d6ebc0",
+      "previousWidth": null,
+      "width": 10,
+      "gains": []
+    },
+    {
+      "id": "acoustic-ride",
+      "baseManifestSha256": "fa5ee5dba58f2a5cbaa70248ded5e10d41a43c82ae5dee3f2219cbccd0370d76",
+      "manifestSha256": "33bfd65ac3fed43a0ed9732e3c0baaccf0bae75b8f52e7768bc241052903d5a4",
+      "previousWidth": null,
+      "width": 8,
+      "gains": []
+    },
+    {
+      "id": "acoustic-snare",
+      "baseManifestSha256": "02e559c0a7d52e5865f32f2cfc5c6295e396cb643b1cc607de2194244a8a99aa",
+      "manifestSha256": "a7923926eaa45959db9fde3e9e3b01c5e37ab127238a7df68637ef098932ee5b",
+      "previousWidth": null,
+      "width": 10,
+      "gains": []
+    },
+    {
+      "id": "brushes-snare",
+      "baseManifestSha256": "91d6d3cac09cd20c1722eacab21b8e3947f771fe51a3b79f10b27462d059aa62",
+      "manifestSha256": "86b3fa0e17a822e519f9ed17f1f7b8b09eb70c2e86bff740b4f2f17c53ee1571",
+      "previousWidth": null,
+      "width": 20,
+      "gains": []
+    },
+    {
+      "id": "clarinet",
+      "baseManifestSha256": "6b1f78cdb042a85f2329ce841f5726c1f3889e5e31a7fdf7cae3595a7e8c52b6",
+      "manifestSha256": "916c8e9ee08b503aaae9c8c340819baa4ea85e00b239f8d976278f0cb39bdb57",
+      "previousWidth": 8,
+      "width": 9,
+      "gains": [
+        {
+          "file": "50-1.m4a",
+          "note": 50,
+          "velocityMin": 0,
+          "previousGainDb": -2.676,
+          "gainDb": -8.276
+        },
+        {
+          "file": "62-1.m4a",
+          "note": 62,
+          "velocityMin": 0,
+          "previousGainDb": -6.626,
+          "gainDb": -7.226
+        },
+        {
+          "file": "77-1.m4a",
+          "note": 77,
+          "velocityMin": 0,
+          "previousGainDb": -2.199,
+          "gainDb": -10.099
+        }
+      ]
+    },
+    {
+      "id": "clean-guitar",
+      "baseManifestSha256": "65006bf458585f7a1cb95db3969fbcaec0a3cd4d4d695ed83562c8f70785f553",
+      "manifestSha256": "7e6f6a7c55a5c2bd7c3abd67e6b40abd9f59e794721c7ae262489e0bf4ca4e09",
+      "previousWidth": 4,
+      "width": 22,
+      "gains": []
+    },
+    {
+      "id": "finger-bass",
+      "baseManifestSha256": "3c7965468b24c0d7791516c403f10b921884c9cf933cc2f54bfa3911f79617d0",
+      "manifestSha256": "e304a0e1ddf553fc09f30671110269679ce72f6f85232604c6868f08c6f1f4d5",
+      "previousWidth": 4,
+      "width": 10,
+      "gains": []
+    },
+    {
+      "id": "flute",
+      "baseManifestSha256": "8067baa92883dde3dfc044077d349e4c8c32e9ecdd651adf6ce56d21c28c2bd6",
+      "manifestSha256": "3f796cfe71272d183119cb8ac67f23842123d2dc4b4d48f69c88a6b8256d52a0",
+      "previousWidth": 8,
+      "width": 24,
+      "gains": [
+        {
+          "file": "60-1.m4a",
+          "note": 60,
+          "velocityMin": 0,
+          "previousGainDb": -6.352,
+          "gainDb": -6.952
+        },
+        {
+          "file": "93-1.m4a",
+          "note": 93,
+          "velocityMin": 0,
+          "previousGainDb": -5.946,
+          "gainDb": -8.646
+        }
+      ]
+    },
+    {
+      "id": "french-horn",
+      "baseManifestSha256": "ed91120643337b0f1db4cae4845a98843e21514d03fc139b1640dd14c3e16fd4",
+      "manifestSha256": "e95e27a136fc9ef9aa07e8f87b6143afa814d280b219e076d440f92a18a566c1",
+      "previousWidth": 8,
+      "width": 18,
+      "gains": []
+    },
+    {
+      "id": "harp",
+      "baseManifestSha256": "8f020979cd6f3be6e1a5ddd8451030f287d26bc96114de381d3b3b8255efb7a2",
+      "manifestSha256": "ed1f3f110220fcefe4be47a3b66bf321db8a03d567e6f83ae9b979d318268bee",
+      "previousWidth": null,
+      "width": null,
+      "gains": [
+        {
+          "file": "38-1.m4a",
+          "note": 38,
+          "velocityMin": 0,
+          "previousGainDb": 1.763,
+          "gainDb": -0.687
+        }
+      ]
+    },
+    {
+      "id": "kalimba",
+      "baseManifestSha256": "4f4ac68b7bd605915eb4bf324aed9a2e4d71318c4c46f0a4d114e242b7d5d9bf",
+      "manifestSha256": "9fd0b3bc1103d0bb943e9913120d1cfd479c2e22804099ee23557b29377ea636",
+      "previousWidth": null,
+      "width": null,
+      "gains": [
+        {
+          "file": "Cs4.mp3",
+          "note": 61,
+          "velocityMin": 0,
+          "previousGainDb": -0.005,
+          "gainDb": -0.305
+        },
+        {
+          "file": "Ds4.mp3",
+          "note": 63,
+          "velocityMin": 0,
+          "previousGainDb": null,
+          "gainDb": -2.65
+        },
+        {
+          "file": "Fs5.mp3",
+          "note": 78,
+          "velocityMin": 0,
+          "previousGainDb": null,
+          "gainDb": -1.45
+        },
+        {
+          "file": "A5.mp3",
+          "note": 81,
+          "velocityMin": 0,
+          "previousGainDb": 0.101,
+          "gainDb": 1.151
+        }
+      ]
+    },
+    {
+      "id": "marimba",
+      "baseManifestSha256": "f29bfdf8134fda058ac1f0bf29fcc139cb1197bcc156f695150d63202ecdda72",
+      "manifestSha256": "fb0c0bfc53c76a20cec227f9ec7a66179c003298987ac95ff2acab35a62aefe8",
+      "previousWidth": 8,
+      "width": 14,
+      "gains": [
+        {
+          "file": "G3-pp.mp3",
+          "note": 55,
+          "velocityMin": 0,
+          "previousGainDb": null,
+          "gainDb": -1.8
+        }
+      ]
+    },
+    {
+      "id": "piano",
+      "baseManifestSha256": "94862e42877a98f07f75db3a209f90444d0d81b83054dcbbc42c34a863eef7c4",
+      "manifestSha256": "b60627022a5ff6dc71e33c5ef0f9567e37e9db83c87c8f87effd24aea91b11ab",
+      "previousWidth": 8,
+      "width": 20,
+      "gains": []
+    },
+    {
+      "id": "slap-bass",
+      "baseManifestSha256": "439ff7a4ab16bef93b0f8e8786fd4886b7d93be41f03d4e5a39488f3a07be787",
+      "manifestSha256": "d596fd1c081759aaf88e900693b0174757bcda80808153d7c354c9dac8f6ff0b",
+      "previousWidth": 4,
+      "width": 24,
+      "gains": []
+    },
+    {
+      "id": "steel-drums",
+      "baseManifestSha256": "1e645c6fda788b9fb37b4f2e39774927fa4292575fb269453fd5290c25c95c49",
+      "manifestSha256": "2aff37cfd5651c9f68fda2528927317d9a4f6ae3950bfcac145bd48b70f9a98d",
+      "previousWidth": 4,
+      "width": 14,
+      "gains": []
+    },
+    {
+      "id": "string-section",
+      "baseManifestSha256": "15f7a755110a57ec196cfb2cb5e555eaf0075db4ac98253f60f2e813ba6a2a10",
+      "manifestSha256": "9cdb69fc3581b12af4c405d1d9a7af01ae0a5acfe1dd0d340e87dff5af698e44",
+      "previousWidth": 4,
+      "width": 26,
+      "gains": []
+    },
+    {
+      "id": "vibraphone",
+      "baseManifestSha256": "07560b7cdc15e5eca91a83042edd9aeb3f178468f90d81c96d4ee5945cee7f42",
+      "manifestSha256": "08a75395937a4712e47135411231f301fde05e8add306801a5bf5f43627827dd",
+      "previousWidth": 8,
+      "width": 20,
+      "gains": []
+    }
+  ],
+  "tuning": [
+    {
+      "id": "acoustic-guitar",
+      "file": "Bb2.wav",
+      "note": 46,
+      "cents": 8.65
+    },
+    {
+      "id": "acoustic-guitar",
+      "file": "Db3.wav",
+      "note": 49,
+      "cents": 9.97
+    },
+    {
+      "id": "acoustic-guitar",
+      "file": "E3.wav",
+      "note": 52,
+      "cents": 8.36
+    },
+    {
+      "id": "acoustic-guitar",
+      "file": "G3.wav",
+      "note": 55,
+      "cents": 6.37
+    },
+    {
+      "id": "clean-guitar",
+      "file": "E3.mp3",
+      "note": 52,
+      "cents": -8.42
+    },
+    {
+      "id": "clean-guitar",
+      "file": "E5.mp3",
+      "note": 76,
+      "cents": 6.95
+    },
+    {
+      "id": "finger-bass",
+      "file": "source-0087.m4a",
+      "note": 36,
+      "cents": 10.29
+    },
+    {
+      "id": "finger-bass",
+      "file": "source-0145.m4a",
+      "note": 39,
+      "cents": 6.38
+    },
+    {
+      "id": "finger-bass",
+      "file": "source-0146.m4a",
+      "note": 39,
+      "cents": 7.34
+    },
+    {
+      "id": "finger-bass",
+      "file": "source-0054.m4a",
+      "note": 57,
+      "cents": 9.52
+    },
+    {
+      "id": "finger-bass",
+      "file": "source-0053.m4a",
+      "note": 57,
+      "cents": 9.06
+    },
+    {
+      "id": "finger-bass",
+      "file": "source-0050.m4a",
+      "note": 57,
+      "cents": 5.02
+    }
+  ]
+}

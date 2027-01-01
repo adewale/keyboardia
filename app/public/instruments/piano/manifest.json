@@ -3,7 +3,7 @@
   "name": "Grand Piano",
   "type": "sampled",
   "releaseTime": 0.5,
-  "velocityCrossfade": 8,
+  "velocityCrossfade": 20,
   "playableRange": {
     "min": 30,
     "max": 78
@@ -211,5 +211,6 @@
       "velocityMax": 127,
       "gainDb": 1.67
     }
-  ]
+  ],
+  "velocityBlend": "paired"
 }

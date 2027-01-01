@@ -269,7 +269,7 @@ the harmonic peaks. The residual includes noise and pitch estimation error.
 A null measurement indicates insufficient evidence. These measures cannot
 establish listener preference.
 
-The velocity sweep accepts two adjacent layers per key and an optional bank
+The velocity sweep tests each adjacent pair of layers and accepts a local bank
 directory after the instrument ID. It plays every note across the transition
 through the production sampler at 44.1 and 48 kHz. The browser command uses
 Chromium and WebKit. With `--check`, the commands require increasing RMS over
@@ -278,7 +278,7 @@ after removing the sequencer gain. They reject clipping, velocity steps of
 1 dB or more and neighboring-key steps of 3 dB or more. Omit `--check` for
 diagnostic reports on a failing bank.
 
-Only banks declaring `velocityBlend: "measured"` opt in. The player measures
+For `velocityBlend: "measured"`, the player measures
 the relative level and correlation of each mono pair once after decoding and
 onset compensation. Some decoders expose the same mono signal on two channels.
 The gain adjustment is common to both components and capped at 2×. True stereo,
@@ -293,3 +293,65 @@ full verifier still requires the complete matrix.
 npm run audit:instrument-quality:matrix:capture -- --instrument sampled:alto-sax
 npm run audit:instrument-quality:matrix:verify -- --instrument sampled:alto-sax
 ```
+
+### Catalog-wide expression checks
+
+Run from `app/` with the native audio dependencies and local Playwright
+browsers installed. Use distinct output directories so every rate and engine
+keeps its own per-strike measurements.
+
+```sh
+npm run --silent audit:velocity-bank -- --check --output /tmp/velocity-native
+npm run --silent audit:velocity-bank -- --check --browser chromium --output /tmp/velocity-chromium
+npm run --silent audit:velocity-bank -- --check --browser webkit --output /tmp/velocity-webkit
+npm run --silent audit:wind-matrix -- --recordings > pitched-recordings.json
+node --import tsx scripts/verify-sampled-tuning.ts --verify
+```
+
+Append instrument IDs to restrict a run. For an older or proposed bank use
+`--bank-root /path/to/public/instruments`. The velocity audit covers every
+playable MIDI key, every layer boundary with both endpoints, and each pair of
+takes reachable by the sequencer's deterministic voice IDs. Holding the takes
+constant across a sweep separates changes in playing strength from a change
+of recording. Keys with one layer exercise the filter bypass at 89 and 90.
+
+The catalog check requires each increment in note strength to raise both
+stereo and mono RMS by less than 3 dB over the first 650 ms. Neither channel
+may reach full scale at the played velocity. A 3 dB jump would nearly double
+power. On single-layer banks the same 3 dB limit applies to neighboring
+keys at the filter bypass. Use the per-strike rows for the 125 ms attack, remaining body, gain
+removed, spectral centroid and neighboring pitches. A short cymbal tail can
+be silent. Distinct articulations can redistribute energy between the attack
+and decay. The separate saxophone requirements above still apply to sax.
+
+For `velocityBlend: "paired"`, the player measures the decoded mono fold of
+each adjacent pair at its root after onset, tuning and gain corrections.
+Short takes include silence through 650 ms. The louder take enters gradually
+and a common factor targets a straight line in dB. For strongly cancelling
+pairs (correlation below −0.5) the quieter contribution changes polarity
+during the blend. The two standalone endpoints keep their original polarity.
+Very weak or unusable pairs fall back to the linear mix. Calibration uses
+the current decoder and never changes a sample file.
+
+`remediation-receipts/expression.json` records the changed widths, trims
+and tuning. The curation verifier reverses the changes and checks the old
+manifest hashes. To search for additional fine tuning candidates use
+`node --import tsx scripts/verify-sampled-tuning.ts --expression`. A candidate
+must improve two pitch observations and three spectral windows, and move
+the median held pitch from at least five cents off to within five cents at
+both sample rates. This search is read-only.
+
+For the complete catalog including synthesized sounds, start from a clean
+commit and use the unscoped matrix.
+
+```sh
+npm run audit:instrument-quality:matrix:capture
+npm run audit:instrument-quality:matrix:verify
+npm run --silent audit:wind-matrix > expression.json
+```
+
+The last step reads the verified PCM sidecars and measures single-note gates
+only. Percussion, noise and complex spectra retain envelope and brightness
+diagnostics. Their periodicities are unsuitable for automatic retuning.
+Multi-note cases keep the matrix's own checks. Missing or ambiguous pitch
+observations remain explicit in the report.

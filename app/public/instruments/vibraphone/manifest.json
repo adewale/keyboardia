@@ -4,7 +4,7 @@
   "type": "sampled",
   "releaseTime": 1,
   "gainDb": -2.75,
-  "velocityCrossfade": 8,
+  "velocityCrossfade": 20,
   "playableRange": {
     "min": 47,
     "max": 94
@@ -180,5 +180,6 @@
       "velocityMax": 127,
       "gainDb": 0.78
     }
-  ]
+  ],
+  "velocityBlend": "paired"
 }

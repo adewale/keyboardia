@@ -7,8 +7,10 @@ import modeled from '../sample-pipeline/remediation-receipts/modeled-roots.json'
 import dynamics from '../sample-pipeline/remediation-receipts/recorded-dynamics.json';
 import piano from '../sample-pipeline/piano-roots.json';
 import { sha256File } from './sample-quality-baseline-core';
+import { beforeExpression, verifyExpressionCalibration } from './expression-calibration';
 
 export function beforeCoverage(id: string, manifestSha256: string): string {
+  manifestSha256 = beforeExpression(id, manifestSha256);
   const entry = id === sax.id ? sax : coverage.instruments.find(i => i.id === id);
   if (!entry) return manifestSha256;
   assert.equal(entry.manifestSha256, manifestSha256, id + ': unrecorded coverage change');
@@ -25,6 +27,7 @@ export function coverageAdditions(id: string) {
 /** Bind both sides of the coverage change independently of older calibration,
  * curation, and listening decisions. No added file can stand in for a donor. */
 export function verifyModeledRoots(): void {
+  verifyExpressionCalibration();
   assert(coverage.version === 1 && coverage.sourceCommit === '2b8814698d4155f818c2c5e3792d341b5cc4cec9');
   assert(modeled.version === 1 && modeled.sourceCommit === coverage.sourceCommit);
   assert(dynamics.version === 1 && dynamics.sourceCommit === coverage.sourceCommit);

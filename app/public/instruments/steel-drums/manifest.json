@@ -8,7 +8,7 @@
     "max": 87
   },
   "gainDb": 4.75,
-  "velocityCrossfade": 4,
+  "velocityCrossfade": 14,
   "credits": {
     "source": "jSteelDrum v2 by Jack Learman (hand-made Trinidad steel pan)",
     "url": "https://github.com/sfzinstruments/jlearman.SteelDrum",
@@ -2583,5 +2583,6 @@
       "roundRobinGroup": "sustain-57-113-127",
       "roundRobinIndex": 1
     }
-  ]
+  ],
+  "velocityBlend": "paired"
 }

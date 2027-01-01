@@ -4,7 +4,7 @@
   "type": "sampled",
   "releaseTime": 0.8,
   "gainDb": 4.25,
-  "velocityCrossfade": 8,
+  "velocityCrossfade": 14,
   "credits": {
     "source": "Versilian Community Sample Library (VCSL)",
     "url": "https://github.com/sgossner/VCSL",
@@ -80,7 +80,8 @@
       "note": 55,
       "file": "G3-pp.mp3",
       "velocityMin": 0,
-      "velocityMax": 50
+      "velocityMax": 50,
+      "gainDb": -1.8
     },
     {
       "note": 55,
@@ -278,5 +279,6 @@
       "velocityMax": 127,
       "gainDb": 1.961
     }
-  ]
+  ],
+  "velocityBlend": "paired"
 }

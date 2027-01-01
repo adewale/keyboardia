@@ -33,7 +33,7 @@ interface LoadOptions {
   chokeRegistry?: ChokeGroupRegistry;
 }
 
-async function loadInstrument({ manifest, chokeRegistry }: LoadOptions) {
+async function loadInstrument({ manifest, chokeRegistry }: LoadOptions, ctx = new FakeAudioContext()) {
   const id = manifest.id ?? `test-instrument-${++instrumentCounter}`;
   const fullManifest: InstrumentManifest = {
     name: 'Test Instrument',
@@ -44,7 +44,6 @@ async function loadInstrument({ manifest, chokeRegistry }: LoadOptions) {
   };
   vi.stubGlobal('fetch', makeSampleFetchStub(fullManifest));
 
-  const ctx = new FakeAudioContext();
   const destination = new FakeGainNode();
   const instrument = new SampledInstrument(id, '/instruments', { chokeRegistry });
   instrument.initialize(ctx.asAudioContext(), destination as unknown as AudioNode);
@@ -386,6 +385,50 @@ describe('sample-specific playback metadata (pipeline stages 5-6)', () => {
 });
 
 describe('velocity crossfades and deterministic round robins (pipeline stage 7)', () => {
+  it('uses the exact RR pair on both sides of a middle layer and leaves single takes alone', async () => {
+    const ctx = new FakeAudioContext(1000);
+    ctx.decodedDuration = .1;
+    const decode = ctx.decodeAudioData.bind(ctx);
+    ctx.decodeAudioData = async data => {
+      const buffer = await decode(data);
+      const frame = buffer.label === 'rr1.wav' ? 21 : 20;
+      buffer.getChannelData(0)[frame] = buffer.label === 'high.wav' ? -1 : 1;
+      return buffer;
+    };
+    const mid = { note: 60, velocityMin: 41, velocityMax: 80, roundRobinGroup: 'mid' };
+    const { instrument } = await loadInstrument({
+      manifest: {
+        velocityBlend: 'paired',
+        velocityCrossfade: 8,
+        samples: [
+          { note: 60, file: 'high.wav', velocityMin: 81, velocityMax: 127 },
+          { ...mid, file: 'rr1.wav', roundRobinIndex: 1 },
+          { note: 60, file: 'low.wav', velocityMin: 0, velocityMax: 40 },
+          { ...mid, file: 'rr0.wav', roundRobinIndex: 0 },
+          { note: 62, file: 'solo.wav' },
+        ],
+      },
+    }, ctx);
+    const play = (note: number, velocity: number) => {
+      const from = ctx.createdGains.length;
+      instrument.playNote('note-' + from, note, from, .25, 1, velocity);
+      return ctx.createdGains.slice(from).map(node =>
+        node.gain.eventsOfType('linearRampToValueAtTime')[0]?.value ?? node.gain.value);
+    };
+    expect(play(60, 40.5)).toEqual([.5, .5]); // coincident
+    expect(play(60, 40.5)).toEqual([expect.closeTo(Math.SQRT1_2), expect.closeTo(Math.SQRT1_2)]); // disjoint
+    // The high take cancels rr0. Only the high source passes through
+    // the polarity inverter and both envelope peaks remain positive.
+    expect(play(60, 78.5)).toEqual([.75, .25, -1]);
+    expect(ctx.lastSource.buffer?.label).toBe('high.wav');
+    expect(ctx.lastSource.connectedTo).toEqual([ctx.lastGain]);
+    expect(ctx.lastGain.connectedTo).toEqual([ctx.createdGains.at(-2)]);
+    expect(play(60, 80.5)).toEqual([expect.closeTo(Math.SQRT1_2), expect.closeTo(Math.SQRT1_2)]);
+    expect(play(60, 127)).toEqual([1]);
+    expect(play(62, 40.5)).toEqual([1]);
+    expect(ctx.lastSource.buffer?.label).toBe('solo.wav');
+  });
+
   it('crossfades adjacent velocity layers with gains that sum to note volume', async () => {
     const { ctx, instrument } = await loadInstrument({
       manifest: {

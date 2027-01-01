@@ -581,7 +581,7 @@ export function expectedMatrixFrameCount(matrixCase: DryPcmMatrixCase, sampleRat
   return Math.round(matrixCase.durationSeconds * sampleRate);
 }
 
-function validateCapture(capture: DryPcmCapture, matrixCase: DryPcmMatrixCase): void {
+export function validateCapture(capture: DryPcmCapture, matrixCase: DryPcmMatrixCase): void {
   if (typeof capture.captureAttemptId !== 'string' || capture.captureAttemptId.trim().length === 0) {
     throw new Error(`${matrixCase.id}: capture attempt ID is missing`);
   }
@@ -656,10 +656,14 @@ function writePcmArtifact(
   return filename;
 }
 
-function readPcmArtifact(
+export function readPcmArtifact(
   artifactRoot: string,
   result: DryPcmCaseResult,
 ): DryPcmCapture {
+  if (!SHA256.test(result.pcmSha256) || ![1, 2].includes(result.channels)
+    || !Number.isSafeInteger(result.frameCount) || result.frameCount <= 0) {
+    throw new Error(`${result.caseId}: invalid PCM artifact identity or geometry`);
+  }
   const expectedFilename = `${result.pcmSha256}.f32le`;
   if (result.pcmArtifact !== expectedFilename) {
     throw new Error(`${result.caseId}: PCM artifact name must be ${expectedFilename}`);

@@ -8,7 +8,7 @@
     "max": 66
   },
   "gainDb": 10.306921938864457,
-  "velocityCrossfade": 4,
+  "velocityCrossfade": 10,
   "credits": {
     "source": "Karoryfer Meatbass",
     "url": "https://github.com/sfzinstruments/karoryfer.meatbass",
@@ -469,7 +469,8 @@
       "articulation": "pizz",
       "roundRobinGroup": "pizz-36-33-64",
       "roundRobinIndex": 1,
-      "gainDb": -3.397
+      "gainDb": -3.397,
+      "tuneCents": 10.29
     },
     {
       "note": 36,
@@ -552,7 +553,8 @@
       "velocityMax": 32,
       "articulation": "pizz",
       "roundRobinGroup": "pizz-39-0-32",
-      "roundRobinIndex": 0
+      "roundRobinIndex": 0,
+      "tuneCents": 6.38
     },
     {
       "note": 39,
@@ -561,7 +563,8 @@
       "velocityMax": 32,
       "articulation": "pizz",
       "roundRobinGroup": "pizz-39-0-32",
-      "roundRobinIndex": 1
+      "roundRobinIndex": 1,
+      "tuneCents": 7.34
     },
     {
       "note": 42,
@@ -998,7 +1001,8 @@
       "velocityMax": 64,
       "articulation": "pizz",
       "roundRobinGroup": "pizz-57-33-64",
-      "roundRobinIndex": 0
+      "roundRobinIndex": 0,
+      "tuneCents": 9.52
     },
     {
       "note": 57,
@@ -1007,7 +1011,8 @@
       "velocityMax": 64,
       "articulation": "pizz",
       "roundRobinGroup": "pizz-57-33-64",
-      "roundRobinIndex": 1
+      "roundRobinIndex": 1,
+      "tuneCents": 9.06
     },
     {
       "note": 57,
@@ -1025,7 +1030,8 @@
       "velocityMax": 32,
       "articulation": "pizz",
       "roundRobinGroup": "pizz-57-0-32",
-      "roundRobinIndex": 1
+      "roundRobinIndex": 1,
+      "tuneCents": 5.02
     },
     {
       "note": 60,
@@ -1190,5 +1196,6 @@
       "roundRobinIndex": 1,
       "gainDb": 0.43
     }
-  ]
+  ],
+  "velocityBlend": "paired"
 }

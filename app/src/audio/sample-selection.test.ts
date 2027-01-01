@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
   nearestSampleNote,
+  measureVelocityBlend,
+  pairedVelocityWeights,
   selectRoundRobinVariant,
   selectVelocityGroupBlend,
   validatedLoop,
@@ -159,5 +161,88 @@ describe('dbToGain', () => {
   it('clamps malformed runtime gain to the manifest ±24 dB contract', () => {
     expect(dbToGain(200)).toBeCloseTo(dbToGain(24), 12);
     expect(dbToGain(-200)).toBeCloseTo(dbToGain(-24), 12);
+  });
+});
+
+describe('paired velocity measurements', () => {
+  function take(at: number, left: number, right: number) {
+    const channels = [left, right].map(amplitude => {
+      const pcm = new Float32Array(64);
+      pcm[at] = amplitude;
+      return pcm;
+    });
+    return {
+      buffer: {
+        length: 64,
+        numberOfChannels: 2,
+        sampleRate: 1000,
+        getChannelData: (channel: number) => channels[channel],
+      },
+      gainDb: 0,
+    };
+  }
+
+  it('accounts for onset, tuning and layer trims on short stereo notes without changing PCM', () => {
+    const soft = take(20, .75, .25);
+    // 1.05× playback puts the pulse at frame 20 after removing three
+    // frames of decoder padding. The unison control stays one frame late.
+    const loud = { ...take(24, .125, .375), offset: .003, gainDb: 20 * Math.log10(2) };
+    expect(measureVelocityBlend(soft, loud)).toBeUndefined();
+    expect(measureVelocityBlend(soft, loud, 'paired')?.correlation).toBe(0);
+    const calibrated = measureVelocityBlend(soft, { ...loud, tuneCents: 1200 * Math.log2(1.05) }, 'paired');
+    expect(calibrated?.correlation).toBeCloseTo(1, 8);
+    expect(calibrated?.levelRatio).toBeCloseTo(1, 8);
+    expect(loud.buffer.getChannelData(1)[24]).toBe(.375);
+    expect(soft.buffer.getChannelData(0)[20]).toBe(.75);
+  });
+
+  it('refuses to amplify a silent mono fold, missing frames, and invalid signals', () => {
+    const a = take(0, 1, 1);
+    for (const b of [take(0, 1, -1), take(0, NaN, 1), { ...a, offset: .064 }, { ...a, tuneCents: NaN }]) {
+      expect(measureVelocityBlend(a, b, 'paired')).toBeUndefined();
+    }
+  });
+
+  it('checks the silence floor after both instrument and layer gains for quiet hits', () => {
+    const ghost = take(20, .006, .006);
+    const hit = take(21, .02, .02);
+    expect(measureVelocityBlend(ghost, hit, 'paired')).toBeUndefined();
+    expect(measureVelocityBlend(ghost, hit, 'paired', 2)?.levelRatio).toBeCloseTo(.02 / .006);
+    expect(measureVelocityBlend({ ...ghost, gainDb: -6 }, hit, 'paired', 2)).toBeUndefined();
+  });
+
+  it('reuses independent aligned windows within a load batch and bounds their storage', () => {
+    const soft = take(20, .5, 1);
+    const loud = take(20, .75, .75);
+    const windows = new Map<ReturnType<typeof take>, Float32Array>();
+    const pair = measureVelocityBlend(soft, loud, 'paired', 1, windows);
+    expect(pair).toEqual({ correlation: 1, levelRatio: 1 });
+    // Starting the first source can detach the original AudioBuffer data.
+    const first = soft.buffer.getChannelData(0);
+    structuredClone(first, { transfer: [first.buffer] });
+    expect(measureVelocityBlend(soft, take(20, 1, .5), 'paired', 1, windows)).toEqual(pair);
+    for (let i = 0; i < 18; i++) measureVelocityBlend(take(i, 1, .5), loud, 'paired', 1, windows);
+    expect(windows.size).toBeLessThanOrEqual(16);
+    expect(windows.has(soft)).toBe(false);
+  });
+
+  it('limits the influence of the louder take while preserving dB targets and solo levels', () => {
+    const pair = { correlation: 0, levelRatio: 9 };
+    const [a, b] = pairedVelocityWeights(pair, .5);
+    expect(a / b).toBeCloseTo(3, 10);
+    expect(Math.hypot(a, 9 * b)).toBeCloseTo(3, 10);
+    expect(pairedVelocityWeights(pair, 0)).toEqual([1, 0]);
+    expect(pairedVelocityWeights(pair, 1)).toEqual([0, 1]);
+    expect(pairedVelocityWeights({ correlation: -.5, levelRatio: 16 }, .2)
+      .every(value => value > 0 && value <= 2)).toBe(true);
+  });
+
+  it('inverts only the smaller contribution of a strongly cancelling pair', () => {
+    const pair = { correlation: -1, levelRatio: 1 };
+    expect(pairedVelocityWeights(pair, .25)).toEqual([.75, -.25]);
+    expect(pairedVelocityWeights(pair, .75)).toEqual([-.25, .75]);
+    expect(pairedVelocityWeights({ ...pair, correlation: -.5 }, .5)).toEqual([1, 1]);
+    expect(pairedVelocityWeights(pair, 0)).toEqual([1, 0]);
+    expect(pairedVelocityWeights(pair, 1)).toEqual([0, 1]);
   });
 });

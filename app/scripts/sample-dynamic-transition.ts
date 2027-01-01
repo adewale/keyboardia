@@ -25,8 +25,8 @@ export function velocitySweepOptions() {
 /** Independent of the opt-in flag, so removing it cannot disable a check. */
 export function verifyVelocitySweep(report: Awaited<ReturnType<typeof renderDynamicTransitions>>) {
   const { instrumentId, sampleRate, summary } = report;
-  const minima = [summary.minStepDb, summary.minAttackStepDb, summary.minBodyStepDb, summary.minUnityStepDb];
-  if (!minima.every(step => Number.isFinite(step) && step > 0)
+  const minima = [summary.minStepDb, summary.minStereoStepDb, summary.minAttackStepDb, summary.minBodyStepDb, summary.minUnityStepDb];
+  if (summary.silentBodySteps || !minima.every(step => step !== null && Number.isFinite(step) && step > 0)
       || !(summary.maxUnityPeakDbfs < 0) || !(summary.maxStepDb < 1)
       || (summary.maxAdjacentNoteStepDb !== null && !(summary.maxAdjacentNoteStepDb < 3))) {
     throw new Error(`Velocity sweep failed for ${instrumentId} at ${sampleRate} Hz: ${JSON.stringify(summary)}`);

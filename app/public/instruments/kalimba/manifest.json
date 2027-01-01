@@ -27,11 +27,12 @@
     {
       "note": 61,
       "file": "Cs4.mp3",
-      "gainDb": -0.005
+      "gainDb": -0.305
     },
     {
       "note": 63,
-      "file": "Ds4.mp3"
+      "file": "Ds4.mp3",
+      "gainDb": -2.65
     },
     {
       "note": 66,
@@ -56,12 +57,13 @@
     },
     {
       "note": 78,
-      "file": "Fs5.mp3"
+      "file": "Fs5.mp3",
+      "gainDb": -1.45
     },
     {
       "note": 81,
       "file": "A5.mp3",
-      "gainDb": 0.101
+      "gainDb": 1.151
     },
     {
       "note": 84,

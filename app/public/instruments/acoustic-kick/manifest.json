@@ -161,5 +161,7 @@
       "roundRobinGroup": "kick-36-96-127",
       "roundRobinIndex": 3
     }
-  ]
+  ],
+  "velocityCrossfade": 10,
+  "velocityBlend": "paired"
 }

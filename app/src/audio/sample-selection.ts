@@ -63,6 +63,7 @@ interface DecodedLayer {
   buffer: Pick<AudioBuffer, 'numberOfChannels' | 'getChannelData' | 'sampleRate' | 'length'>;
   offset?: number;
   gainDb: number;
+  tuneCents?: number;
 }
 
 /**
@@ -70,41 +71,80 @@ interface DecodedLayer {
  * the recordings. Measure the aligned first 650 ms once when a pair loads.
  * The common half-frame at 44.1 kHz must round the same way on both sides.
  */
-export function measureVelocityBlend(soft: DecodedLayer, loud: DecodedLayer): VelocityBlendCalibration | undefined {
+export function measureVelocityBlend(
+  soft: DecodedLayer, loud: DecodedLayer, mode: 'measured' | 'paired' = 'measured', outputGain = 1,
+  windows?: Map<DecodedLayer, Float32Array>,
+): VelocityBlendCalibration | undefined {
   const rate = soft.buffer.sampleRate;
   if (loud.buffer.sampleRate !== rate || !Number.isFinite(rate) || rate <= 0) return;
   const frames = Math.round(.65 * rate);
-  const start = (layer: DecodedLayer) => Math.round((layer.offset ?? 0) * rate + 1e-6);
-  const left = start(soft);
-  const right = start(loud);
-  if (!(left >= 0 && right >= 0 && left + frames <= soft.buffer.length && right + frames <= loud.buffer.length)) return;
-  // WebKit can return a mono AAC recording as two identical channels.
-  // A true stereo pair needs a different calibration.
-  const mono = ({ buffer }: DecodedLayer, offset: number) => {
-    if (buffer.numberOfChannels === 1) return buffer.getChannelData(0);
-    if (buffer.numberOfChannels !== 2) return;
-    const first = buffer.getChannelData(0);
-    const second = buffer.getChannelData(1);
-    for (let i = offset; i < offset + frames; i++) if (first[i] !== second[i]) return;
-    return first;
+  // Compare at the requested root, after playback-rate correction. Fold
+  // stereo only for measurement and count the silence after a short hit.
+  const aligned = (layer: DecodedLayer) => {
+    const cached = windows?.get(layer);
+    if (cached) return cached;
+    const { buffer, offset, tuneCents } = layer;
+    const start = Math.round((offset ?? 0) * rate + 1e-6);
+    if (!(start >= 0 && start < buffer.length)) return;
+    if (buffer.numberOfChannels !== 1 && buffer.numberOfChannels !== 2) return;
+    const left = buffer.getChannelData(0);
+    const right = buffer.numberOfChannels === 2 ? buffer.getChannelData(1) : left;
+    if (mode === 'measured') {
+      if (start + frames > buffer.length) return;
+      // WebKit may expose the original mono AAC as two identical channels.
+      if (left !== right) {
+        for (let i = start; i < start + frames; i++) if (left[i] !== right[i]) return;
+      }
+      return left.subarray(start, start + frames);
+    }
+    const speed = 2 ** ((tuneCents ?? 0) / 1200);
+    if (!(speed > 0 && Number.isFinite(speed))) return;
+    // Store our own window. A view into the original buffer may be
+    // detached by Web Audio when a progressively loaded take starts.
+    const output = new Float32Array(frames);
+    if (speed === 1) {
+      const end = Math.min(start + frames, left.length);
+      for (let i = start; i < end; i++) output[i - start] = (left[i] + right[i]) * .5;
+    } else {
+      for (let i = 0; i < frames; i++) {
+        const position = start + i * speed;
+        const frame = Math.floor(position);
+        if (frame >= left.length) break;
+        const first = (left[frame] + right[frame]) * .5;
+        const next = frame + 1 < left.length ? (left[frame + 1] + right[frame + 1]) * .5 : 0;
+        output[i] = first + (next - first) * (position - frame);
+      }
+    }
+    if (windows) {
+      // One four-layer, four-variant root fits in 1.91 MiB at 48 kHz.
+      if (windows.size >= 16) windows.delete(windows.keys().next().value!);
+      windows.set(layer, output);
+    }
+    return output;
   };
-  const a = mono(soft, left);
-  const b = mono(loud, right);
+  const a = aligned(soft);
+  const b = aligned(loud);
   if (!a || !b) return;
   let aa = 0;
   let bb = 0;
   let ab = 0;
   for (let i = 0; i < frames; i++) {
-    const x = a[left + i];
-    const y = b[right + i];
+    const x = a[i];
+    const y = b[i];
     aa += x * x;
     bb += y * y;
     ab += x * y;
   }
-  // Do not normalize silence, non-finite PCM, or unusably unbalanced pairs.
-  if (!(Math.min(aa, bb) > frames * 1e-7)) return;
+  // Check the -70 dBFS floor at playback level for paired banks. Quiet
+  // ghost hits can be well above the floor after instrument and layer trims.
+  const softGain = dbToGain(soft.gainDb);
+  const loudGain = dbToGain(loud.gainDb);
+  const minimum = mode === 'paired'
+    ? Math.min(aa * softGain ** 2, bb * loudGain ** 2) * outputGain ** 2
+    : Math.min(aa, bb);
+  if (!(minimum > frames * 1e-7)) return;
   const correlation = ab / Math.sqrt(aa * bb);
-  const levelRatio = Math.sqrt(bb / aa) * dbToGain(loud.gainDb) / dbToGain(soft.gainDb);
+  const levelRatio = Math.sqrt(bb / aa) * loudGain / softGain;
   if (Number.isFinite(correlation) && levelRatio >= 1 / 16 && levelRatio <= 16) {
     return { correlation, levelRatio };
   }
@@ -116,12 +156,31 @@ export function measureVelocityBlend(soft: DecodedLayer, loud: DecodedLayer): Ve
  * the two weighted powers plus their cross term. Bound any boost to 6 dB
  * even when recordings almost cancel. Uncalibrated pairs stay linear.
  */
-export function velocityBlendGain(pair: VelocityBlendCalibration | undefined, fraction: number): number {
+export function velocityBlendGain(
+  pair: VelocityBlendCalibration | undefined, fraction: number, target = fraction,
+): number {
   if (!pair || !(fraction > 0 && fraction < 1)) return 1;
   const a = 1 - fraction;
   const b = fraction * pair.levelRatio;
   const power = a * a + b * b + 2 * a * b * pair.correlation;
-  return Math.min(2, pair.levelRatio ** fraction / Math.sqrt(Math.max(0, power)));
+  return Math.min(2, pair.levelRatio ** target / Math.sqrt(Math.max(0, power)));
+}
+
+/** Signed mix weights, computed from the selected takes' cached calibration. */
+export function pairedVelocityWeights(pair: VelocityBlendCalibration, fraction: number): [number, number] {
+  if (fraction <= 0) return [1, 0];
+  if (fraction >= 1) return [0, 1];
+  const { levelRatio, correlation } = pair;
+  // Split the level difference between the two takes. This slows the
+  // entrance of a much louder take without over-boosting its quieter peer.
+  const loud = fraction / (fraction + (1 - fraction) * Math.sqrt(levelRatio));
+  const soft = 1 - loud;
+  // Avoid a null when the takes are strongly anticorrelated. Preserve
+  // the dominant take's polarity and the original dB target throughout.
+  const invert = correlation < -.5;
+  const gain = velocityBlendGain(invert ? { levelRatio, correlation: -correlation } : pair, loud, fraction);
+  const invertSoft = invert && soft < loud * levelRatio;
+  return [soft * (invertSoft ? -gain : gain), loud * (invert && !invertSoft ? -gain : gain)];
 }
 
 function velocityGroups<T extends VelocityRange>(layers: readonly T[]): Array<{ min: number; max: number; layers: T[] }> {
