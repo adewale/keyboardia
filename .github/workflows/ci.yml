@@ -578,6 +578,9 @@ jobs:
       - name: Install Playwright Chromium and WebKit
         run: npx playwright install --with-deps chromium webkit
 
+      - name: Compare cold track transients and repeats at both sample rates
+        run: node scripts/audit-track-start.mjs
+
       - name: Check scheduler activation and processor recovery
         run: npm run audit:scheduler-recovery
 

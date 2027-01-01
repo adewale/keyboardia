@@ -1104,6 +1104,8 @@ export class AudioEngine {
       if (!this.runtimeReadiness.isCurrent(generation)) return false;
       if (!clockReady) throw new Error('AudioContext clock did not become ready');
 
+      const context = this.audioContext;
+      const busesReadyAt = this.trackBusManager?.primeForPlayback(snapshot) ?? 0;
       const needsTone = snapshot.some(
         track => track.sampleId.startsWith('tone:') || track.sampleId.startsWith('advanced:'),
       );
@@ -1112,6 +1114,18 @@ export class AudioEngine {
 
       await this.preloadInstrumentsForTracks(snapshot);
       if (!this.runtimeReadiness.isCurrent(generation)) return false;
+
+      // Renderer loading usually covers the entire cold-bus interval. Bound
+      // the remaining wait even if an interrupted browser parks its clock.
+      if (context && busesReadyAt > 0) {
+        for (let waited = 0; context.currentTime < busesReadyAt; waited += AUDIO_CLOCK_POLL_MS) {
+          if (context.state !== 'running' || waited >= AUDIO_CLOCK_LIVENESS_TIMEOUT_MS) {
+            throw new Error('AudioContext clock stalled while preparing track buses');
+          }
+          await new Promise<void>(resolve => setTimeout(resolve, AUDIO_CLOCK_POLL_MS));
+          if (!this.runtimeReadiness.isCurrent(generation)) return false;
+        }
+      }
 
       const unavailable = this.unavailableInstruments(snapshot);
       if (unavailable.length > 0) {
