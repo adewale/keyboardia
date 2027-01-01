@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AudioEngine } from './engine';
+import { scheduler } from './scheduler';
+import { aTrackWithSteps } from './__fixtures__/builders';
+import * as resolver from './resolved-note-event-v2';
 
 function baseReadyEngine(): AudioEngine {
   const engine = new AudioEngine();
@@ -33,6 +36,35 @@ describe('AudioEngine.prepareForPlayback', () => {
     // Replaying needs no additional timer, even with the clock now stationary.
     await expect(engine.prepareForPlayback(tracks)).resolves.toBe(true);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('resolves the active downbeat during preload without starting a voice', async () => {
+    const engine = baseReadyEngine();
+    const onset = vi.spyOn(resolver, 'resolveNoteEventV2');
+    const play = vi.spyOn(engine, 'playSample');
+    let release!: () => void;
+    vi.mocked(engine.preloadInstrumentsForTracks).mockImplementationOnce(
+      () => new Promise(resolve => { release = resolve; }),
+    );
+    const opening = aTrackWithSteps({ sampleId: 'kick', activeSteps: [0] });
+    const ready = engine.prepareForPlayback([opening]);
+    await Promise.resolve();
+    expect(onset).toHaveBeenCalledWith(expect.objectContaining({ track: opening, globalStep: 0 }));
+    expect(engine.preloadInstrumentsForTracks).toHaveBeenCalledBefore(onset);
+    expect(engine.getRuntimeState().status).toBe('preparing');
+    release();
+    await expect(ready).resolves.toBe(true);
+    expect(play).not.toHaveBeenCalled();
+  });
+
+  it('does not calculate another downbeat while preloading an edit during playback', async () => {
+    const engine = baseReadyEngine();
+    vi.spyOn(scheduler, 'isPlaying').mockReturnValue(true);
+    const onset = vi.spyOn(resolver, 'resolveNoteEventV2');
+    const track = aTrackWithSteps({ sampleId: 'chord', activeSteps: [0], transpose: 12 });
+    expect(await engine.prepareForPlayback([track])).toBe(true);
+    expect(engine.preloadInstrumentsForTracks).toHaveBeenCalledOnce();
+    expect(onset).not.toHaveBeenCalled();
   });
 
   it.each(['running', 'suspended'])('fails closed when warmup stalls on a %s clock', async state => {

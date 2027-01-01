@@ -479,3 +479,34 @@ This catches an incorrect gain curve even if all normalized PCM vectors
 trace the expected arc. WebKit candidates also require a stereo witness
 for every measured strike. These checks measure continuity. They do not
 measure musical preference.
+
+### Soft steel-string guitar
+
+The [Meta Steel Guitar v1.0.1 WAV archive](https://github.com/facebookincubator/Meta-open-sound/releases/download/meta-steel-guitar-v1.0.1/meta-open-sound-meta-steel-guitar-wav.zip)
+contains 375 individual notes under CC0. Keyboardia takes 15 soft
+recordings from its Vel01 layer, one at each of the original Martin pitches.
+MIDI 37 adds a spectral extension of the soft E2 to match the existing
+modeled Martin E2 extension. Both low extensions retain their source
+recordings' durations. Only 15 of the 16 added mappings are new performances.
+
+Velocities 1–7 use the soft recording, 8–39 use a measured blend and 40–127
+use the original Martin recording. The velocity filter and the separate key
+balance still shape the output. The previous single-take manifest can be
+recovered exactly by rolling back the key balance and then the soft layer.
+The recipe in `guitar-dynamics.json` binds the archive, license, individual
+sources, changes in gain and pitch, and the output bytes.
+
+From `app/`, use Python 3.11 or later, NumPy and SciPy at the versions in
+`remediation-receipts/modeled-roots.json`, and FFmpeg 7.1.5 with libmp3lame.
+Choose a new output directory for the rebuild.
+
+```sh
+python3 scripts/guitar-dynamics.py /path/to/meta-open-sound-meta-steel-guitar-wav.zip /tmp/guitar-check
+npm run test:unit -- test/guitar-dynamics.test.ts test/sample-modeled-roots.test.ts
+npm run audit:velocity-bank -- --check acoustic-guitar
+```
+
+The rebuild checks all 16 deliveries. The tests check the historical
+mapping, compare aligned power and correlation at both sample rates and
+check pitch and energy distribution at the modeled root. Neither a new
+filename nor a second encode counts as another performance.

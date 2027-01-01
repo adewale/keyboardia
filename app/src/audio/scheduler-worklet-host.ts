@@ -6,6 +6,7 @@
  * interface as the main-thread Scheduler for seamless swapping.
  */
 
+import { dispatchFirstStep } from './scheduler-first-step';
 import { SchedulerWindow } from './scheduler-window';
 import type { GridState } from '../types';
 import type { IScheduler, WorkletCheckpoint, WorkletEvent, WorkletNoteEvent, WorkletSchedulerState, WorkletTrack } from './scheduler-types';
@@ -130,7 +131,6 @@ export class SchedulerWorkletHost implements IScheduler {
     }
 
     const state = getState();
-    const workletState = this.serializeState(state);
     const startTime = this.audioContext.currentTime;
 
     // Compute join-in-progress offsets on the host so the worklet just
@@ -165,9 +165,13 @@ export class SchedulerWorkletHost implements IScheduler {
     };
     this.isRunning = true;
     try {
+      const sent = serverStartTime === undefined
+        ? dispatchFirstStep(state, this.playbackEpoch, startTime, () => this.audioContext!.currentTime)
+        : undefined;
+      const workletState = this.serializeState(state);
       const first = new SchedulerWindow(event => this.handleEvent(event));
       first.start(workletState, startTime, initialStep, initialNextStepTime, this.playbackEpoch, loopIteration);
-      first.schedule(startTime);
+      first.schedule(startTime, sent);
       this.node.port.postMessage({
         type: 'start',
         state: workletState,

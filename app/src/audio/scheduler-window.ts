@@ -81,7 +81,7 @@ export class SchedulerWindow {
     this.activeNotes.clear();
   }
 
-  schedule(now: number): void {
+  schedule(now: number, sent?: WorkletCheckpoint['ties']): void {
     const state = this.state;
     if (!this.isRunning || !state) return;
     const stepDuration = getStepDuration(state.tempo);
@@ -101,7 +101,12 @@ export class SchedulerWindow {
       }
       const step = this.currentStep;
       const time = this.nextStepTime;
-      const { notes, ties } = this.scheduleStep(state, step, time, stepDuration);
+      // The host can dispatch a prepared opening chord before entering
+      // the timeline. Still publish its checkpoint and presentation events.
+      const firstSent = sent && !this.totalStepsScheduled;
+      if (firstSent) this.activeNotes = new Map(sent);
+      const { notes, ties } = firstSent ? { notes: undefined, ties: sent }
+        : this.scheduleStep(state, step, time, stepDuration);
       this.currentStep = advanceStep(step, loop, state.maxSteps);
       if (this.currentStep <= step) this.loopIteration++;
       this.totalStepsScheduled++;

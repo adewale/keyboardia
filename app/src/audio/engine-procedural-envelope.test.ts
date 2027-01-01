@@ -5,7 +5,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Sample } from '../types';
 import { AudioEngine } from './engine';
 import { FakeAudioContext } from './__fakes__/FakeWebAudio';
-import { createSynthesizedSamples } from './samples';
+import { createSynthesizedSamples, selectTonalOctave } from './samples';
+import { aTrackWithSteps } from './__fixtures__/builders';
 
 describe('procedural sample envelope', () => {
   function fixture(playbackGain: number, state = 'running', offline = false) {
@@ -123,6 +124,37 @@ describe('procedural sample envelope', () => {
     expect(gainParam.linearRampToValueAtTime).toHaveBeenCalledWith(noteGain * playbackGain, 2.0625);
     expect(gainParam.setValueAtTime).toHaveBeenLastCalledWith(noteGain * playbackGain, 2.25);
     expect(gainParam.exponentialRampToValueAtTime).toHaveBeenCalledWith(.0001, 2.375);
+  });
+
+  it('generates just the requested tonal octave during preload and reuses it at playback', async () => {
+    const audio = new FakeAudioContext(48_000);
+    const context = audio.asAudioContext();
+    const samples = await createSynthesizedSamples(context);
+    const engine = new AudioEngine();
+    Object.assign(engine, { initialized: true, audioContext: context, samples, masterGain: context.createGain() });
+    vi.spyOn(engine, 'ensureAudioReady').mockResolvedValue(true);
+    vi.spyOn(engine, 'preloadInstrumentsForTracks').mockResolvedValue(undefined);
+    const chord = aTrackWithSteps({ sampleId: 'chord', activeSteps: [0], transpose: 7 });
+    chord.parameterLocks[0] = { pitch: 5 };
+    const inputs = [
+      chord,
+      aTrackWithSteps({ sampleId: 'chord', activeSteps: [0], transpose: 12 }),
+      aTrackWithSteps({ sampleId: 'lead', activeSteps: [1], transpose: -12 }),
+      aTrackWithSteps({ sampleId: 'pad', activeSteps: [0], transpose: -12, muted: true }),
+      aTrackWithSteps({ sampleId: 'bass', activeSteps: [0], transpose: 0 }),
+      aTrackWithSteps({ sampleId: 'kick', activeSteps: [0], transpose: 12 }),
+    ];
+    const allocate = vi.spyOn(context, 'createBuffer');
+    expect(await engine.prepareForPlayback(inputs)).toBe(true);
+    expect(allocate).toHaveBeenCalledOnce();
+    expect(audio.createdSources).toHaveLength(0);
+    const selected = selectTonalOctave(context, samples.get('chord')!.buffer!, 12);
+    expect(selected.pitch).toBe(0);
+    expect(selected.buffer).toBe(allocate.mock.results[0].value);
+    Object.assign(engine, { trackBusManager: { getBusInput: () => context.createGain() } });
+    engine.playSample('chord', chord.id, 1, .25, 12);
+    expect(allocate).toHaveBeenCalledOnce();
+    expect(audio.lastSource.buffer).toBe(selected.buffer);
   });
 
   it.each([44_100, 48_000])('reports grain latency only when the renderer uses the worklet at %i Hz', async rate => {

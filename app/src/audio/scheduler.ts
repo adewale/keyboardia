@@ -7,7 +7,7 @@ import { registerHmrDispose } from '../utils/hmr';
 import { SCHEDULE_AHEAD_SEC, type IScheduler } from './scheduler-types';
 import { features } from '../config/features';
 import { supportsAudioWorklet } from './worklet-support';
-import { parseInstrumentId } from './instrument-types';
+import { dispatchFirstStep, rendererNote } from './scheduler-first-step';
 import {
   registerSchedulerInstance,
   resetSchedulerTracking,
@@ -26,7 +26,6 @@ import {
   STEPS_PER_BEAT,
 } from './timing-calculations';
 import { setMediaSessionPlaybackState } from './media-session';
-import { resolveHumanizedNoteDynamics } from './note-dynamics';
 import { computeJoinOffset } from './scheduler-multiplayer-sync';
 import { shouldTrackPlay, shouldTrackTrigger } from './track-step';
 import { audioTime, seconds, serverTimeMs } from './audio-time';
@@ -211,15 +210,17 @@ export class Scheduler implements IScheduler {
       this.nextStepTime = this.audioStartTime;
     }
 
-    // Debug: log initial state
     const state = getState();
-    logger.audio.log('Scheduler starting with tracks:', state.tracks.map(t => ({ name: t.name, sampleId: t.sampleId, stepsActive: t.steps.filter(Boolean).length })));
+    const sent = serverStartTime === undefined
+      ? dispatchFirstStep(state, this.playbackEpoch, this.audioStartTime, () => audioEngine.getCurrentTime())
+      : undefined;
+    if (sent) this.activeNotes = new Map(sent);
 
     // Phase 22: Initialize lastTempo to prevent false BPM change detection on first loop
     this.lastTempo = state.tempo;
 
     globalThis.document?.addEventListener('visibilitychange', this.visibilityChanged);
-    this.scheduleLoop();
+    this.scheduleLoop(!!sent);
     setMediaSessionPlaybackState('playing');
   }
 
@@ -286,7 +287,7 @@ export class Scheduler implements IScheduler {
     }
   }
 
-  private scheduleLoop(): void {
+  private scheduleLoop(firstStepSent = false): void {
     // Debug: Verify isRunning check is working
     instrumentScheduleLoop(
       this.isRunning,
@@ -298,13 +299,13 @@ export class Scheduler implements IScheduler {
     if (!this.isRunning || !this.getState) return;
 
     const state = this.getState();
-    this.scheduler(state);
+    this.scheduler(state, firstStepSent);
     if (!this.isRunning) return;
     if (globalThis.document?.visibilityState === 'hidden' && this.armAudioWake()) return;
     this.timerId = window.setTimeout(this.scheduleLoop, LOOKAHEAD_MS);
   }
 
-  private scheduler(state: GridState): void {
+  private scheduler(state: GridState, firstStepSent: boolean): void {
     const currentTime = audioEngine.getCurrentTime();
     const stepDuration = getStepDuration(state.tempo);
 
@@ -324,7 +325,9 @@ export class Scheduler implements IScheduler {
     while (this.nextStepTime < currentTime + SCHEDULE_AHEAD_SEC) {
       // Phase 29F: Swing is now applied per-track in scheduleStep() based on local step position
       // This enables proper polyrhythm support where each track's swing follows its own loop cycle
-      this.scheduleStep(state, this.currentStep, this.nextStepTime, stepDuration);
+      if (!firstStepSent || this.totalStepsScheduled > 0) {
+        this.scheduleStep(state, this.currentStep, this.nextStepTime, stepDuration);
+      }
 
       // Notify UI of step change (for playhead) - only if step actually changed
       // Note: We use nextStepTime here (not swung) because playhead shows grid position
@@ -458,38 +461,7 @@ export class Scheduler implements IScheduler {
       // Debug: Track note scheduling
       instrumentNoteSchedule(track.sampleId, event.trackStep, event.time, this.isRunning);
 
-      const pLock = track.parameterLocks[event.trackStep];
-      const dynamics = resolveHumanizedNoteDynamics(
-        pLock?.volume,
-        track.sampleId,
-        track.id,
-        globalStep,
-        this.loopIteration,
-      );
-
-      // Parse instrument and build note params
-      const { type: instrumentType, presetId } = parseInstrumentId(track.sampleId);
-      const noteParams: ResolvedNoteEvent = {
-        type: 'note',
-        trackId: event.trackId,
-        noteId: event.noteId,
-        sampleId: event.sampleId,
-        instrumentType,
-        presetId,
-        pitchSemitones: event.pitchSemitones,
-        when: audioTime(event.time),
-        duration: seconds(event.duration),
-        playbackMode: event.playbackMode,
-        resolvedEnvelope: event.resolvedEnvelope,
-        authoredEnvelope: event.authoredEnvelope,
-        envelopeLock: event.envelopeLock,
-        ...dynamics,
-        hasExplicitLock: pLock !== null,
-        loopIteration: this.loopIteration,
-      };
-
-      // Play the note
-      this.playInstrumentNote(noteParams);
+      this.playInstrumentNote(rendererNote(event, track, this.loopIteration));
     }
     return resolvedEvents;
   }

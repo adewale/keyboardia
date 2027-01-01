@@ -36,7 +36,8 @@ import { registerHmrDispose } from '../utils/hmr';
 import { supportsAudioWorklet, loadWorkletModule } from './worklet-support';
 import pitchShiftWorkletUrl from './worklets/pitch-shift.worklet.ts?worker&url';
 import { MeteringHost, meteringHost } from './metering-host';
-import { releaseWorkletScheduler, upgradeToWorkletScheduler } from './scheduler';
+import { prepareFirstStep } from './scheduler-first-step';
+import { releaseWorkletScheduler, scheduler, upgradeToWorkletScheduler } from './scheduler';
 import { audioMetrics, type AudioMetricsSnapshot } from './metrics/audio-metrics';
 import * as Tone from 'tone';
 import { clamp, DEFAULT_TEMPO, MIN_TEMPO, MAX_TEMPO } from '../shared/constants';
@@ -1188,7 +1189,24 @@ export class AudioEngine {
       if (needsTone) await this.initializeTone();
       if (!this.runtimeReadiness.isCurrent(generation)) return false;
 
-      await this.preloadInstrumentsForTracks(snapshot);
+      // Start fetching before the synchronous downbeat work. The buses and
+      // network keep advancing while the resolver runs for the first time.
+      const loading = this.preloadInstrumentsForTracks(snapshot);
+      try {
+        // A transposed procedural note may need a whole octave rendered
+        // before its first use. Populate the same per-buffer cache used by
+        // playSample, only for notes in the opening chord.
+        // Instrument edits also request preload during playback. Never
+        // re-render a prospective downbeat on that live scheduling path.
+        const opening = scheduler.isPlaying() ? [] : prepareFirstStep(tracks, this.tempo);
+        for (const { event } of opening) {
+          if (event.instrumentType !== 'sample') continue;
+          const buffer = this.samples.get(event.sampleId)?.buffer;
+          if (context && buffer) selectTonalOctave(context, buffer, event.pitchSemitones);
+        }
+      } finally {
+        await loading;
+      }
       if (!this.runtimeReadiness.isCurrent(generation)) return false;
 
       // Renderer loading usually covers the entire cold-bus interval. Bound
