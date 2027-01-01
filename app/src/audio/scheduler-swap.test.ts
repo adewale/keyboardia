@@ -14,13 +14,15 @@
  * Fix: the upgrade function captures the old scheduler's callbacks
  * and re-applies them on the new one.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // Mock audio engine + worklet support so upgradeToWorkletScheduler can
 // actually run in jsdom.
+let now = 0;
 vi.mock('./engine', () => ({
   audioEngine: {
     isInitialized: () => true,
+    getCurrentTime: () => now,
   },
 }));
 
@@ -33,14 +35,16 @@ vi.mock('../config/features', () => ({
   features: { workletScheduler: true },
 }));
 
-import { Scheduler, scheduler as exportedScheduler, upgradeToWorkletScheduler } from './scheduler';
+import { Scheduler, scheduler as exportedScheduler, releaseWorkletScheduler, upgradeToWorkletScheduler } from './scheduler';
+import { loadWorkletModule } from './worklet-support';
+import { audioMetrics } from './metrics/audio-metrics';
+import type { GridState } from '../types';
 import type { IScheduler } from './scheduler-types';
 
 describe('Scheduler swap callback handoff (bug_005)', () => {
-  beforeEach(() => {
-    // Reset the exported binding to a fresh Scheduler before each test by
-    // re-running the module would be ideal, but we can also just register
-    // callbacks on the current instance and verify the swap copies them.
+  afterEach(() => {
+    releaseWorkletScheduler();
+    vi.unstubAllGlobals();
   });
 
   it('Scheduler exposes registered onBeat / onStepChange via getters', () => {
@@ -65,11 +69,11 @@ describe('Scheduler swap callback handoff (bug_005)', () => {
     // jsdom has no AudioWorkletNode — stub it just for this test so the
     // SchedulerWorkletHost.initialize() path can run.
     class StubAudioWorkletNode {
-      port = { onmessage: null as ((e: MessageEvent) => void) | null, postMessage: vi.fn() };
+      port = { close: vi.fn(), onmessage: null as ((e: MessageEvent) => void) | null, postMessage: vi.fn() };
       connect = vi.fn();
       disconnect = vi.fn();
     }
-    (globalThis as unknown as { AudioWorkletNode: unknown }).AudioWorkletNode = StubAudioWorkletNode;
+    vi.stubGlobal('AudioWorkletNode', StubAudioWorkletNode);
 
     const fakeCtx = {
       audioWorklet: { addModule: vi.fn(async () => {}) },
@@ -90,5 +94,151 @@ describe('Scheduler swap callback handoff (bug_005)', () => {
     };
     expect(newAny.getOnBeat?.()).toBe(onBeat);
     expect(newAny.getOnStepChange?.()).toBe(onStep);
+  });
+});
+describe('Worklet lifecycle', () => {
+  const ctx = () => ({
+    state: 'running', currentTime: 0, sampleRate: 44100, destination: {},
+  } as unknown as AudioContext);
+  class Node {
+    port = { onmessage: null, postMessage: vi.fn(), close: vi.fn() };
+    connect = vi.fn();
+    disconnect = vi.fn();
+    onprocessorerror: (() => void) | null = null;
+    constructor() { nodes.push(this); }
+  }
+  const nodes: Node[] = [];
+  const grid = () => ({ tempo: 120, swing: 0, tracks: [], loopRegion: null }) as unknown as GridState;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal('AudioWorkletNode', Node);
+    nodes.length = 0;
+    now = 0;
+  });
+  afterEach(() => {
+    if (exportedScheduler.isPlaying()) exportedScheduler.stop();
+    releaseWorkletScheduler();
+    exportedScheduler.setMultiplayerMode(false);
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it('shares concurrent loads and preserves callbacks and the room clock', async () => {
+    const c = ctx();
+    exportedScheduler.setMultiplayerMode(true, () => 1250);
+    const beat = vi.fn();
+    exportedScheduler.setOnBeat(beat);
+    const loads = [upgradeToWorkletScheduler(c), upgradeToWorkletScheduler(c)];
+    expect(await Promise.all(loads)).toEqual([true,true]);
+    expect(await upgradeToWorkletScheduler(c)).toBe(true);
+    expect(nodes).toHaveLength(1);
+    exportedScheduler.start(grid, 1000);
+    expect(nodes[0].port.postMessage).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'start', multiplayer: true, initialStep: 2,
+    }));
+    exportedScheduler.stop();
+    releaseWorkletScheduler();
+    expect(nodes[0].disconnect).toHaveBeenCalledOnce();
+    expect(nodes[0].port.onmessage).toBeNull();
+    expect(exportedScheduler).toBeInstanceOf(Scheduler);
+    expect(exportedScheduler.getOnBeat()).toBe(beat);
+    expect(exportedScheduler.getMultiplayerMode().getServerTime?.()).toBe(1250);
+    expect(audioMetrics.getSnapshot().implementation).toBe('main-thread');
+  });
+
+  it('does not stop an already running timer on a late upgrade', async () => {
+    exportedScheduler.start(grid);
+    const running = exportedScheduler;
+    expect(await upgradeToWorkletScheduler(ctx())).toBe(false);
+    expect(exportedScheduler).toBe(running);
+    expect(running.isPlaying()).toBe(true);
+  });
+
+  it('abandons an upgrade that lost its context while loading the module', async () => {
+    let confirm!: () => void;
+    let finish!: (loaded: boolean) => void;
+    const entered = new Promise<void>(r => { confirm = r; });
+    vi.mocked(loadWorkletModule).mockImplementationOnce(() => new Promise<boolean>(r => {
+      finish = r;
+      confirm();
+    }));
+    const stale = upgradeToWorkletScheduler(ctx());
+    await entered;
+    releaseWorkletScheduler();
+    const replacement = ctx();
+    expect(await upgradeToWorkletScheduler(replacement)).toBe(true);
+    const active = exportedScheduler;
+    finish(true);
+    expect(await stale).toBe(false);
+    expect(exportedScheduler).toBe(active);
+    expect(nodes[1].disconnect).toHaveBeenCalledOnce();
+    expect(nodes[0].disconnect).not.toHaveBeenCalled();
+  });
+
+  it('bounds a stalled module load and disposes the candidate if it eventually arrives', async () => {
+    let started!: () => void;
+    const loading = new Promise<void>(resolve => { started = resolve; });
+    let finish!: (ok: boolean) => void;
+    vi.mocked(loadWorkletModule).mockImplementationOnce(() => new Promise<boolean>(resolve => {
+      finish = resolve;
+      started();
+    }));
+    const result = vi.fn();
+    void upgradeToWorkletScheduler(ctx()).then(result);
+    await loading;
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(result).toHaveBeenCalledWith(false);
+    exportedScheduler.start(grid);
+    finish(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(nodes[0].disconnect).toHaveBeenCalledOnce();
+    expect(exportedScheduler).toBeInstanceOf(Scheduler);
+    expect(exportedScheduler.isPlaying()).toBe(true);
+  });
+
+  it('keeps queued playhead updates and emits each metronome beat once across failure', async () => {
+    const context = { ...ctx(), get currentTime() { return now; } } as AudioContext;
+    const step = vi.fn();
+    const beat = vi.fn();
+    exportedScheduler.setOnStepChange(step);
+    exportedScheduler.setOnBeat(beat);
+    expect(await upgradeToWorkletScheduler(context)).toBe(true);
+    exportedScheduler.start(grid);
+    now = .05;
+    vi.advanceTimersByTime(50);
+    expect(step.mock.calls).toEqual([[0]]);
+    nodes[0].onprocessorerror!();
+    for (const at of [.125, .25, .375, .5]) {
+      now = at;
+      vi.advanceTimersByTime(50);
+    }
+    expect(step.mock.calls).toEqual([[0], [1], [2], [3], [4]]);
+    expect(beat.mock.calls).toEqual([[0], [1]]);
+  });
+
+  it('keeps the timer usable when a browser rejects the worklet', async () => {
+    vi.mocked(loadWorkletModule).mockResolvedValueOnce(false);
+    expect(await upgradeToWorkletScheduler(ctx())).toBe(false);
+    expect(exportedScheduler).toBeInstanceOf(Scheduler);
+    exportedScheduler.start(grid);
+    expect(exportedScheduler.isPlaying()).toBe(true);
+  });
+
+  it('resumes the timer on processor failure and ignores a stale failure after replacement', async () => {
+    expect(await upgradeToWorkletScheduler(ctx())).toBe(true);
+    exportedScheduler.start(grid);
+    const fail = nodes[0].onprocessorerror;
+    expect(fail).toBeTypeOf('function');
+    fail!();
+    expect(exportedScheduler).toBeInstanceOf(Scheduler);
+    expect(exportedScheduler.isPlaying()).toBe(true);
+    expect(exportedScheduler.getCurrentStep()).toBe(2);
+    exportedScheduler.stop();
+    expect(await upgradeToWorkletScheduler(ctx())).toBe(true);
+    const replacement = exportedScheduler;
+    fail!();
+    expect(exportedScheduler).toBe(replacement);
+    expect(nodes[1].disconnect).not.toHaveBeenCalled();
   });
 });

@@ -16,10 +16,8 @@ import type { GridState, Track } from '../../types';
  * unless overridden. Parameter locks are all null. No FM params, no
  * per-track swing — pure baseline.
  */
-const TRACK_DEFAULTS: Omit<Track, 'id' | 'sampleId'> = {
+const TRACK_DEFAULTS: Omit<Track, 'id' | 'sampleId' | 'steps' | 'parameterLocks'> = {
   name: 'test-track',
-  steps: Array(16).fill(false),
-  parameterLocks: Array(16).fill(null),
   volume: 1,
   muted: false,
   soloed: false,
@@ -46,6 +44,9 @@ function aTrack(overrides: Partial<Track> = {}): Track {
     id: overrides.id ?? `track-${++_autoId}`,
     sampleId: overrides.sampleId ?? '808-kick',
     ...TRACK_DEFAULTS,
+    // A live edit in one scheduler fixture must not mutate another track.
+    steps: Array(overrides.stepCount ?? 16).fill(false),
+    parameterLocks: Array(overrides.stepCount ?? 16).fill(null),
     ...overrides,
   };
 }

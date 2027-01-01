@@ -121,6 +121,32 @@ describe('ResolvedNoteEvent v2 production resolver', () => {
     });
   });
 
+  it('starts the replacement instrument on the next tied step after a live change', () => {
+    const bass = track({
+      sampleId: 'tone:fm-bass',
+      steps: [true, true, true, true],
+      parameterLocks: [null, { tie: true }, { tie: true, pitch: 7 }, { tie: true }],
+      stepCount: 4,
+    });
+    const bell = { ...bass, sampleId: 'tone:fm-bell' };
+    let activeNote: ResolveNoteEventInputV2['activeNote'];
+    const events = [];
+    for (const [step, instrument] of [bass, bass, bell, bell].entries()) {
+      const result = resolveNoteEventV2(input(instrument, {
+        globalStep: step, scheduleOrdinal: step, stepTimeSeconds: 10 + step * 0.125,
+        activeNote,
+      }));
+      if (result.kind === 'silent') throw new Error(`Unexpected silence at step ${step}`);
+      // The recovery checkpoint can cross a MessagePort between steps.
+      activeNote = structuredClone(result.activeNote);
+      if (result.kind === 'note') events.push(result.event);
+    }
+    expect(events).toMatchObject([
+      { globalStep: 0, sampleId: bass.sampleId, tiedSteps: 4 },
+      { globalStep: 2, sampleId: bell.sampleId, tiedSteps: 2, pitchSemitones: 7 },
+    ]);
+  });
+
   it.each([
     ['global track cycle', null, [0, 1, 2, 3]],
     ['custom loop cycle', { start: 4, end: 5 }, [4, 5]],

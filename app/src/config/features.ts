@@ -76,9 +76,9 @@ export const features = {
 
   /**
    * Worklet Scheduler - AudioWorklet-based scheduler for lower jitter
-   * Default: false (main-thread scheduler is proven stable)
+   * Falls back to the timer on unsupported browsers, load failure or processor errors.
    */
-  workletScheduler: parseEnvBool(import.meta.env.VITE_FEATURE_WORKLET_SCHEDULER, false),
+  workletScheduler: parseEnvBool(import.meta.env.VITE_FEATURE_WORKLET_SCHEDULER, true),
 
   /**
    * Editor exposure only. Runtime parsing, preservation, scheduling, audio

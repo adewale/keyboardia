@@ -21,7 +21,7 @@
  * `removeTrackGain`, which disposes both registries along with the bus.
  */
 
-import { useEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import type { GridState } from '../types';
 import { audioEngine } from './engine';
 import { prepareInstrument } from './prepare-instrument';
@@ -32,7 +32,7 @@ export function useTrackInstrumentReconcile(state: GridState): void {
   // were just built for them.
   const lastInstrumentsRef = useRef<Map<string, string> | null>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const previous = lastInstrumentsRef.current;
     const current = new Map(state.tracks.map((track) => [track.id, track.sampleId]));
     lastInstrumentsRef.current = current;

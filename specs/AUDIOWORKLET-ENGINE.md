@@ -2,7 +2,7 @@
 
 > **Status:** Implemented — metering and pitch-shift worklets are always on;
 > the scheduler worklet ships behind `VITE_FEATURE_WORKLET_SCHEDULER`
-> (default off, see [Rollout](#rollout-feature-flag)). The shared-LFO worklet
+> (default on, see [Rollout](#rollout-feature-flag)). The shared-LFO worklet
 > was dropped: its node was created but never connected to any consumer
 > (`bug_004`), so it was removed pending real voice-modulation wiring —
 > resurrect from git history if that wiring is ever finished.
@@ -359,18 +359,22 @@ Both implement a common `IScheduler` interface so the rest of the engine is unaw
 
 ### Rollout (feature flag)
 
-The scheduler worklet is opt-in via `VITE_FEATURE_WORKLET_SCHEDULER`
-(`src/config/features.ts`, default `false` — the main-thread scheduler is
-proven stable). When the flag is on, engine initialization calls
-`upgradeToWorkletScheduler()` (`scheduler.ts`), which:
+The scheduler worklet is enabled by default. Set
+`VITE_FEATURE_WORKLET_SCHEDULER=false` at build time to use the timer.
 
-1. Returns `false` immediately if the flag is off or AudioWorklet is unsupported
-2. Dynamically imports and initializes `SchedulerWorkletHost`
-3. Stops the main-thread scheduler if it is playing
-4. Migrates `onBeat`/`onStepChange` callbacks already registered on the old
-   scheduler before swapping the exported singleton (`bug_005`)
+1. Load the worklet in parallel with synthesized samples. Fall back if the
+   browser lacks support, loading fails or selection exceeds one second.
+2. Move registered callbacks and the room clock before Play. An earlier
+   load cannot interrupt a running timer or reclaim a closed context.
+3. Schedule the first 150 ms synchronously. Continue in the processor at
+   the first unsent step, including ties, loop iteration and join offset.
+4. Send all onsets for each step together with its recovery checkpoint.
+   If the processor fails, the timer inherits pending visual updates and
+   continues from that checkpoint.
 
-Enable it in `.env.local` with `VITE_FEATURE_WORKLET_SCHEDULER=true`.
+The processor runs on the audio clock. Note dispatch still needs the main
+thread. Neither scheduler can guarantee uninterrupted sound when the OS
+suspends the audio context or freezes the page.
 
 ### Expected Impact
 

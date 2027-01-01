@@ -1,3 +1,4 @@
+import type { SchedulerWorkletHost } from './scheduler-worklet-host';
 import type { GridState } from '../types';
 import { MAX_STEPS, DEFAULT_STEP_COUNT } from '../types';
 import { audioEngine } from './engine';
@@ -120,6 +121,34 @@ export class Scheduler implements IScheduler {
     this.getServerTime = getServerTime ?? null;
   }
 
+  getMultiplayerMode() {
+    return { enabled: this.isMultiplayerMode, getServerTime: this.getServerTime };
+  }
+
+  /** Resume at the first unsent step, including across a tied note. */
+  resumePlayback(playback: NonNullable<ReturnType<SchedulerWorkletHost['getPlaybackState']>>): void {
+    this.isRunning = true;
+    this.getState = playback.getState;
+    this.playbackEpoch = playback.playbackEpoch;
+    this.totalStepsScheduled = playback.totalStepsScheduled;
+    this.currentStep = playback.currentStep;
+    this.nextStepTime = playback.nextStepTime;
+    this.loopIteration = playback.loopIteration;
+    this.activeNotes = playback.activeNotes;
+    this.lastTempo = playback.getState().tempo;
+    this.audioStartTime = this.nextStepTime - this.totalStepsScheduled * getStepDuration(this.lastTempo);
+    this.lastNotifiedBeat = playback.lastBeat;
+    this.lastNotifiedStep = playback.lastStep;
+    for (const { channel, at, value } of playback.pending) {
+      this.presentationClock.schedule(channel, at, () => {
+        if (channel === 'beat') this.onBeat?.(value);
+        else this.onStepChange?.(value);
+      }, value);
+    }
+    this.scheduleLoop();
+    setMediaSessionPlaybackState('playing');
+  }
+
   /**
    * Start playback
    * @param getState - Function to get current grid state
@@ -155,18 +184,20 @@ export class Scheduler implements IScheduler {
     // Get current audio context time
     this.audioStartTime = audioEngine.getCurrentTime();
 
-    if (this.isMultiplayerMode && serverStartTime && this.getServerTime) {
+    if (this.isMultiplayerMode && serverStartTime !== undefined && this.getServerTime) {
       const state = getState();
-      const { currentStep, nextStepTime } = computeJoinOffset({
+      const { currentStep, nextStepTime, loopIteration } = computeJoinOffset({
         audioStartTime: audioTime(this.audioStartTime),
         serverStartTime: serverTimeMs(serverStartTime),
         currentServerTime: serverTimeMs(this.getServerTime()),
         tempo: state.tempo,
         maxSteps: MAX_STEPS,
         loopStart: state.loopRegion?.start ?? 0,
+        loopEnd: state.loopRegion?.end,
       });
       this.currentStep = currentStep;
-      this.nextStepTime = nextStepTime;
+      this.loopIteration = loopIteration;
+      this.audioStartTime = this.nextStepTime = nextStepTime;
       logger.multiplayer.log(`Joining at step ${this.currentStep}`);
     } else {
       // Single player mode - start from beginning
@@ -229,25 +260,17 @@ export class Scheduler implements IScheduler {
     const currentTime = audioEngine.getCurrentTime();
     const stepDuration = getStepDuration(state.tempo);
 
-    // Phase 22: Detect BPM changes during playback and recalculate timing reference
-    // Without this fix, changing BPM causes nextStepTime to jump (since it's calculated as
-    // audioStartTime + totalStepsScheduled * stepDuration), which makes the scheduler
-    // try to "catch up" by scheduling many notes rapidly.
-    if (this.lastTempo !== 0 && this.lastTempo !== state.tempo) {
-      // BPM changed! Recalculate audioStartTime to maintain current position
-      // Formula: audioStartTime = currentTime - (totalStepsScheduled * NEW_stepDuration)
-      // This ensures nextStepTime ≈ currentTime after the change
-      const oldStepDuration = getStepDuration(this.lastTempo);
-      const elapsedAtOldTempo = this.totalStepsScheduled * oldStepDuration;
-
-      // Calculate where we should be at the new tempo to maintain musical position
-      // Keep the same number of steps scheduled, just adjust the reference point
-      this.audioStartTime = currentTime - (this.totalStepsScheduled * stepDuration);
-      this.nextStepTime = this.audioStartTime + (this.totalStepsScheduled * stepDuration);
-
-      logger.audio.log(`BPM changed: ${this.lastTempo} → ${state.tempo}, recalculated timing (steps=${this.totalStepsScheduled}, oldElapsed=${elapsedAtOldTempo.toFixed(3)}s)`);
+    // Preserve the next uncommitted boundary. Rebasing on the callback's
+    // wall time can schedule a new hit on top of one already sent to Web Audio.
+    if (this.lastTempo !== state.tempo) {
+      this.audioStartTime = this.nextStepTime - this.totalStepsScheduled * stepDuration;
+      this.lastTempo = state.tempo;
     }
-    this.lastTempo = state.tempo;
+    const loop = state.loopRegion;
+    if (loop && (this.currentStep < loop.start || this.currentStep > loop.end)) {
+      this.currentStep = loop.start;
+      this.activeNotes.clear();
+    }
 
     // Schedule all steps that fall within the lookahead window
     while (this.nextStepTime < currentTime + SCHEDULE_AHEAD_SEC) {
@@ -439,48 +462,103 @@ export class Scheduler implements IScheduler {
   }
 }
 
-// Singleton instance — reassigned by upgradeToWorkletScheduler() when feature flag is on
-export let scheduler: IScheduler = new Scheduler();
+// Reuse one timer across audio contexts. A replacement worklet can only take
+// ownership before playback starts. An old import may finish after teardown.
+const timer = new Scheduler();
+export let scheduler: Scheduler | SchedulerWorkletHost = timer;
+interface SchedulerOwner {
+  context: AudioContext;
+  ready: Promise<boolean>;
+}
+let owner: SchedulerOwner | undefined;
 
-/**
- * Attempt to upgrade from main-thread scheduler to AudioWorklet scheduler.
- * Only upgrades if the workletScheduler feature flag is on and the browser supports it.
- * Returns true if the upgrade succeeded.
- */
-export async function upgradeToWorkletScheduler(ctx: AudioContext): Promise<boolean> {
-  if (!features.workletScheduler) return false;
-  if (!supportsAudioWorklet(ctx)) return false;
+function activate(next: typeof scheduler): void {
+  const beat = scheduler.getOnBeat();
+  const step = scheduler.getOnStepChange();
+  const room = scheduler.getMultiplayerMode();
+  if (beat) next.setOnBeat(beat);
+  if (step) next.setOnStepChange(step);
+  next.setMultiplayerMode(room.enabled, room.getServerTime ?? undefined);
+  scheduler = next;
+  audioMetrics.setImplementation(next === timer ? 'main-thread' : 'worklet');
+}
 
+/** Invalidate pending imports before disconnecting the current context. */
+export function releaseWorkletScheduler(): void {
+  owner = undefined;
+  const previous = scheduler;
+  if (previous instanceof Scheduler) {
+    if (previous.isPlaying()) previous.stop();
+    return;
+  }
+  activate(timer);
+  previous.dispose();
+}
+
+export function upgradeToWorkletScheduler(ctx: AudioContext): Promise<boolean> {
+  if (owner?.context === ctx) return owner.ready;
+  if (scheduler.isPlaying() || !features.workletScheduler || !supportsAudioWorklet(ctx)) {
+    return Promise.resolve(false);
+  }
+  if (owner) releaseWorkletScheduler();
+  const request: SchedulerOwner = {
+    context: ctx,
+    ready: Promise.resolve().then(() => selectScheduler(request)),
+  };
+  owner = request;
+  return request.ready;
+}
+
+// A stalled network fetch or addModule must not strand Play or preview.
+// Once the timer wins, late candidates cannot replace it, even while idle.
+async function selectScheduler(request: SchedulerOwner): Promise<boolean> {
+  if (owner !== request) return false;
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      loadScheduler(request),
+      new Promise<false>(resolve => {
+        deadline = setTimeout(() => {
+          if (owner === request) owner = undefined;
+          resolve(false);
+        }, 1000);
+      }),
+    ]);
+  } finally {
+    clearTimeout(deadline);
+  }
+}
+
+async function loadScheduler(request: SchedulerOwner): Promise<boolean> {
+  const ctx = request.context;
+  let host: SchedulerWorkletHost | undefined;
   try {
     const { SchedulerWorkletHost } = await import('./scheduler-worklet-host');
-    const host = new SchedulerWorkletHost();
-    const ok = await host.initialize(ctx);
-    if (!ok) return false;
-
-    if (scheduler.isPlaying()) {
-      scheduler.stop();
-    }
-    // Migrate any callbacks already registered on the old scheduler.
-    // Without this, components like StepSequencer that registered an
-    // onBeat handler in a useEffect with stable deps lose the
-    // metronome pulse forever after the swap (bug_005).
-    const oldBeat = (scheduler as unknown as { getOnBeat?: () => ((b: number) => void) | null }).getOnBeat?.();
-    const oldStep = (scheduler as unknown as { getOnStepChange?: () => ((s: number) => void) | null }).getOnStepChange?.();
-    scheduler = host;
-    if (oldBeat) host.setOnBeat(oldBeat);
-    if (oldStep) host.setOnStepChange(oldStep);
-    logger.audio.log('Upgraded to worklet scheduler');
+    if (owner !== request) return false;
+    const candidate = new SchedulerWorkletHost();
+    host = candidate;
+    const ok = await candidate.initialize(ctx, () => {
+      if (scheduler !== candidate) return;
+      const playback = candidate.getPlaybackState();
+      releaseWorkletScheduler();
+      if (playback && ctx.state !== 'closed') timer.resumePlayback(playback);
+      logger.audio.warn('Scheduler processor failed, using the timer');
+    });
+    if (!ok || owner !== request || ctx.state === 'closed' || scheduler.isPlaying()) return false;
+    activate(candidate);
     return true;
   } catch (err) {
     logger.audio.warn('Worklet scheduler upgrade failed, keeping main-thread scheduler:', err);
     return false;
+  } finally {
+    if (!host || scheduler !== host) {
+      if (owner === request) owner = undefined;
+      host?.dispose();
+    }
   }
 }
 
-// HMR cleanup - stops playback and resets tracking during development
 registerHmrDispose('Scheduler', () => {
-  if (scheduler.isPlaying()) {
-    scheduler.stop();
-  }
+  releaseWorkletScheduler();
   resetSchedulerTracking();
 });

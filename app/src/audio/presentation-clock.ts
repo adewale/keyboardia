@@ -7,6 +7,7 @@ export interface PresentationFrameSource {
 
 interface PresentationEntry {
   at: AudioTime;
+  value: number;
   callback: () => void;
 }
 
@@ -52,9 +53,15 @@ export class PresentationClock {
     return count;
   }
 
-  schedule(channel: string, at: AudioTime, callback: () => void): void {
+  /** A replacement scheduler must own new callbacks, never the old host. */
+  snapshot() {
+    return [...this.pending].flatMap(([channel, entries]) =>
+      entries.map(({ at, value }) => ({ channel, at, value })));
+  }
+
+  schedule(channel: string, at: AudioTime, callback: () => void, value = 0): void {
     const entries = this.pending.get(channel) ?? [];
-    entries.push({ at, callback });
+    entries.push({ at, callback, value });
     entries.sort((left, right) => left.at - right.at);
     if (entries.length > MAX_PENDING_PER_CHANNEL) {
       entries.splice(0, entries.length - MAX_PENDING_PER_CHANNEL);

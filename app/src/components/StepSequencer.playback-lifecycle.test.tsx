@@ -1,12 +1,15 @@
 // @vitest-environment jsdom
 import { StrictMode } from 'react';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { Track } from '../types';
+import { audioEngine } from '../audio/engine';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import traces from '../../../specs/formal/app-traces.json';
 const mocks = vi.hoisted(() => ({
+  sessionId: null as string | null,
   start: vi.fn(),
   stop: vi.fn(),
+  updateState: vi.fn(),
   setOnStepChange: vi.fn(),
   setOnBeat: vi.fn(),
   preload: vi.fn<() => Promise<void>>(),
@@ -43,14 +46,18 @@ vi.mock('../state/grid', () => ({
     dispatch: mocks.dispatch,
   }),
 }));
-vi.mock('../context/MultiplayerContext', () => ({ useMultiplayerContext: () => null }));
+vi.mock('../context/MultiplayerContext', () => ({
+  useMultiplayerContext: () => mocks.sessionId === null ? null : {
+    sessionId: mocks.sessionId, dispatch: mocks.dispatch,
+  },
+}));
 vi.mock('../hooks/useDisplayMode', () => ({ useOrientationMode: () => 'desktop' }));
 vi.mock('../hooks/useKeyboard', () => ({ useKeyboard: () => undefined }));
-vi.mock('../audio/useSchedulerStateSync', () => ({ useSchedulerStateSync: () => undefined }));
 vi.mock('../audio/useTrackPrewarm', () => ({ useTrackPrewarm: () => undefined }));
 vi.mock('../audio/scheduler', () => ({ scheduler: {
   start: mocks.start,
   stop: mocks.stop,
+  updateState: mocks.updateState,
   setOnStepChange: mocks.setOnStepChange,
   setOnBeat: mocks.setOnBeat,
 } }));
@@ -63,9 +70,6 @@ vi.mock('../audio/media-session', () => ({
     mocks.mediaHandlers = handlers;
     return mocks.mediaCleanup;
   }),
-}));
-vi.mock('../audio/engine', () => ({
-  audioEngine: { removeTrackGain: vi.fn(), setFMParams: vi.fn(), setTrackVolume: vi.fn() },
 }));
 vi.mock('./Transport', () => ({ Transport: ({ onPlayPause }: { onPlayPause: () => void }) => <button onClick={onPlayPause}>Start test playback</button> }));
 vi.mock('./TransportBar', () => ({ TransportBar: () => null }));
@@ -81,6 +85,7 @@ import { StepSequencer } from './StepSequencer';
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.sessionId = null;
   mocks.state.tracks = [];
   mocks.state.isPlaying = false;
   mocks.state.currentStep = -1;
@@ -109,9 +114,41 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
 });
 
 describe('StepSequencer playback lifecycle', () => {
+  it('keeps the timer, mixer and worklet in sync when a snapshot replaces one instrument and adds another', async () => {
+    const track: Track = {
+      id: 'lead', name: 'Lead', sampleId: 'tone:fm-bass',
+      steps: Array(128).fill(false), parameterLocks: Array(128).fill(null),
+      volume: 1, muted: false, soloed: false, transpose: 0, stepCount: 16,
+    };
+    mocks.state = { ...mocks.state, tracks: [track] };
+    const view = render(<StepSequencer />);
+    mocks.mediaHandlers!.play();
+    await waitFor(() => expect(start).toHaveBeenCalledOnce());
+    const [readTimerState] = start.mock.lastCall!;
+    mocks.state = { ...mocks.state, isPlaying: true };
+    view.rerender(<StepSequencer />);
+
+    const volume = vi.spyOn(audioEngine, 'setTrackVolume');
+    const fmParams = { harmonicity: 5, modulationIndex: 10 };
+    mocks.state = { ...mocks.state, tracks: [
+      { ...track, sampleId: 'tone:fm-bell', fmParams },
+      { ...track, id: 'added', sampleId: 'snare', volume: 0.42, pan: 0.3 },
+    ] };
+    mocks.updateState.mockImplementationOnce(snapshot => {
+      expect(readTimerState()).toBe(snapshot);
+      expect(volume).toHaveBeenCalledWith('added', 0.42);
+      expect(audioEngine.getTrackPan('added')).toBe(0.3);
+    });
+    view.rerender(<StepSequencer />);
+    expect(mocks.updateState).toHaveBeenCalledExactlyOnceWith(mocks.state);
+    // Disposing the old synth must not wipe the replacement's FM settings.
+    expect(audioEngine.getFMParams('lead')).toEqual(fmParams);
+  });
+
   it('keeps grid handlers stable across ticks and redirects them after replacing the track', () => {
     const track: Track = {
       id: 'first', name: 'Lead', sampleId: 'synth:lead',
@@ -135,6 +172,42 @@ describe('StepSequencer playback lifecycle', () => {
     replacement.onSetParameterLock(7, null);
     expect(dispatch).toHaveBeenCalledWith({ type: 'TOGGLE_STEP', trackId: 'second', step: 7 });
     expect(dispatch).toHaveBeenCalledWith({ type: 'SET_PARAMETER_LOCK', trackId: 'second', step: 7, lock: null });
+  });
+
+  it('stops the sequencer and invalidates the old playhead when New resets the grid', async () => {
+    mocks.sessionId = 'previous';
+    const view = render(<StepSequencer />);
+    mocks.mediaHandlers!.play();
+    await waitFor(() => expect(start).toHaveBeenCalledOnce());
+    const [onStep] = setOnStepChange.mock.lastCall!;
+    mocks.state.isPlaying = true;
+    view.rerender(<StepSequencer />);
+    onStep(4);
+    expect(dispatch).toHaveBeenCalledWith({ type: 'SET_CURRENT_STEP', step: 4 });
+
+    mocks.sessionId = 'next';
+    mocks.state.isPlaying = false;
+    view.rerender(<StepSequencer />);
+    expect(stop).toHaveBeenCalledOnce();
+    dispatch.mockClear();
+    onStep(5);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it('does not transfer a pending Play to a newly created session', async () => {
+    let release!: () => void;
+    preload.mockImplementationOnce(() => new Promise<void>(resolve => { release = resolve; }));
+    mocks.sessionId = 'previous';
+    const view = render(<StepSequencer />);
+    mocks.mediaHandlers!.play();
+    await waitFor(() => expect(preload).toHaveBeenCalledOnce());
+    mocks.sessionId = 'next';
+    view.rerender(<StepSequencer />);
+    await act(async () => { release(); });
+    expect(start).not.toHaveBeenCalled();
+    expect(dispatch).not.toHaveBeenCalledWith({ type: 'SET_PLAYING', isPlaying: true });
+    mocks.mediaHandlers!.play();
+    await waitFor(() => expect(start).toHaveBeenCalledOnce());
   });
 
   it('does not start playback when preload resolves after unmount', async () => {

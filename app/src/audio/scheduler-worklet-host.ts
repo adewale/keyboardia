@@ -6,8 +6,9 @@
  * interface as the main-thread Scheduler for seamless swapping.
  */
 
+import { SchedulerWindow } from './scheduler-window';
 import type { GridState } from '../types';
-import type { IScheduler, WorkletSchedulerState, WorkletTrack, WorkletPLock } from './scheduler-types';
+import type { IScheduler, WorkletCheckpoint, WorkletEvent, WorkletNoteEvent, WorkletSchedulerState, WorkletTrack } from './scheduler-types';
 import { MAX_STEPS, DEFAULT_STEP_COUNT } from '../shared/constants';
 import { audioEngine } from './engine';
 import { setMediaSessionPlaybackState } from './media-session';
@@ -15,10 +16,8 @@ import { parseInstrumentId, type InstrumentType } from './instrument-types';
 import { loadWorkletModule } from './worklet-support';
 import { audioMetrics } from './metrics/audio-metrics';
 import { computeJoinOffset } from './scheduler-multiplayer-sync';
-import { resolveNoteDynamics } from './note-dynamics';
 import { logger } from '../utils/logger';
 import { DEFAULT_TRACK_GATE } from '../shared/envelope';
-import type { ResolvedNoteEventV2 } from './resolved-note-event-v2';
 import schedulerWorkletUrl from './worklets/scheduler.worklet.ts?worker&url';
 import {
   audioContextClock,
@@ -31,29 +30,6 @@ import { dispatchResolvedNote } from './note-dispatcher';
 import type { ResolvedNoteEvent } from './resolved-note-event';
 import { PresentationClock } from './presentation-clock';
 
-// ─── Event types from the worklet ────────────────────────────────────────
-
-type NoteEvent = ResolvedNoteEventV2 & {
-  midiVelocity?: number;
-  noteGain?: number;
-  hasExplicitLock?: boolean;
-  loopIteration?: number;
-};
-
-interface StepEvent {
-  type: 'step';
-  step: number;
-  time: number;
-}
-
-interface BeatEvent {
-  type: 'beat';
-  beat: number;
-  time: number;
-}
-
-type WorkletEvent = NoteEvent | StepEvent | BeatEvent;
-
 // ─── Host ────────────────────────────────────────────────────────────────
 
 export class SchedulerWorkletHost implements IScheduler {
@@ -62,7 +38,9 @@ export class SchedulerWorkletHost implements IScheduler {
   private audioClock: AudioClock | null = null;
   private isRunning = false;
   private currentStep = 0;
-  private moduleLoaded = false;
+  private checkpoint: WorkletCheckpoint | null = null;
+  private getState: (() => GridState) | null = null;
+  private lastNotifiedStep = -1;
   private readonly presentationClock = new PresentationClock({
     now: () => this.audioClock?.now() ?? audioTime(0),
   });
@@ -72,20 +50,18 @@ export class SchedulerWorkletHost implements IScheduler {
   private onStepChange: ((step: number) => void) | null = null;
   private onBeat: ((beat: number) => void) | null = null;
 
-  // Multiplayer config — stored for future forwarding to worklet
   private multiplayerConfig: { enabled: boolean; getServerTime: (() => number) | null } = { enabled: false, getServerTime: null };
 
   /**
    * Initialize the worklet. Must be called before start().
    * Returns false if the worklet couldn't be loaded (fallback needed).
    */
-  async initialize(audioContext: AudioContext): Promise<boolean> {
+  async initialize(audioContext: AudioContext, onProcessorError?: () => void): Promise<boolean> {
     this.audioContext = audioContext;
     this.audioClock = audioContextClock(audioContext);
 
-    this.moduleLoaded = await loadWorkletModule(audioContext, schedulerWorkletUrl, 'scheduler-worklet');
-
-    if (!this.moduleLoaded) return false;
+    const loaded = await loadWorkletModule(audioContext, schedulerWorkletUrl, 'scheduler-worklet');
+    if (!loaded || this.audioContext !== audioContext) return false;
 
     this.node = new AudioWorkletNode(audioContext, 'scheduler-worklet', {
       numberOfInputs: 0,
@@ -93,15 +69,15 @@ export class SchedulerWorkletHost implements IScheduler {
       outputChannelCount: [1],
     });
 
-    // Connect to destination (worklet needs to be in the audio graph to process)
-    // Output is silent — the worklet only uses process() for timing
-    this.node.connect(audioContext.destination);
-
     this.node.port.onmessage = (e: MessageEvent<WorkletEvent>) => {
       this.handleEvent(e.data);
     };
 
-    audioMetrics.setImplementation('worklet');
+    // The IDL handler covers Chromium's 'error' and WebKit's
+    // 'processorerror' when the processor actually throws.
+    this.node.onprocessorerror = onProcessorError ?? null;
+    // The silent output keeps the scheduler in the graph.
+    this.node.connect(audioContext.destination);
     logger.audio.log('SchedulerWorkletHost initialized');
     return true;
   }
@@ -128,16 +104,30 @@ export class SchedulerWorkletHost implements IScheduler {
     this.multiplayerConfig = { enabled, getServerTime: getServerTime ?? null };
   }
 
+  getMultiplayerMode() {
+    return this.multiplayerConfig;
+  }
+
+  /** Recover at the first unsent step, independently of the UI frame clock. */
+  getPlaybackState() {
+    if (!this.checkpoint || !this.getState) return null;
+    const { nextStepTime, currentStep, totalStepsScheduled, loopIteration, playbackEpoch, ties } = this.checkpoint;
+    return {
+      nextStepTime, currentStep, totalStepsScheduled, loopIteration, playbackEpoch,
+      getState: this.getState,
+      activeNotes: new Map(ties),
+      lastStep: this.lastNotifiedStep,
+      lastBeat: this.checkpoint.lastBeat,
+      pending: this.presentationClock.snapshot(),
+    };
+  }
+
   start(getState: () => GridState, serverStartTime?: number): void {
     if (this.isRunning || !this.node || !this.audioContext) return;
     if (!audioEngine.isInitialized()) {
       logger.audio.warn('AudioEngine not initialized');
       return;
     }
-
-    this.isRunning = true;
-    setMediaSessionPlaybackState('playing');
-    this.playbackEpoch += 1;
 
     const state = getState();
     const workletState = this.serializeState(state);
@@ -148,7 +138,8 @@ export class SchedulerWorkletHost implements IScheduler {
     // (see scheduler.ts:152-177) and uses the same shared helper.
     let initialStep = state.loopRegion?.start ?? 0;
     let initialNextStepTime = startTime;
-    if (this.multiplayerConfig.enabled && serverStartTime && this.multiplayerConfig.getServerTime) {
+    let loopIteration = 0;
+    if (this.multiplayerConfig.enabled && serverStartTime !== undefined && this.multiplayerConfig.getServerTime) {
       const offset = computeJoinOffset({
         audioStartTime: audioTime(startTime),
         serverStartTime: serverTimeMs(serverStartTime),
@@ -156,27 +147,51 @@ export class SchedulerWorkletHost implements IScheduler {
         tempo: state.tempo,
         maxSteps: MAX_STEPS,
         loopStart: state.loopRegion?.start ?? 0,
+        loopEnd: state.loopRegion?.end,
       });
       initialStep = offset.currentStep;
       initialNextStepTime = offset.nextStepTime;
+      loopIteration = offset.loopIteration;
       logger.multiplayer.log(`Worklet joining at step ${initialStep}`);
     }
 
-    this.node.port.postMessage({
-      type: 'start',
-      state: workletState,
-      startTime,
-      initialStep,
-      initialNextStepTime,
-      multiplayer: this.multiplayerConfig.enabled,
-      playbackEpoch: this.playbackEpoch,
-    });
-
+    this.playbackEpoch++;
+    this.getState = getState;
+    this.currentStep = initialStep;
+    this.lastNotifiedStep = -1;
+    this.checkpoint = {
+      nextStepTime: initialNextStepTime, currentStep: initialStep, totalStepsScheduled: 0,
+      loopIteration, playbackEpoch: this.playbackEpoch, lastBeat: -1,
+    };
+    this.isRunning = true;
+    try {
+      const first = new SchedulerWindow(event => this.handleEvent(event));
+      first.start(workletState, startTime, initialStep, initialNextStepTime, this.playbackEpoch, loopIteration);
+      first.schedule(startTime);
+      this.node.port.postMessage({
+        type: 'start',
+        state: workletState,
+        startTime,
+        initialStep,
+        initialNextStepTime,
+        loopIteration,
+        primed: this.checkpoint,
+        multiplayer: this.multiplayerConfig.enabled,
+        playbackEpoch: this.playbackEpoch,
+      });
+    } catch (error) {
+      this.stop();
+      throw error;
+    }
+    setMediaSessionPlaybackState('playing');
     logger.audio.log('SchedulerWorkletHost started');
   }
 
   stop(): void {
+    if (!this.isRunning) return;
     this.isRunning = false;
+    this.checkpoint = null;
+    this.getState = null;
     setMediaSessionPlaybackState('paused');
     this.node?.port.postMessage({ type: 'stop' });
 
@@ -210,20 +225,28 @@ export class SchedulerWorkletHost implements IScheduler {
   // ─── Event handling ────────────────────────────────────────────────────
 
   private handleEvent(event: WorkletEvent): void {
-    if (!this.isRunning) return;
+    // A stop and restart can overtake already posted audio-thread messages.
+    if (!this.isRunning || event.playbackEpoch !== this.playbackEpoch) return;
 
     switch (event.type) {
       case 'note':
         this.handleNoteEvent(event);
         break;
-      case 'step':
-        this.scheduleUiCallback('step', event.time, () => {
-          this.currentStep = event.step;
-          this.onStepChange?.(event.step);
+      case 'step': {
+        // Do not retain or copy dispatched voices back into the priming message.
+        const { notes, ...checkpoint } = event;
+        this.checkpoint = checkpoint;
+        if (notes) for (const note of notes) this.handleNoteEvent(note);
+        if (this.lastNotifiedStep === checkpoint.step) break;
+        this.lastNotifiedStep = checkpoint.step;
+        this.scheduleUiCallback('step', checkpoint.time, checkpoint.step, () => {
+          this.currentStep = checkpoint.step;
+          this.onStepChange?.(checkpoint.step);
         });
         break;
+      }
       case 'beat':
-        this.scheduleUiCallback('beat', event.time, () => {
+        this.scheduleUiCallback('beat', event.time, event.beat, () => {
           this.onBeat?.(event.beat);
         });
         break;
@@ -236,13 +259,13 @@ export class SchedulerWorkletHost implements IScheduler {
    * of audio (review finding #1). Presentation is lossy and frame-driven;
    * audio scheduling never depends on it.
    */
-  private scheduleUiCallback(channel: string, eventTime: number, fn: () => void): void {
+  private scheduleUiCallback(channel: string, eventTime: number, value: number, fn: () => void): void {
     this.presentationClock.schedule(channel, audioTime(eventTime), () => {
       if (this.isRunning) fn();
-    });
+    }, value);
   }
 
-  private handleNoteEvent(event: NoteEvent): void {
+  private handleNoteEvent(event: WorkletNoteEvent): void {
     const { type: instrumentType, presetId } = parseInstrumentId(event.sampleId);
     this.playInstrumentNote(instrumentType, presetId, event);
   }
@@ -250,11 +273,8 @@ export class SchedulerWorkletHost implements IScheduler {
   private playInstrumentNote(
     instrumentType: InstrumentType,
     presetId: string,
-    event: NoteEvent,
+    event: WorkletNoteEvent,
   ): void {
-    const fallback = resolveNoteDynamics(event.volumeMultiplier);
-    const midiVelocity = event.midiVelocity ?? fallback.midiVelocity;
-    const noteGain = event.noteGain ?? fallback.noteGain;
     const resolved: ResolvedNoteEvent = {
       type: 'note',
       trackId: event.trackId,
@@ -265,10 +285,10 @@ export class SchedulerWorkletHost implements IScheduler {
       pitchSemitones: event.pitchSemitones,
       when: audioTime(event.time),
       duration: seconds(event.duration),
-      midiVelocity,
-      noteGain,
-      hasExplicitLock: event.hasExplicitLock ?? false,
-      loopIteration: event.loopIteration ?? 0,
+      midiVelocity: event.midiVelocity,
+      noteGain: event.noteGain,
+      hasExplicitLock: event.hasExplicitLock,
+      loopIteration: event.loopIteration,
       playbackMode: event.playbackMode,
       resolvedEnvelope: event.resolvedEnvelope,
       authoredEnvelope: event.authoredEnvelope,
@@ -296,7 +316,8 @@ export class SchedulerWorkletHost implements IScheduler {
       tracks: state.tracks.map((t): WorkletTrack => ({
         id: t.id,
         sampleId: t.sampleId,
-        steps: [...t.steps],
+        // postMessage already takes a structured clone of the snapshot.
+        steps: t.steps,
         stepCount: t.stepCount ?? DEFAULT_STEP_COUNT,
         muted: t.muted,
         soloed: t.soloed,
@@ -304,24 +325,11 @@ export class SchedulerWorkletHost implements IScheduler {
         swing: t.swing ?? 0,
         gate: t.gate ?? DEFAULT_TRACK_GATE,
         envelopeTimeUnit: t.envelopeTimeUnit ?? 'seconds',
+        envelope: t.envelope,
         envelopeV2: t.envelopeV2,
         samplePlaybackMode: t.samplePlaybackMode,
         largePitchShiftLatencySeconds: latencyProbe?.call(audioEngine, t.sampleId, 7) ?? 0,
-        parameterLocks: t.parameterLocks.map((pl): WorkletPLock | null => {
-          if (!pl) return null;
-          return {
-            pitch: pl.pitch,
-            volume: pl.volume,
-            tie: pl.tie,
-            attack: pl.attack,
-            decay: pl.decay,
-            release: pl.release,
-            attackDuration: pl.attackDuration,
-            holdDuration: pl.holdDuration,
-            decayDuration: pl.decayDuration,
-            releaseDuration: pl.releaseDuration,
-          };
-        }),
+        parameterLocks: t.parameterLocks,
       })),
     };
   }
@@ -330,9 +338,15 @@ export class SchedulerWorkletHost implements IScheduler {
 
   dispose(): void {
     this.stop();
-    this.node?.disconnect();
-    this.node = null;
+    if (this.node) {
+      this.node.onprocessorerror = null;
+      this.node.port.onmessage = null;
+      this.node.port.postMessage({ type: 'dispose' });
+      this.node.port.close();
+      this.node.disconnect();
+      this.node = null;
+    }
     this.audioContext = null;
-    this.moduleLoaded = false;
+    this.audioClock = null;
   }
 }

@@ -7,13 +7,16 @@
  * We sidestep AudioWorkletNode (not available in jsdom) by injecting a
  * mock node whose `port.postMessage` we can inspect.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // The host imports audioEngine at module load. Stub out the surface it
 // touches during start() so the test can run without a real audio graph.
 vi.mock('./engine', () => ({
   audioEngine: {
     isInitialized: () => true,
+    isSampledInstrumentReady: () => true,
+    playSampledInstrument: vi.fn(),
+    playSample: vi.fn(),
     getAudibleOutputLatencySeconds: (sampleId: string, pitch: number) =>
       !sampleId.includes(':') && Math.abs(pitch) > 6 ? 1024 / 48_000 : 0,
   },
@@ -47,6 +50,8 @@ describe('SchedulerWorkletHost — multiplayer start', () => {
     (host as unknown as { node: unknown }).node = mockNode;
     (host as unknown as { audioContext: unknown }).audioContext = mockCtx;
   });
+
+  afterEach(() => host.stop());
 
   it('passes initialStep=0 and initialNextStepTime=startTime when not in multiplayer', () => {
     host.start(makeBlankState);

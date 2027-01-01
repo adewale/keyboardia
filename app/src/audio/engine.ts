@@ -36,7 +36,7 @@ import { registerHmrDispose } from '../utils/hmr';
 import { supportsAudioWorklet, loadWorkletModule } from './worklet-support';
 import pitchShiftWorkletUrl from './worklets/pitch-shift.worklet.ts?worker&url';
 import { MeteringHost, meteringHost } from './metering-host';
-import { upgradeToWorkletScheduler } from './scheduler';
+import { releaseWorkletScheduler, upgradeToWorkletScheduler } from './scheduler';
 import { audioMetrics, type AudioMetricsSnapshot } from './metrics/audio-metrics';
 import * as Tone from 'tone';
 import { clamp, DEFAULT_TEMPO, MIN_TEMPO, MAX_TEMPO } from '../shared/constants';
@@ -483,8 +483,12 @@ export class AudioEngine {
     }
     logger.audio.log('Registered sampled instruments (lazy loading enabled):', SAMPLED_INSTRUMENTS);
 
-    // Load synthesized samples
-    const samples = await createSynthesizedSamples(this.audioContext);
+    // Select the scheduler before exposing playback readiness. Otherwise a
+    // slow module load could swap out a running timer and stop the first loop.
+    const [samples] = await Promise.all([
+      createSynthesizedSamples(this.audioContext),
+      this === audioEngine && upgradeToWorkletScheduler(this.audioContext),
+    ]);
     this.assertRuntimeGeneration(generation);
     this.samples = samples;
 
@@ -729,19 +733,6 @@ export class AudioEngine {
       if (!this.runtimeReadiness.isCurrent(generation)) return;
     } catch (err) {
       logger.audio.warn('Pitch-shift worklet failed to load:', err);
-    }
-
-    // bug_004: shared-LFO worklet loader removed. The worklet processor
-    // and its consumer wiring were never connected — voices used their
-    // own per-voice Tone.LFO instances. Resurrect by re-adding the
-    // worklet file + loader and wiring voice modulation to its outputs.
-
-    // Attempt worklet scheduler upgrade (behind feature flag, default: off)
-    try {
-      await upgradeToWorkletScheduler(this.audioContext);
-      if (!this.runtimeReadiness.isCurrent(generation)) return;
-    } catch (err) {
-      logger.audio.warn('Scheduler worklet upgrade failed:', err);
     }
   }
 
@@ -2319,6 +2310,7 @@ export class AudioEngine {
     logger.audio.log('Disposing AudioEngine...');
     // Invalidate every in-flight async completion before releasing nodes.
     this.runtimeReadiness.dispose();
+    if (this === audioEngine) releaseWorkletScheduler();
 
     // Stop the basic synth engine and retire its active voice registry.
     synthEngine.stopAll();
