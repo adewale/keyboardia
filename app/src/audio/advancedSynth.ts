@@ -931,7 +931,8 @@ export class AdvancedSynthEngine {
 
     try {
       const ctx = Tone.getContext();
-      if (ctx.state !== 'running') {
+      // Tone.OfflineContext queues notes before its render clock starts.
+      if (ctx.state !== 'running' && !(ctx.isOffline && ctx.state === 'suspended')) {
         issues.push(`Tone.js context state is "${ctx.state}" (expected "running")`);
       }
     } catch (e) {

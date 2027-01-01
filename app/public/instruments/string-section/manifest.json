@@ -12,69 +12,453 @@
     "source": "VSCO 2 Community Edition (Cello & Viola Sections)",
     "url": "https://github.com/sgossner/VSCO-2-CE",
     "license": "CC0 1.0 Universal (Public Domain)",
-    "changes": "G5 delivery re-encoded from Strings/Viola Section/susvib/ViolaEns_susvib_G4_v1_1.wav at source revision 440300901dfe9275fd84e0b7763af1f8443ae62e (SHA-256 624a70ef842744cb7847a07fba3115ace5689746a107da91f237bf2534d42b03): trim 19.7505669 ms, +15.5 dB, 44.1 kHz stereo 160 kbps AAC-LC. This avoids decoder-specific MP3 priming."
+    "changes": "G5 delivery re-encoded from Strings/Viola Section/susvib/ViolaEns_susvib_G4_v1_1.wav at source revision 440300901dfe9275fd84e0b7763af1f8443ae62e (SHA-256 624a70ef842744cb7847a07fba3115ace5689746a107da91f237bf2534d42b03): trim 19.7505669 ms, +15.5 dB, 44.1 kHz stereo 160 kbps AAC-LC. This avoids decoder-specific MP3 priming. Paired recorded soft and loud bowed notes at each original root, retaining the same section and all prior recordings. Trimmed silence, corrected measured pitch offsets and matched playback levels."
   },
   "samples": [
     {
       "note": 36,
-      "file": "C2.mp3"
+      "file": "36-soft.m4a",
+      "velocityMin": 0,
+      "velocityMax": 75,
+      "gainDb": -3.822
+    },
+    {
+      "note": 36,
+      "file": "C2.mp3",
+      "velocityMin": 76,
+      "velocityMax": 127,
+      "gainDb": 2.36
     },
     {
       "note": 40,
       "file": "E2.mp3",
-      "gainDb": 0.329
+      "velocityMin": 0,
+      "velocityMax": 75,
+      "gainDb": -1.138
+    },
+    {
+      "note": 40,
+      "file": "40-loud.m4a",
+      "velocityMin": 76,
+      "velocityMax": 127,
+      "gainDb": -0.817
     },
     {
       "note": 43,
-      "file": "G2.mp3"
+      "file": "G2.mp3",
+      "velocityMin": 0,
+      "velocityMax": 75,
+      "gainDb": -1.665
+    },
+    {
+      "note": 43,
+      "file": "43-loud.m4a",
+      "velocityMin": 76,
+      "velocityMax": 127,
+      "gainDb": -3.545
     },
     {
       "note": 47,
-      "file": "B2.mp3"
+      "file": "B2.mp3",
+      "velocityMin": 0,
+      "velocityMax": 75,
+      "gainDb": -2.687
+    },
+    {
+      "note": 47,
+      "file": "47-loud.m4a",
+      "velocityMin": 76,
+      "velocityMax": 127,
+      "gainDb": -5.097
     },
     {
       "note": 50,
-      "file": "D3.mp3"
+      "file": "D3.mp3",
+      "velocityMin": 0,
+      "velocityMax": 75,
+      "gainDb": -0.819
+    },
+    {
+      "note": 50,
+      "file": "50-loud.m4a",
+      "velocityMin": 76,
+      "velocityMax": 127,
+      "gainDb": -3.406
     },
     {
       "note": 52,
-      "file": "E3.mp3"
+      "file": "E3.mp3",
+      "velocityMin": 0,
+      "velocityMax": 75,
+      "gainDb": 1.121
+    },
+    {
+      "note": 52,
+      "file": "52-loud.m4a",
+      "velocityMin": 76,
+      "velocityMax": 127,
+      "gainDb": 0.889
     },
     {
       "note": 55,
-      "file": "G3.mp3"
+      "file": "G3.mp3",
+      "velocityMin": 0,
+      "velocityMax": 75,
+      "gainDb": -1.044
+    },
+    {
+      "note": 55,
+      "file": "55-loud.m4a",
+      "velocityMin": 76,
+      "velocityMax": 127,
+      "gainDb": -0.111
     },
     {
       "note": 60,
-      "file": "C4.mp3"
+      "file": "60-soft.m4a",
+      "velocityMin": 0,
+      "velocityMax": 75,
+      "gainDb": -7.74
+    },
+    {
+      "note": 60,
+      "file": "C4.mp3",
+      "velocityMin": 76,
+      "velocityMax": 127
     },
     {
       "note": 65,
-      "file": "F4.mp3"
+      "file": "F4.mp3",
+      "velocityMin": 0,
+      "velocityMax": 75,
+      "gainDb": 0.841
+    },
+    {
+      "note": 65,
+      "file": "65-loud.m4a",
+      "velocityMin": 76,
+      "velocityMax": 127,
+      "gainDb": 0.634
     },
     {
       "note": 69,
-      "file": "A4.mp3"
+      "file": "A4.mp3",
+      "velocityMin": 0,
+      "velocityMax": 75,
+      "gainDb": -3.281
+    },
+    {
+      "note": 69,
+      "file": "69-loud.m4a",
+      "velocityMin": 76,
+      "velocityMax": 127,
+      "gainDb": -2.326
     },
     {
       "note": 72,
-      "file": "C5.mp3"
+      "file": "72-soft.m4a",
+      "velocityMin": 0,
+      "velocityMax": 75,
+      "gainDb": -5.532
+    },
+    {
+      "note": 72,
+      "file": "C5.mp3",
+      "velocityMin": 76,
+      "velocityMax": 127,
+      "gainDb": 1.219
     },
     {
       "note": 76,
-      "file": "E5.mp3"
+      "file": "E5.mp3",
+      "velocityMin": 0,
+      "velocityMax": 75,
+      "gainDb": -0.242
+    },
+    {
+      "note": 76,
+      "file": "76-loud.m4a",
+      "velocityMin": 76,
+      "velocityMax": 127,
+      "gainDb": -0.739
     },
     {
       "note": 79,
-      "file": "G5.m4a"
+      "file": "G5.m4a",
+      "velocityMin": 0,
+      "velocityMax": 75,
+      "gainDb": -2.129
+    },
+    {
+      "note": 79,
+      "file": "79-loud.m4a",
+      "velocityMin": 76,
+      "velocityMax": 127,
+      "gainDb": -0.94
     },
     {
       "note": 83,
-      "file": "B5.mp3"
+      "file": "B5.mp3",
+      "velocityMin": 0,
+      "velocityMax": 75,
+      "gainDb": -0.56
+    },
+    {
+      "note": 83,
+      "file": "83-loud.m4a",
+      "velocityMin": 76,
+      "velocityMax": 127,
+      "gainDb": -0.73
     },
     {
       "note": 86,
-      "file": "D6.mp3"
+      "file": "86-soft.m4a",
+      "velocityMin": 0,
+      "velocityMax": 75,
+      "gainDb": -3.863
+    },
+    {
+      "note": 86,
+      "file": "D6.mp3",
+      "velocityMin": 76,
+      "velocityMax": 127,
+      "gainDb": 3.912
     }
-  ]
+  ],
+  "velocityCrossfade": 26,
+  "velocityBlend": "paired",
+  "keyBalanceDb": {
+    "38": [
+      -2.65,
+      -2.65
+    ],
+    "39": [
+      -0.7966,
+      -2.0655,
+      -0.3136
+    ],
+    "40": [
+      -0.3214,
+      -1.8903,
+      0.0432
+    ],
+    "41": [
+      -0.9601,
+      -2.0253,
+      0.9601
+    ],
+    "42": [
+      0,
+      -0.5299,
+      -0.122
+    ],
+    "43": [
+      0,
+      -0.3895,
+      -0.2333
+    ],
+    "44": [
+      -0.4554,
+      -0.0529,
+      -0.9731
+    ],
+    "45": [
+      0,
+      -0.9685
+    ],
+    "46": [
+      0,
+      -1.3204
+    ],
+    "47": [
+      0,
+      -1.7893
+    ],
+    "48": [
+      0,
+      -2.35
+    ],
+    "49": [
+      -2.65,
+      -0.7205
+    ],
+    "50": [
+      0,
+      -1.9923
+    ],
+    "51": [
+      -0.4344,
+      -0.0209,
+      -0.0235
+    ],
+    "52": [
+      -0.6844,
+      -0.715,
+      0.6791
+    ],
+    "53": [
+      -2.1159,
+      -1.6124,
+      1.6125
+    ],
+    "54": [
+      0,
+      0,
+      -0.3223
+    ],
+    "55": [
+      0,
+      -0.132
+    ],
+    "56": [
+      0,
+      -0.1793,
+      -0.0622
+    ],
+    "57": [
+      0,
+      0,
+      -0.7338
+    ],
+    "58": [
+      -1.85,
+      -2.65,
+      1.85
+    ],
+    "59": [
+      -0.516,
+      -1.9022,
+      0.516
+    ],
+    "60": [
+      -0.0432,
+      -1.5834,
+      0.0432
+    ],
+    "61": [
+      -0.6946,
+      -1.794,
+      0.5618
+    ],
+    "62": [
+      -2.65,
+      -2.2908,
+      1.7092
+    ],
+    "64": [
+      0,
+      -0.2789
+    ],
+    "65": [
+      -0.6533,
+      -0.6111
+    ],
+    "66": [
+      -2.65,
+      -1.3317,
+      0.4875
+    ],
+    "67": [
+      0,
+      -0.9204
+    ],
+    "68": [
+      0,
+      -1.2846
+    ],
+    "69": [
+      -0.0034,
+      -1.8868,
+      0.0034
+    ],
+    "70": [
+      -0.3102,
+      -2.65,
+      0.3102
+    ],
+    "71": [
+      -2.35,
+      0,
+      -0.3
+    ],
+    "72": [
+      -0.6665,
+      -0.0189,
+      -0.8963
+    ],
+    "73": [
+      0,
+      0,
+      -1.7275
+    ],
+    "74": [
+      -0.6565,
+      -0.3201,
+      0.3202
+    ],
+    "75": [
+      0,
+      -0.2478
+    ],
+    "76": [
+      -0.2541,
+      -0.6469,
+      0.2541
+    ],
+    "77": [
+      -1.4918,
+      -1.4918,
+      1.4918
+    ],
+    "78": [
+      0,
+      0,
+      -1.4766
+    ],
+    "79": [
+      -0.0004,
+      -0.0573,
+      -1.0001
+    ],
+    "80": [
+      -0.4232,
+      0,
+      -0.9339
+    ],
+    "81": [
+      -0.8097,
+      -1.5379,
+      0.8097
+    ],
+    "82": [
+      0,
+      -0.964
+    ],
+    "83": [
+      -0.8036,
+      -0.5942,
+      -0.4474
+    ],
+    "84": [
+      -1.2927,
+      -0.0004,
+      -1.3573
+    ],
+    "85": [
+      0,
+      -0.1128
+    ],
+    "86": [
+      0,
+      -0.0894
+    ],
+    "87": [
+      0,
+      -0.0189
+    ],
+    "88": [
+      0,
+      -0.0462
+    ]
+  }
 }

@@ -8,7 +8,7 @@
  * during playback.
  */
 
-import { useEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import type { GridState } from '../types';
 import { audioEngine } from './engine';
 
@@ -21,30 +21,25 @@ export function useSchedulerStateSync(
   state: GridState,
   isPlaying: boolean,
 ): void {
-  const hasSyncedInitialRef = useRef(false);
+  const previous = useRef<{ scheduler: StateSyncTarget; state: GridState } | null>(null);
 
-  // Base faders, tempo, and FM parameters are audio-engine state, not note
-  // events. Reconcile them even while stopped so lazy buses and the first note
-  // inherit the current local or multiplayer snapshot.
-  useEffect(() => {
-    audioEngine.syncGridAudioState(state);
-  }, [state]);
+  // Publish the same committed snapshot as the timer's useStableGetter. In
+  // particular, a peer edit can be batched with SET_PLAYING after start()
+  // serialized the previous commit. Never skip that update just because
+  // playback has only just started.
+  useLayoutEffect(() => {
+    const last = previous.current;
+    previous.current = { scheduler, state };
 
-  useEffect(() => {
-    if (!isPlaying) {
-      // Reset the "first render while playing" guard so a later play session
-      // behaves the same way.
-      hasSyncedInitialRef.current = false;
-      return;
+    // Grid edits replace the tracks array. Playhead ticks, focus and
+    // selection keep it, so they need neither a mixer pass nor a worklet copy.
+    const mixChanged = !last || last.state.tracks !== state.tracks || last.state.tempo !== state.tempo;
+    if (mixChanged) audioEngine.syncGridAudioState(state);
+
+    if (!isPlaying || !last) return;
+    if (mixChanged || last.scheduler !== scheduler
+        || last.state.swing !== state.swing || last.state.loopRegion !== state.loopRegion) {
+      scheduler.updateState?.(state);
     }
-
-    if (!hasSyncedInitialRef.current) {
-      // The first render while playing is right after scheduler.start(),
-      // which already serialized the current state. Nothing to push.
-      hasSyncedInitialRef.current = true;
-      return;
-    }
-
-    scheduler.updateState?.(state);
   }, [scheduler, state, isPlaying]);
 }

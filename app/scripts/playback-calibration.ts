@@ -1,6 +1,8 @@
+import { beforeCoverage } from './sample-modeled-roots';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import sax from '../sample-pipeline/remediation-receipts/sax-roots.json';
 import repairs from '../sample-pipeline/decode-repairs.json';
 import playback from '../sample-pipeline/remediation-receipts/playback-calibrations.json';
 import { shiftMp3Headroom } from './mp3-headroom';
@@ -14,6 +16,7 @@ export function beforePlaybackCalibration(id: string, deliveredManifest: string)
       playback.perceptualPreferenceClaimed !== false || playback.sourceCommit !== repairs.sourceCommit) {
     throw new Error('Invalid objective playback calibration receipt');
   }
+  deliveredManifest = beforeCoverage(id, deliveredManifest);
   const revision = playback.instruments.find(entry => entry.id === id);
   if (!revision) return deliveredManifest;
   if (revision.manifestSha256 !== deliveredManifest) throw new Error(`${id}: unrecorded manifest change`);
@@ -22,6 +25,16 @@ export function beforePlaybackCalibration(id: string, deliveredManifest: string)
 
 export function originalRecordingHash(id: string, file: string): string {
   const bytes = readFileSync(path.resolve('public/instruments', id, file));
+  // The alternate recording replaces one soft layer only. Retain and
+  // validate the exact earlier AAC bytes used in the listening comparison.
+  const swapped = sax.replacement;
+  if (id === sax.id && file === swapped.file) {
+    const previous = readFileSync(path.resolve('sample-pipeline/evidence', id, swapped.previousFile));
+    if (digest(bytes) !== swapped.deliverySha256 || digest(previous) !== swapped.previousSha256) {
+      throw new Error(`${id}/${file}: recording exchange does not match the receipt`);
+    }
+    return swapped.previousSha256;
+  }
   const revision = playback.instruments.find(entry => entry.id === id);
   const headroom = revision?.headroom.find(entry => entry.file === file);
   if (!headroom) return digest(bytes);

@@ -17,6 +17,8 @@ class CaptureWorkletProcessor extends AudioWorkletProcessor {
   private frameCount = 0;
   private capturedFrames = 0;
   private armed = false;
+  private nextFrame: number | null = null;
+  private awaitingClock = false;
 
   constructor(options: AudioWorkletNodeOptions) {
     super(options);
@@ -25,6 +27,8 @@ class CaptureWorkletProcessor extends AudioWorkletProcessor {
         this.startFrame = Math.max(currentFrame, Math.floor(event.data.startFrame));
         this.frameCount = Math.max(0, Math.floor(event.data.frameCount));
         this.capturedFrames = 0;
+        this.nextFrame = null;
+        this.awaitingClock = false;
         this.armed = this.frameCount > 0;
         this.port.postMessage({
           type: 'armed',
@@ -40,14 +44,31 @@ class CaptureWorkletProcessor extends AudioWorkletProcessor {
   process(inputs: Float32Array[][]): boolean {
     if (!this.armed) return true;
     const quantumFrames = inputs.find(input => input[0]?.length)?.[0].length ?? 128;
-    const quantumStart = currentFrame;
+    // Chromium may publish the previous stamp even though new PCM arrived.
+    // Track callbacks *before* the armed start too. Otherwise a stale stamp
+    // on the first wanted block discards it and shifts the entire capture.
+    const reported = currentFrame;
+    // The first callback after attaching a worklet to a running context can
+    // report zero. Start tracking one block before the armed interval.
+    if (this.nextFrame === null && reported + 2 * quantumFrames <= this.startFrame) return true;
+    const quantumStart = this.nextFrame ?? reported;
+    const repeated = this.nextFrame !== null && !this.awaitingClock
+      && reported === quantumStart - quantumFrames;
+    if ((reported !== quantumStart && !repeated)
+        || (this.nextFrame === null && reported > this.startFrame)) {
+      this.finish('discontinuity');
+      return true;
+    }
+    this.nextFrame = quantumStart + quantumFrames;
+    this.awaitingClock = repeated;
+    // A repeat on the last block needs one more timestamp to confirm it.
+    if (this.capturedFrames === this.frameCount) {
+      this.finish('complete');
+      return true;
+    }
     const quantumEnd = quantumStart + quantumFrames;
     if (quantumEnd <= this.startFrame) return true;
 
-    // Render callbacks are sequential PCM even when Chromium repeats or skips
-    // the diagnostic `currentFrame` value under main-thread pressure. Advance
-    // the armed capture by frames actually received so the transferable chunks
-    // stay contiguous; keep renderFrame as a drift diagnostic.
     const sourceOffset = this.capturedFrames === 0
       ? Math.max(0, this.startFrame - quantumStart)
       : 0;
@@ -67,18 +88,18 @@ class CaptureWorkletProcessor extends AudioWorkletProcessor {
     this.port.postMessage({
       type: 'chunk',
       absoluteFrame: captureStart,
-      renderFrame: quantumStart + sourceOffset,
+      renderFrame: reported + sourceOffset,
       captureOffset,
       frameCount: length,
       taps,
     }, transfer);
     this.capturedFrames += length;
 
-    if (this.capturedFrames >= this.frameCount) this.finish('complete');
+    if (this.capturedFrames === this.frameCount && !repeated) this.finish('complete');
     return true;
   }
 
-  private finish(reason: 'complete' | 'stopped'): void {
+  private finish(reason: 'complete' | 'stopped' | 'discontinuity'): void {
     if (!this.armed && reason === 'stopped') return;
     this.armed = false;
     this.port.postMessage({

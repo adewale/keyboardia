@@ -18,11 +18,13 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { OfflineAudioContext } from 'node-web-audio-api';
 import { rmsDb, spectralCentroidHz } from '../src/test/audio-measures';
-import { nearestSampleNote } from '../src/audio/sample-selection';
+import { calibratedFilterBanks, filterProbeLayers, verifyFilterLayers } from './velocity-filter-layers';
+import type { InstrumentManifest, SampleMapping } from '../src/audio/sampled-instrument';
 import {
   velocitySampleCutoffForNoteAt,
   VELOCITY_FILTER_OCTAVES,
   VELOCITY_FILTER_Q,
+  VELOCITY_FILTER_PROBE_VELOCITY,
 } from '../src/audio/velocity-sample-filter';
 
 const INSTRUMENTS_DIR = 'public/instruments';
@@ -34,20 +36,11 @@ if (SAMPLE_RATE !== 44_100 && SAMPLE_RATE !== 48_000) {
 const CENTROID_WINDOW_SEC = 0.25;
 const ONSET_SKIP_SEC = 0.02;
 const MEASURABLE_FLOOR_DB = -70;
-const PROBE_VELOCITY = 40;
 const TARGET_DROP_MIN_PCT = 26;
 const TARGET_DROP_MAX_PCT = 35;
 const SOLVE_TARGET_DROP_PCT = 30;
 const SOLVE_TOLERANCE_PCT = 0.25;
 const REPRESENTATIVE_NOTE_COUNT = 5;
-const TARGET_IDS = [
-  'acoustic-guitar',
-  'clean-guitar',
-  'hammond-organ',
-  'kalimba',
-  'slap-bass',
-  'string-section',
-] as const;
 const CALIBRATION = JSON.parse(
   fs.readFileSync(
     SAMPLE_RATE === 44_100
@@ -57,29 +50,11 @@ const CALIBRATION = JSON.parse(
   ),
 ) as Record<string, Record<string, number>>;
 
-interface Mapping {
-  note: number;
-  file?: string;
-  velocityMin?: number;
-  velocityMax?: number;
-  tuneCents?: number;
-  startOffset?: number;
-  endOffset?: number;
-  offset?: number;
-  duration?: number;
-}
-
-interface Manifest {
-  id: string;
-  sprite?: string;
-  startOffset?: number;
-  playableRange?: { min: number; max: number };
-  samples: Mapping[];
-}
+type Manifest = Pick<InstrumentManifest, 'id' | 'sprite' | 'startOffset' | 'playableRange' | 'samples' | 'velocityCrossfade'>;
 
 interface Probe {
   midiNote: number;
-  mapping: Mapping;
+  mapping: SampleMapping;
   file: string;
   playbackRate: number;
   startSeconds: number;
@@ -87,9 +62,10 @@ interface Probe {
 }
 
 function loadManifest(id: string): Manifest {
-  return JSON.parse(
-    fs.readFileSync(path.join(INSTRUMENTS_DIR, id, 'manifest.json'), 'utf8'),
-  ) as Manifest;
+  const directory = path.join(INSTRUMENTS_DIR, id);
+  const manifest: InstrumentManifest = JSON.parse(fs.readFileSync(path.join(directory, 'manifest.json'), 'utf8'));
+  verifyFilterLayers(id, manifest, directory);
+  return manifest;
 }
 
 export function representativeMidiNotes(manifest: Manifest): number[] {
@@ -111,15 +87,12 @@ function playableMidiNotes(manifest: Manifest): number[] {
   );
 }
 
-function nearestMapping(manifest: Manifest, midiNote: number): Mapping {
-  const nearestNote = nearestSampleNote(manifest.samples.map(mapping => mapping.note), midiNote);
-  const mapping = manifest.samples.find(candidate => candidate.note === nearestNote);
-  if (!mapping) throw new Error(`${manifest.id}: no sample mapping for MIDI note ${midiNote}`);
-  return mapping;
-}
-
 function playbackProbe(manifest: Manifest, midiNote: number): Probe {
-  const mapping = nearestMapping(manifest, midiNote);
+  const groups = filterProbeLayers(manifest, midiNote, VELOCITY_FILTER_PROBE_VELOCITY);
+  if (groups.length !== 1 || groups[0].layers.length !== 1 || groups[0].weight !== 1) {
+    throw new Error(`${manifest.id}: calibration needs one unblended take at MIDI ${midiNote}`);
+  }
+  const mapping = groups[0].layers[0];
   const file = manifest.sprite ?? mapping.file;
   if (!file) throw new Error(`${manifest.id}: mapping at ${mapping.note} has no delivery file`);
   const startSeconds = manifest.sprite
@@ -228,7 +201,7 @@ async function dropsAtCurrentAnchors(id: string) {
     if (anchor === undefined) throw new Error(`${id}: missing anchor for playable note ${probe.midiNote}`);
     const cutoff = velocitySampleCutoffForNoteAt(
       anchor,
-      PROBE_VELOCITY,
+      VELOCITY_FILTER_PROBE_VELOCITY,
       probe.midiNote,
       probe.midiNote,
       VELOCITY_FILTER_OCTAVES,
@@ -241,13 +214,9 @@ async function dropsAtCurrentAnchors(id: string) {
   return { id, meanDropPct: notes.reduce((sum, note) => sum + note.dropPct, 0) / notes.length, notes };
 }
 
-function targetIds(): string[] {
-  return [...TARGET_IDS];
-}
-
 async function solveAnchors(): Promise<Record<string, Record<string, number>>> {
   const solved: Record<string, Record<string, number>> = {};
-  for (const id of targetIds()) {
+  for (const id of calibratedFilterBanks) {
     const manifest = loadManifest(id);
     const anchors: Record<string, number> = {};
     const playableNotes = playableMidiNotes(manifest);
@@ -263,7 +232,7 @@ async function solveAnchors(): Promise<Record<string, Record<string, number>>> {
         anchor = Math.sqrt(low * high);
         const cutoff = velocitySampleCutoffForNoteAt(
           anchor,
-          PROBE_VELOCITY,
+          VELOCITY_FILTER_PROBE_VELOCITY,
           midiNote,
           midiNote,
           VELOCITY_FILTER_OCTAVES,
@@ -285,7 +254,7 @@ async function solveAnchors(): Promise<Record<string, Record<string, number>>> {
 async function reportCurrent(): Promise<void> {
   let failed = false;
   console.log(`instrument,calibratedNotes,meanDropPct,minDropPct,minNote,maxDropPct,maxNote`);
-  for (const id of targetIds()) {
+  for (const id of calibratedFilterBanks) {
     const anchors = CALIBRATION[id];
     const result = await dropsAtCurrentAnchors(id);
     if (result.notes.length !== Object.keys(anchors).length) {

@@ -77,6 +77,50 @@ describe('TrackBusManager', () => {
     masterGain = createMockGainNode() as unknown as GainNode;
   });
 
+  it('primes only cold limiters, sharing silent audio and retaining in-flight deadlines', () => {
+    const sources: ReturnType<typeof createSource>[] = [];
+    function createSource() {
+      return {
+        offset: { value: 1 }, start: vi.fn(), stop: vi.fn(), connect: vi.fn(), disconnect: vi.fn(),
+        onended: null as (() => void) | null,
+      };
+    }
+    const clock = Object.assign(context, {
+      currentTime: 2,
+      createConstantSource: () => {
+        const source = createSource();
+        sources.push(source);
+        return source;
+      },
+    });
+    const manager = new TrackBusManager(context, masterGain);
+    const tracks = [{ id: 'hat' }, { id: 'kick' }];
+    const first = manager.primeForPlayback(tracks);
+    expect(first).toBeCloseTo(2.06);
+    expect(sources).toHaveLength(1);
+    expect(sources[0].offset.value).toBe(0);
+    expect(sources[0].connect).toHaveBeenCalledTimes(2);
+    for (const { id } of tracks) expect(sources[0].connect).toHaveBeenCalledWith(manager.getBusInput(id));
+    expect(sources[0].start).toHaveBeenCalledWith(2);
+    expect(sources[0].stop).toHaveBeenCalledWith(2.1);
+
+    clock.currentTime = 2.02;
+    expect(manager.primeForPlayback(tracks)).toBe(first);
+    clock.currentTime = 3;
+    sources[0].onended!();
+    expect(sources[0].disconnect).toHaveBeenCalledOnce();
+    expect(manager.primeForPlayback(tracks)).toBeLessThanOrEqual(clock.currentTime);
+    expect(sources).toHaveLength(1);
+
+    manager.removeBus('hat');
+    expect(manager.primeForPlayback(tracks)).toBeCloseTo(3.06);
+    expect(sources).toHaveLength(2);
+    expect(sources[1].connect).toHaveBeenCalledExactlyOnceWith(manager.getBusInput('hat'));
+    manager.dispose();
+    expect(sources[1].disconnect).toHaveBeenCalledOnce();
+    expect(sources[0].disconnect).toHaveBeenCalledOnce();
+  });
+
   describe('initialization', () => {
     it('should start with no buses', () => {
       const manager = new TrackBusManager(context, masterGain);

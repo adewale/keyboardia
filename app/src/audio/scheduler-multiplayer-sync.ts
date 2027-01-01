@@ -15,10 +15,7 @@ import {
   differenceInMilliseconds,
   milliseconds,
   millisecondsToSeconds,
-  seconds,
-  secondsToMilliseconds,
   type AudioTime,
-  type Seconds,
   type ServerTimeMs,
 } from './audio-time';
 
@@ -33,55 +30,31 @@ export interface JoinOffsetInput {
   currentServerTime: ServerTimeMs;
   tempo: number;
   maxSteps: number;
-  /** Step to fall back to when the client is at/before serverStartTime. */
+  /** Inclusive loop bounds. The entire grid is the default. */
   loopStart: number;
+  loopEnd?: number;
 }
 
 export interface JoinOffsetResult {
   currentStep: number;
   nextStepTime: AudioTime;
-}
-
-function stepDurationSec(tempo: number): Seconds {
-  return seconds(1 / ((tempo / 60) * STEPS_PER_BEAT));
+  loopIteration: number;
 }
 
 export function computeJoinOffset(input: JoinOffsetInput): JoinOffsetResult {
-  const elapsedMs = differenceInMilliseconds(input.currentServerTime, input.serverStartTime);
-  // Defensive clamp: real callers keep loopStart < maxSteps, but the
-  // invariant "currentStep ∈ [0, maxSteps)" must hold unconditionally.
-  const safeLoopStart = Math.max(0, Math.min(input.loopStart, input.maxSteps - 1));
+  const elapsedMs = Math.max(0, differenceInMilliseconds(input.currentServerTime, input.serverStartTime));
+  const first = Math.max(0, Math.min(input.loopStart, input.maxSteps - 1));
+  const last = Math.max(first, Math.min(input.loopEnd ?? input.maxSteps - 1, input.maxSteps - 1));
+  const length = last - first + 1;
 
-  if (elapsedMs <= 0) {
-    return {
-      currentStep: safeLoopStart,
-      nextStepTime: input.audioStartTime,
-    };
-  }
-
-  const stepDuration = stepDurationSec(input.tempo);
-  const stepDurationMs = secondsToMilliseconds(stepDuration);
-  const elapsedSteps = Math.floor(elapsedMs / stepDurationMs);
-  const remainderMs = elapsedMs % stepDurationMs;
-
-  // Two distinct cases (the previous unified code was off by one mid-step
-  // and one stepDuration too late on exact boundaries):
-  //   - Exact boundary: peer is AT the start of a step boundary; this
-  //     step plays now, at audioStartTime.
-  //   - Mid-step:       peer is mid-way through a step that's already
-  //     started elsewhere. The next thing to schedule is the NEXT step,
-  //     at the upcoming boundary (audioStartTime + stepDuration - remainder).
-  let stepToSchedule: number;
-  let nextStepTime: AudioTime;
-  if (remainderMs === 0) {
-    stepToSchedule = ((elapsedSteps % input.maxSteps) + input.maxSteps) % input.maxSteps;
-    nextStepTime = input.audioStartTime;
-  } else {
-    const next = elapsedSteps + 1;
-    stepToSchedule = ((next % input.maxSteps) + input.maxSteps) % input.maxSteps;
-    const remainderSec = millisecondsToSeconds(milliseconds(remainderMs));
-    nextStepTime = addAudioTime(input.audioStartTime, seconds(stepDuration - remainderSec));
-  }
-
-  return { currentStep: stepToSchedule, nextStepTime };
+  // Divide last so exact boundaries stay exact even when the number of
+  // milliseconds per step is fractional (e.g. 90 BPM after 15 seconds).
+  const stepsPerMinute = input.tempo * STEPS_PER_BEAT;
+  const ordinal = Math.ceil(elapsedMs * stepsPerMinute / 60_000);
+  const delay = milliseconds(Math.max(0, ordinal * 60_000 / stepsPerMinute - elapsedMs));
+  return {
+    currentStep: first + ordinal % length,
+    nextStepTime: addAudioTime(input.audioStartTime, millisecondsToSeconds(delay)),
+    loopIteration: Math.floor(ordinal / length),
+  };
 }

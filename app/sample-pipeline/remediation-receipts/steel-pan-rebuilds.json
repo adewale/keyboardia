@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "sourceCommit": "dfe42eb38b58e897be3f842280bcca6b0a03f29f",
+  "sourceRevision": "e429428dd65dc645e4c9b1f134da4d2e40c400c6",
+  "repository": "https://github.com/sfzinstruments/jlearman.SteelDrum",
+  "license": "Unlicense",
+  "licenseSha256": "88d9b4eb60579c191ec391ca04c16130572d7eedc4a86daa58bf28c6e14c9bcd",
+  "sourceDirectory": "jSteelDrum-flac-sfz",
+  "encoder": "ffmpeg 7.1.5-0+deb13u1",
+  "method": "Reduce fundamental pitch excursions by a factor of 16 after the first 12 ms. Preserve stereo phase and retain the original upper modes.",
+  "samples": [
+    {
+      "file": "source-0019.m4a",
+      "source": "jsdb_061_Db4_2-2.flac",
+      "sourceSha256": "7e349162154a6533913cc4a44bc8977d2d1a6d1a02fb6f331cec263131eff7be",
+      "controlSha256": "bf8c570895bc7b9ccfce8a4c3ab88147baace1099770cf023e004bf63937cc1b",
+      "deliverySha256": "974fe5869ee207bf4c0ab03d8df665925104f71cccd2f4b51c0bf013ad898b15"
+    },
+    {
+      "file": "source-0020.m4a",
+      "source": "jsdb_061_Db4_2.flac",
+      "sourceSha256": "111f3babe56abfac5c02b1265fa4681dbb7ac9b561382316384ab6ccf7766258",
+      "controlSha256": "72759aeee75aeff4797de572993fba2089e0215700426aa39e8d5f80d716c49c",
+      "deliverySha256": "a2fa943ce3d21300823a72937f8a5a5aa3024ec6eae197de11e503ae3e3c75d5"
+    },
+    {
+      "file": "source-0022.m4a",
+      "source": "jsdb_061_Db4_3-2.flac",
+      "sourceSha256": "6504bd70f827b4ba95585a33370581e78e89a149fa4a1d1dc8e4a68ab91a359a",
+      "controlSha256": "dbd4d1ae1ad9f4f44a68adf8f1d9dfd5d8de9a1b6334740ad07556ca02ab5cb3",
+      "deliverySha256": "683478d16f0b2109638a844ec1665d3f57efbce3155d0de7a32dab3ace93a93e"
+    },
+    {
+      "file": "source-0023.m4a",
+      "source": "jsdb_061_Db4_3-3.flac",
+      "sourceSha256": "1c105a6e54a3b44ea1a848c8a677dbbe49e40a20cb3bb6164d872a030dd5aa63",
+      "controlSha256": "2e8b512f5c1415d671d2b4ab7984c4e367a3fea32a2f9e11fc7fc617fd647489",
+      "deliverySha256": "e696f0b96bfb1917a6aeba170e0cb97b6d41aaa5d9159d2c2785f59d8ef011f2"
+    },
+    {
+      "file": "source-0025.m4a",
+      "source": "jsdb_061_Db4_3a-1.flac",
+      "sourceSha256": "3df9c2281f4263adf481122a3aaae626239b1ad02daa6a61ce80a93933df5d1b",
+      "controlSha256": "efa2a09139c912d13735fe5b130576ce88c8652502aefe9919d5462856f9a7bd",
+      "deliverySha256": "9ed4dcbdb28cb18564deabd328799a0b720a7a34becbfdafc7d65519c3e320f5"
+    },
+    {
+      "file": "source-0028.m4a",
+      "source": "jsdb_061_Db4_3a.flac",
+      "sourceSha256": "7e208f1f24cce7ccffdecf7e1eb7dfb13ca6dc4da750a34d0bc9ed28e4d99c3f",
+      "controlSha256": "2fee915e88b57dbc3d40f4b7013622eb87a82900aaff14a2957e9abd5477d903",
+      "deliverySha256": "818f2ad7bcfd12374ab57b5e35e000c0a9867bfa6c2aebcc016f024277d2f941"
+    },
+    {
+      "file": "source-0268.m4a",
+      "source": "SteelDrum_076__E5_2-2.flac",
+      "sourceSha256": "1443a530d114bf4d91d9267c939eee49ae24545e8befba63aa987d80ca852fc5",
+      "controlSha256": "a306686c2221cf71d54679066e4f2ff78ff238f6d87b1dd86c9a8a6028fb3d06",
+      "deliverySha256": "a9f542c3ef47c6c61a7ccbb43cb75eb09e385f07b64b8fce95eff5ecdc0043f9"
+    }
+  ]
+}

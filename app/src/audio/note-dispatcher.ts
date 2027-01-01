@@ -16,11 +16,11 @@ import type { AudioTime } from './audio-time';
 
 let rendererRegistry: InstrumentRendererRegistry | undefined;
 
-function getRendererRegistry(): InstrumentRendererRegistry {
+export function getRendererRegistry(): InstrumentRendererRegistry {
   // engine.ts imports the scheduler, which imports this module. Binding the
   // singleton at module evaluation time therefore creates a production-only
   // temporal-dead-zone failure after Rollup flattens the cycle. Resolve it on
-  // first dispatch, after every module in the cycle has initialized instead.
+  // preparation or first dispatch, once every module has initialized.
   rendererRegistry ??= createInstrumentRendererRegistry(audioEngine);
   return rendererRegistry;
 }

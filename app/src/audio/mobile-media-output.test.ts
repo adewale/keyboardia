@@ -120,6 +120,33 @@ describe('setMediaSessionPlaybackState', () => {
     expect(session.playbackState).toBe('paused');
   });
 
+  it('requests playback on Safari even without Media Session and releases only its own request', () => {
+    const audioSession = { type: 'auto' };
+    const nav = { audioSession } as unknown as Navigator;
+    setMediaSessionPlaybackState('playing', nav);
+    setMediaSessionPlaybackState('playing', nav);
+    expect(audioSession.type).toBe('playback');
+    setMediaSessionPlaybackState('paused', nav);
+    expect(audioSession.type).toBe('auto');
+    audioSession.type = 'playback';
+    setMediaSessionPlaybackState('playing', nav);
+    setMediaSessionPlaybackState('paused', nav);
+    expect(audioSession.type).toBe('playback');
+    audioSession.type = 'auto';
+    setMediaSessionPlaybackState('playing', nav);
+    audioSession.type = 'play-and-record';
+    setMediaSessionPlaybackState('paused', nav);
+    setMediaSessionPlaybackState('playing', nav);
+    expect(audioSession.type).toBe('play-and-record');
+  });
+
+  it('keeps the lock-screen state working if Safari rejects the audio session request', () => {
+    const mediaSession = { playbackState: 'none' };
+    const nav = { mediaSession, get audioSession() { throw new Error('unavailable'); } } as unknown as Navigator;
+    setMediaSessionPlaybackState('playing', nav);
+    expect(mediaSession.playbackState).toBe('playing');
+  });
+
   it('wires lock-screen play/pause actions and removes them on cleanup', () => {
     const setActionHandler = vi.fn();
     const session = {

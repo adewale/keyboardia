@@ -1,5 +1,5 @@
 import type { GridState, Sample, TrackEnvelope } from '../types';
-import { createSynthesizedSamples, selectSampleBuffer } from './samples';
+import { createSynthesizedSamples, selectSampleBuffer, selectTonalOctave, tonalOctaveOffset } from './samples';
 import {
   synthEngine,
   SYNTH_PRESETS,
@@ -11,6 +11,7 @@ import {
   type SynthParams,
 } from './synth';
 import { logger } from '../utils/logger';
+import { onStartFailure } from './playback-start';
 import { ToneEffectsChain, type EffectsState, DEFAULT_EFFECTS_STATE } from './toneEffects';
 import { ToneSynthManager, isToneSynth, getToneSynthPreset, type ToneSynthType } from './toneSynths';
 import {
@@ -36,7 +37,8 @@ import { registerHmrDispose } from '../utils/hmr';
 import { supportsAudioWorklet, loadWorkletModule } from './worklet-support';
 import pitchShiftWorkletUrl from './worklets/pitch-shift.worklet.ts?worker&url';
 import { MeteringHost, meteringHost } from './metering-host';
-import { upgradeToWorkletScheduler } from './scheduler';
+import { prepareFirstStep } from './scheduler-first-step';
+import { releaseWorkletScheduler, scheduler, upgradeToWorkletScheduler } from './scheduler';
 import { audioMetrics, type AudioMetricsSnapshot } from './metrics/audio-metrics';
 import * as Tone from 'tone';
 import { clamp, DEFAULT_TEMPO, MIN_TEMPO, MAX_TEMPO } from '../shared/constants';
@@ -56,6 +58,7 @@ import {
 import type { AudioTime } from './audio-time';
 import type { TimestampedParameterUpdate } from './parameter-automation';
 import { AudioGraphOwner } from './audio-graph-owner';
+import { canResumeAudioContext, setAudioContextParked } from './audio-context-parking';
 
 export type AutomatableSynthParameter =
   | 'filterFrequency'
@@ -100,23 +103,31 @@ function isRecoverableContextState(state: string): boolean {
  * Safari can transiently report `running` after an interruption while leaving
  * currentTime parked, which otherwise looks ready but produces no sound.
  */
-export async function waitForLiveAudioClock(
+async function observeAudioClock(
   context: Pick<AudioContext, 'currentTime' | 'state'>,
-  timeoutMs: number = AUDIO_CLOCK_LIVENESS_TIMEOUT_MS,
-  pollMs: number = AUDIO_CLOCK_POLL_MS,
-): Promise<boolean> {
-  if ((context.state as string) !== 'running') return false;
+  timeoutMs = AUDIO_CLOCK_LIVENESS_TIMEOUT_MS,
+  pollMs = AUDIO_CLOCK_POLL_MS,
+): Promise<'paused' | 'live' | 'stalled'> {
+  if ((context.state as string) !== 'running') return 'paused';
   const initialTime = context.currentTime;
   const interval = Math.max(1, pollMs);
   const attempts = Math.max(1, Math.ceil(Math.max(0, timeoutMs) / interval));
 
   for (let attempt = 0; attempt < attempts; attempt++) {
     await new Promise<void>(resolve => setTimeout(resolve, interval));
-    if ((context.state as string) !== 'running') return false;
-    if (context.currentTime > initialTime + 1e-6) return true;
+    if ((context.state as string) !== 'running') return 'paused';
+    if (context.currentTime > initialTime + 1e-6) return 'live';
   }
 
-  return false;
+  return 'stalled';
+}
+
+export async function waitForLiveAudioClock(
+  context: Pick<AudioContext, 'currentTime' | 'state'>,
+  timeoutMs?: number,
+  pollMs?: number,
+): Promise<boolean> {
+  return await observeAudioClock(context, timeoutMs, pollMs) === 'live';
 }
 
 // Grain size used by pitch-shift.worklet.ts. The worklet introduces one
@@ -150,6 +161,10 @@ export class AudioEngine {
   private unlockHandler: (() => Promise<void>) | null = null; // Store reference for cleanup
   private visibilityHandler: (() => void) | null = null;
   private stateChangeHandler: (() => void) | null = null;
+  private removeLifecycleListeners: (() => void) | null = null;
+  private pageParked = false;
+  private parkEpoch = 0;
+  private parking: Promise<void> | null = null;
 
   // Promise lock prevents overlapping gesture/visibility/state recoveries.
   private resumePromise: Promise<boolean> | null = null;
@@ -391,15 +406,18 @@ export class AudioEngine {
     postMakeup: AudioNode;
     userOutput: AudioNode;
   } | null {
-    const toneTaps = this.toneEffects?.getCaptureTaps();
-    if (toneTaps) return toneTaps;
-    if (!this.masterGain || !this.compressor) return null;
+    if (!this.audioGraph || !this.masterGain || !this.compressor) return null;
+    // A recorder can arm on the native path while Tone is still starting.
+    // Only the graph terminal stays connected across a successful handoff.
+    const userOutput = this.audioGraph.getOutputInput(this.runtimeReadiness.getState().generation);
+    const toneTaps = this.effectsChainConnected && this.toneEffects?.getCaptureTaps();
+    if (toneTaps) return { ...toneTaps, userOutput };
     // The native fallback shares the calibrated post-compressor makeup trim;
     // without it Chromium's DynamicsCompressor adds about 1.86 dB at -20 dBFS.
     return {
       preCompressor: this.masterGain,
       postMakeup: this.makeupTrim ?? this.compressor,
-      userOutput: this.outputTrim ?? this.makeupTrim ?? this.compressor,
+      userOutput,
     };
   }
 
@@ -430,15 +448,17 @@ export class AudioEngine {
     this.audioContext = new AudioContextClass();
     this.audioGraph?.dispose();
     this.audioGraph = new AudioGraphOwner(this.audioContext, generation);
+    this.attachLifecycleListeners();
 
     // Resume if suspended or interrupted (iOS-specific state)
     // iOS can put the context in 'interrupted' state
-    if (this.audioContext.state === 'suspended' || (this.audioContext.state as string) === 'interrupted') {
+    if (!this.pageParked && isRecoverableContextState(this.audioContext.state)) {
       logger.audio.log('AudioContext state:', this.audioContext.state, '- attempting resume');
       await this.audioContext.resume();
       this.assertRuntimeGeneration(generation);
       logger.audio.log('AudioContext state after resume:', this.audioContext.state);
     }
+    if (this.pageParked) this.parkAudioClock();
 
     // Create master gain
     this.masterGain = this.audioContext.createGain();
@@ -483,8 +503,12 @@ export class AudioEngine {
     }
     logger.audio.log('Registered sampled instruments (lazy loading enabled):', SAMPLED_INSTRUMENTS);
 
-    // Load synthesized samples
-    const samples = await createSynthesizedSamples(this.audioContext);
+    // Select the scheduler before exposing playback readiness. Otherwise a
+    // slow module load could swap out a running timer and stop the first loop.
+    const [samples] = await Promise.all([
+      createSynthesizedSamples(this.audioContext),
+      this === audioEngine && upgradeToWorkletScheduler(this.audioContext),
+    ]);
     this.assertRuntimeGeneration(generation);
     this.samples = samples;
 
@@ -599,10 +623,12 @@ export class AudioEngine {
         // Safe to use ! here because we checked this.audioContext exists above
         Tone.setContext(this.audioContext!);
 
-        // Start Tone.js audio context (now using our context)
-        await Tone.start();
+        // Tone.start() resumes the shared native clock. The graph can be
+        // prepared while parked, but only restoration may start it then.
+        const startTone = () => canResumeAudioContext(this.audioContext!) ? Tone.start() : undefined;
+        await startTone();
         this.assertRuntimeGeneration(generation, graph);
-        logger.audio.log('Tone.js started, context state:', Tone.getContext().state);
+        logger.audio.log('Tone.js context state:', Tone.getContext().state);
 
         // SAFEGUARD: Verify Tone.js is using our AudioContext
         // This catches HMR issues where Tone.js might have a stale context
@@ -618,7 +644,7 @@ export class AudioEngine {
           // Instead of throwing, try to force Tone.js to use our context
           logger.audio.log('Attempting to force Tone.js context switch...');
           Tone.setContext(this.audioContext!);
-          await Tone.start();
+          await startTone();
           this.assertRuntimeGeneration(generation, graph);
           logger.audio.log('Tone.js context after force switch:', Tone.getContext().state);
           if (Tone.getContext().rawContext !== this.audioContext) {
@@ -730,19 +756,6 @@ export class AudioEngine {
     } catch (err) {
       logger.audio.warn('Pitch-shift worklet failed to load:', err);
     }
-
-    // bug_004: shared-LFO worklet loader removed. The worklet processor
-    // and its consumer wiring were never connected — voices used their
-    // own per-voice Tone.LFO instances. Resurrect by re-adding the
-    // worklet file + loader and wiring voice modulation to its outputs.
-
-    // Attempt worklet scheduler upgrade (behind feature flag, default: off)
-    try {
-      await upgradeToWorkletScheduler(this.audioContext);
-      if (!this.runtimeReadiness.isCurrent(generation)) return;
-    } catch (err) {
-      logger.audio.warn('Scheduler worklet upgrade failed:', err);
-    }
   }
 
   /**
@@ -815,10 +828,13 @@ export class AudioEngine {
       }
     };
     document.addEventListener('visibilitychange', this.visibilityHandler);
+    this.attachLifecycleListeners();
 
     this.stateChangeHandler = () => {
       const state = this.audioContext?.state as string | undefined;
       logger.audio.log('AudioContext statechange event, state:', state);
+      // A resume already in flight when the page froze may finish late.
+      if (state === 'running' && this.pageParked) this.parkAudioClock();
       if (
         state
         && isRecoverableContextState(state)
@@ -832,12 +848,77 @@ export class AudioEngine {
     logger.audio.log('Audio unlock listeners attached');
   }
 
+  // A hidden page can keep playing. A frozen or cached page cannot service
+  // the renderer. Park the audio clock itself so queued voices, envelopes
+  // and the next unsent step keep their relative positions across restoration.
+  private attachLifecycleListeners(): void {
+    if (this.removeLifecycleListeners) return;
+    let cached = false;
+    let frozen = false;
+    const synchronize = (event: Event) => {
+      if (event.type === 'pagehide' || event.type === 'pageshow') {
+        if (!(event as PageTransitionEvent).persisted) return;
+        cached = event.type === 'pagehide';
+      } else {
+        frozen = event.type === 'freeze';
+      }
+      if (this.pageParked === (cached || frozen)) return;
+      this.pageParked = cached || frozen;
+      if (!this.pageParked) {
+        if (document.visibilityState === 'visible') void this.resumeAllAudioContexts(event.type);
+        return;
+      }
+      // A pending Tone.start() may outlive this freeze. Restoration must
+      // start its own recovery even if the old request never completes.
+      this.parkEpoch++;
+      this.resumePromise = null;
+      this.parkAudioClock();
+    };
+    window.addEventListener('pagehide', synchronize);
+    window.addEventListener('pageshow', synchronize);
+    document.addEventListener('freeze', synchronize);
+    document.addEventListener('resume', synchronize);
+    this.removeLifecycleListeners = () => {
+      window.removeEventListener('pagehide', synchronize);
+      window.removeEventListener('pageshow', synchronize);
+      document.removeEventListener('freeze', synchronize);
+      document.removeEventListener('resume', synchronize);
+    };
+  }
+
+  private parkAudioClock(): void {
+    const context = this.audioContext;
+    if (!context) return;
+    setAudioContextParked(context, true);
+    if (context.state !== 'running' || this.parking) return;
+    // A freeze can overtake the WebKit clock reset. Share the pending
+    // suspension, then let the latest lifecycle epoch own restoration.
+    const clear = () => { if (this.parking === parking) this.parking = null; };
+    const parking = context.suspend().then(clear, error => {
+      clear();
+      logger.audio.warn('Unable to park audio', error);
+    });
+    this.parking = parking;
+  }
+
   /** Resume native and Tone contexts, then prove that the shared clock is live. */
   private async resumeAllAudioContexts(trigger: string): Promise<boolean> {
+    const context = this.audioContext;
+    const generation = this.runtimeReadiness.getState().generation;
+    const epoch = this.parkEpoch;
+    const current = () => !this.pageParked && epoch === this.parkEpoch
+      && this.audioContext === context && this.runtimeReadiness.isCurrent(generation);
+    if (!context || !current()) return false;
+    if (this.parking) {
+      const parking = this.parking;
+      await parking;
+      if (!current() || (this.parking && this.parking !== parking)) return false;
+      this.parking = null;
+    }
+    setAudioContextParked(context, false);
     if (this.resumePromise) return this.resumePromise;
 
-    const context = this.audioContext;
-    if (!context || (context.state as string) === 'closed') return false;
+    if ((context.state as string) === 'closed') return false;
 
     const resumeAttempt = async (): Promise<boolean> => {
       // The media-element route can only begin inside a user gesture. Calling
@@ -858,9 +939,11 @@ export class AudioEngine {
         await context.resume();
       }
 
+      if (!current()) return false;
       if (!this.toneInitialized) return true;
 
       await Tone.start();
+      if (!current()) return false;
 
       // Tone.start() has historically missed WebKit's non-standard
       // "interrupted" state. Resume the underlying context as a fallback.
@@ -881,13 +964,24 @@ export class AudioEngine {
         logger.audio.log(`Resuming audio (trigger: ${trigger}), state:`, context.state);
         if (!await resumeAttempt()) return false;
         if ((context.state as string) !== 'running') return false;
-        if (await waitForLiveAudioClock(context)) return true;
+        const before = context.currentTime;
+        const clock = await observeAudioClock(context);
+        if (clock === 'live') return current();
+        if (!current() || (context.state as string) === 'closed') return false;
 
-        // Some Safari versions resolve resume() while currentTime remains
-        // parked. A second direct resume under the current gesture/lifecycle
-        // event gives WebKit one bounded recovery attempt.
+        // WebKit can resolve resume() with a stationary, 'running' clock.
+        // Another resume() is a no-op in that state. Cycle the same graph
+        // once, only after a full observation window with no progress.
         logger.audio.warn(`AudioContext clock remained parked after ${trigger}; retrying resume`);
+        if (clock === 'stalled' && context.state === 'running' && typeof context.suspend === 'function') {
+          if (context.currentTime > before) return true;
+          this.parkAudioClock();
+          await this.parking;
+          if (!current() || (context.state as string) === 'closed') return false;
+          setAudioContextParked(context, false);
+        }
         await context.resume();
+        if (!current()) return false;
         if (this.toneInitialized) {
           if (Tone.getContext().rawContext !== context) {
             logger.audio.error('Tone.js/native AudioContext mismatch during retry; playback remains blocked');
@@ -899,7 +993,7 @@ export class AudioEngine {
         if (!live) {
           logger.audio.error(`AudioContext clock did not recover after ${trigger}`);
         }
-        return live;
+        return live && current();
       } catch (error) {
         logger.audio.error(`Failed to resume AudioContext (trigger: ${trigger}):`, error);
         return false;
@@ -1113,14 +1207,45 @@ export class AudioEngine {
       if (!this.runtimeReadiness.isCurrent(generation)) return false;
       if (!clockReady) throw new Error('AudioContext clock did not become ready');
 
+      const context = this.audioContext;
+      const busesReadyAt = this.trackBusManager?.primeForPlayback(snapshot) ?? 0;
       const needsTone = snapshot.some(
         track => track.sampleId.startsWith('tone:') || track.sampleId.startsWith('advanced:'),
       );
       if (needsTone) await this.initializeTone();
       if (!this.runtimeReadiness.isCurrent(generation)) return false;
 
-      await this.preloadInstrumentsForTracks(snapshot);
+      // Start fetching before the synchronous downbeat work. The buses and
+      // network keep advancing while the resolver runs for the first time.
+      const loading = this.preloadInstrumentsForTracks(snapshot);
+      try {
+        // A transposed procedural note may need a whole octave rendered
+        // before its first use. Populate the same per-buffer cache used by
+        // playSample, only for notes in the opening chord.
+        // Instrument edits also request preload during playback. Never
+        // re-render a prospective downbeat on that live scheduling path.
+        const opening = scheduler.isPlaying() ? [] : prepareFirstStep(tracks, this.tempo);
+        for (const { event } of opening) {
+          if (event.instrumentType !== 'sample') continue;
+          const buffer = this.samples.get(event.sampleId)?.buffer;
+          if (context && buffer) selectTonalOctave(context, buffer, event.pitchSemitones);
+        }
+      } finally {
+        await loading;
+      }
       if (!this.runtimeReadiness.isCurrent(generation)) return false;
+
+      // Renderer loading usually covers the entire cold-bus interval. Bound
+      // the remaining wait even if an interrupted browser parks its clock.
+      if (context && busesReadyAt > 0) {
+        for (let waited = 0; context.currentTime < busesReadyAt; waited += AUDIO_CLOCK_POLL_MS) {
+          if (context.state !== 'running' || waited >= AUDIO_CLOCK_LIVENESS_TIMEOUT_MS) {
+            throw new Error('AudioContext clock stalled while preparing track buses');
+          }
+          await new Promise<void>(resolve => setTimeout(resolve, AUDIO_CLOCK_POLL_MS));
+          if (!this.runtimeReadiness.isCurrent(generation)) return false;
+        }
+      }
 
       const unavailable = this.unavailableInstruments(snapshot);
       if (unavailable.length > 0) {
@@ -1335,7 +1460,8 @@ export class AudioEngine {
     // Resume audio context if suspended (required by browsers)
     // Note: We don't await here because playSample is sync and called from scheduler
     // The ensureAudioReady() call in handlePlayPause awaits resume before playback starts
-    if (this.audioContext.state === 'suspended') {
+    // Offline contexts must stay suspended while queuing notes for startRendering().
+    if (this.audioContext.state === 'suspended' && canResumeAudioContext(this.audioContext)) {
       logger.audio.log('Resuming suspended AudioContext');
       this.audioContext.resume().catch(err => {
         logger.audio.error('Failed to resume AudioContext:', err);
@@ -1354,8 +1480,11 @@ export class AudioEngine {
     }
 
     const source = this.audioContext.createBufferSource();
-    source.buffer = selectSampleBuffer(sample, variationKey);
-    if (!source.buffer) return;
+    const selected = selectSampleBuffer(sample, variationKey);
+    if (!selected) return;
+    const octave = selectTonalOctave(this.audioContext, selected, pitchSemitones);
+    source.buffer = octave.buffer;
+    pitchSemitones = octave.pitch;
 
     // Phase 25: Get track bus input for unified audio routing
     if (!this.trackBusManager) {
@@ -1449,6 +1578,10 @@ export class AudioEngine {
     }
 
     source.start(actualStartTime);
+    onStartFailure?.(() => {
+      envGain.disconnect();
+      source.stop();
+    });
 
     if (playbackMode === 'trigger'
       && resolvedEnvelope
@@ -1458,14 +1591,14 @@ export class AudioEngine {
         ? Math.max(0, resolvedEnvelope.holdSeconds ?? 0)
         : 0;
       const decayStart = attackEnd + hold;
-      if (hold > 0) envGain.gain.setValueAtTime(volume, decayStart);
+      if (hold > 0) envGain.gain.setValueAtTime(calibratedVolume, decayStart);
       const decayEnd = decayStart + Math.max(0, resolvedEnvelope.decaySeconds);
       envGain.gain.linearRampToValueAtTime(ENVELOPE_EPSILON, decayEnd);
       source.stop(decayEnd + RELEASE_TAIL_GUARD_SEC);
     }
 
     if (releaseStart !== undefined) {
-      if (!releaseDuringAttack) envGain.gain.setValueAtTime(volume, releaseStart);
+      if (!releaseDuringAttack) envGain.gain.setValueAtTime(calibratedVolume, releaseStart);
       const release = envelope?.release ?? .1;
       if (release > 0) {
         envGain.gain.exponentialRampToValueAtTime(ENVELOPE_EPSILON, releaseStart + release);
@@ -1474,6 +1607,11 @@ export class AudioEngine {
       }
       source.stop(releaseStart + release + RELEASE_TAIL_GUARD_SEC);
     }
+
+    // Offline contexts own their graph for a single render, including the
+    // pitch shifter's tail. Retaining a source in an ended callback can
+    // stall its read cursor in WebKit during that render.
+    if ('startRendering' in this.audioContext) return;
 
     // Memory leak fix: disconnect nodes when playback ends. When the pitch
     // worklet is engaged, buffered grains keep emitting for one latency
@@ -1568,6 +1706,8 @@ export class AudioEngine {
       || Math.abs(pitchSemitones) <= 6
       || !this.pitchShiftLoaded
       || !this.audioContext) return 0;
+    const offset = tonalOctaveOffset(this.samples.get(sampleId)?.buffer, pitchSemitones);
+    if (Math.abs(pitchSemitones - offset) <= 6) return 0;
     return PITCH_SHIFT_GRAIN_SIZE / this.audioContext.sampleRate;
   }
   getSampleIds(): string[] {
@@ -1852,6 +1992,8 @@ export class AudioEngine {
       }
     }
 
+    // These synths queue notes per track without individual cancellation.
+    if (trackId) onStartFailure?.(() => this.toneSynthRegistry.remove(trackId));
     const noteName = synth.semitoneToNoteName(semitone);
     const useAuthoredEnvelope = authoredEnvelope
       || noteEnvelopeLock !== undefined
@@ -1966,6 +2108,7 @@ export class AudioEngine {
       return;
     }
 
+    if (trackId) onStartFailure?.(() => this.advancedSynthRegistry.remove(trackId));
     synth.setPreset(presetName);
     const sampleId = presetName.startsWith('native:')
       ? `synth:${presetName.slice('native:'.length)}`
@@ -2313,6 +2456,7 @@ export class AudioEngine {
     logger.audio.log('Disposing AudioEngine...');
     // Invalidate every in-flight async completion before releasing nodes.
     this.runtimeReadiness.dispose();
+    if (this === audioEngine) releaseWorkletScheduler();
 
     // Stop the basic synth engine and retire its active voice registry.
     synthEngine.stopAll();
@@ -2363,6 +2507,11 @@ export class AudioEngine {
       document.removeEventListener('visibilitychange', this.visibilityHandler);
       this.visibilityHandler = null;
     }
+    this.removeLifecycleListeners?.();
+    this.removeLifecycleListeners = null;
+    if (this.audioContext) setAudioContextParked(this.audioContext, false);
+    this.pageParked = false;
+    this.parking = null;
 
     if (this.stateChangeHandler) {
       this.audioContext?.removeEventListener?.('statechange', this.stateChangeHandler);

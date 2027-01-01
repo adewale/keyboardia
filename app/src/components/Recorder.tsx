@@ -127,15 +127,8 @@ export function Recorder({ onSampleRecorded, disabled, trackCount, maxTracks }: 
     const audioContext = audioEngine.getAudioContext();
     if (!audioContext) return;
 
-    // Ensure audio context is running (may be suspended on mobile)
-    if (audioContext.state === 'suspended') {
-      try {
-        await audioContext.resume();
-      } catch (e) {
-        console.warn('Failed to resume audio context:', e);
-        return;
-      }
-    }
+    // Let the engine distinguish mobile interruption from a parked page.
+    if (audioContext.state !== 'running' && !await audioEngine.ensureAudioReady()) return;
 
     const slice = sliceFromNormalizedRange(recordedBuffer, startPercent, endPercent);
     const sliceBuffer = extractSlice(audioContext, recordedBuffer, slice);

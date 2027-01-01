@@ -107,3 +107,32 @@ export function limitCorrection(proposed: number, before: TrackedPeak[]): number
   if (before.filter(p => Math.abs(p.cents) > 10).length < 2) return null;
   return direction * Math.floor(limit * 100) / 100;
 }
+
+// A plucked bass string can start sharper than its sustain. Even a shift
+// that improves every window can leave the attack outside tolerance.
+// Intersect the acceptable shift ranges in the proposed direction, using
+// both native estimates (±5 cents) and all three tracked peaks (±10).
+export function limitBassCorrection(
+  proposed: number, before: TrackedPeak[], first: number, second: number,
+): number | null {
+  const limited = limitCorrection(proposed, before);
+  if (limited === null) return null;
+  const direction = Math.sign(limited);
+  let low = 1;
+  let high = Math.abs(limited);
+  function constrain(cents: number, tolerance: number) {
+    const center = -direction * cents;
+    low = Math.max(low, center - tolerance);
+    high = Math.min(high, center + tolerance);
+  }
+  constrain(first, 5);
+  constrain(second, 5);
+  for (const peak of before) constrain(peak.cents, 10);
+  if (!(low <= high)) return null;
+  if (high === Math.abs(limited)) return limited;
+
+  // Center the adjustment to allow for resampling error on both sides.
+  // If no hundredth of a cent fits the interval, abstain.
+  const midpoint = Math.round((low + high) * 50) / 100;
+  return midpoint >= low && midpoint <= high ? direction * midpoint : null;
+}

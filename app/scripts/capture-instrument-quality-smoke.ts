@@ -151,7 +151,7 @@ async function main(): Promise<void> {
       generatedAt: new Date().toISOString(),
       subjectCommit,
       subjectTreeClean: true,
-      limitation: 'Six representative attempts prove the adapter path; they are not the 1,683-case quality matrix.',
+      limitation: 'Six representative attempts cover only the live adapter path. Run matrix:capture for the complete matrix.',
       expectedMatrixCaseCount: buildDryPcmMatrixPlan().length,
       capturedCaseCount: captures.length,
       profileCount: INSTRUMENT_QUALITY_PROFILES.length,

@@ -8,7 +8,8 @@
  * types and the shared timing kernel instead of maintaining parallel copies.
  */
 
-import type { GridState } from '../types';
+import type { GridState, TrackEnvelope } from '../types';
+import type { ActiveNoteCursorV2, ResolvedNoteEventV2 } from './resolved-note-event-v2';
 import type {
   EnvelopeDuration,
   EnvelopeDurationUnit,
@@ -90,6 +91,7 @@ export interface WorkletTrack {
   transpose: number;
   swing: number;
   gate?: number;
+  envelope?: TrackEnvelope;
   envelopeTimeUnit?: EnvelopeDurationUnit;
   envelopeV2?: TrackEnvelopeV2;
   samplePlaybackMode?: SamplePlaybackMode;
@@ -110,5 +112,35 @@ export interface WorkletPLock {
   decayDuration?: EnvelopeDuration;
   releaseDuration?: EnvelopeDuration;
 }
+
+/** First step still owned by the transport after queued notes have been sent. */
+export interface WorkletCheckpoint {
+  playbackEpoch: number;
+  currentStep: number;
+  nextStepTime: number;
+  totalStepsScheduled: number;
+  loopIteration: number;
+  lastBeat: number;
+  /** Only onsets that still own at least one following step. */
+  ties?: [string, ActiveNoteCursorV2][];
+}
+
+export type WorkletNoteEvent = ResolvedNoteEventV2 & {
+  midiVelocity: number;
+  noteGain: number;
+  hasExplicitLock: boolean;
+  loopIteration: number;
+};
+
+export type WorkletEvent =
+  | WorkletNoteEvent
+  | (WorkletCheckpoint & {
+      type: 'step';
+      step: number;
+      time: number;
+      /** All onsets travel atomically with their recovery checkpoint. */
+      notes?: WorkletNoteEvent[];
+    })
+  | { type: 'beat'; beat: number; time: number; playbackEpoch: number };
 
 export const SCHEDULE_AHEAD_SEC = 0.15;

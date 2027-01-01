@@ -390,19 +390,21 @@ describe('instrument quality audit evidence coverage', () => {
       expect(result.status, diagnostic).toBe(0);
     }, 120_000);
 
-    it('rejects deletion of decoded findings even when dependent totals match', () => {
+    it('rejects a fabricated waiver even when dependent totals match', () => {
       const tampered = structuredClone(captured);
-      const count = (tampered.waivedIssues as unknown[]).length;
-      expect(count).toBeGreaterThan(0);
-      tampered.waivedIssues = [];
-      tampered.totals = { ...(tampered.totals as Record<string, unknown>), waivedIssues: 0 };
+      expect(tampered.waivedIssues).toEqual([]);
+      tampered.waivedIssues = [{ issue: {
+        instrumentId: 'slap-bass', file: 'manifest.json', code: 'RANGE_OVEREXTENSION',
+        severity: 'review', value: 10, threshold: 6,
+      } }];
+      tampered.totals = { ...(tampered.totals as Record<string, unknown>), waivedIssues: 1 };
       const result = runRequiredAudit(tampered, liveReceiptFixture(currentSubjectCommit()));
       expect(result.status).not.toBe(0);
       const diagnostic = `${result.stdout}\n${result.stderr}`;
       expect(diagnostic).toMatch(/does not match canonical decoded recomputation/);
       expect(diagnostic).toContain(
-        `$.totals.waivedIssues: count=1, maxAbsoluteDelta=${count}, tolerance=0, `
-        + `representative=$.totals.waivedIssues, supplied=0, recomputed=${count}`,
+        `$.totals.waivedIssues: count=1, maxAbsoluteDelta=1, tolerance=0, `
+        + `representative=$.totals.waivedIssues, supplied=1, recomputed=0`,
       );
     }, 120_000);
   });

@@ -229,13 +229,10 @@ Tone.js is isolated into its own chunk via Vite `manualChunks`.
 > deferred the engine import itself. It was removed — all consumers now
 > import `audioEngine` from `engine.ts` directly.
 
-**Feature Flag:** `VITE_FEATURE_WORKLET_SCHEDULER` (default: `false`)
-- `true`: after engine init, `upgradeToWorkletScheduler()` swaps the
-  main-thread scheduler singleton for `SchedulerWorkletHost`, which runs
-  step timing inside an AudioWorklet (immune to main-thread jank).
-- `false`: main-thread lookahead scheduler (stable default).
-- Defined in `/config/features.ts`; registered callbacks are migrated
-  across the swap.
+**Scheduler** — The audio worklet handles step timing by default. The
+main thread dispatches voices and takes over scheduling if the processor
+fails. Set `VITE_FEATURE_WORKLET_SCHEDULER=false` to force the timer.
+See [scheduler handoff](AUDIOWORKLET-ENGINE.md#rollout-feature-flag).
 
 **Debug (dev mode):**
 ```javascript

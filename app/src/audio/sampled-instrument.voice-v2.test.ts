@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SampledInstrument, type InstrumentManifest } from './sampled-instrument';
 import { ManagedSampleVoice } from './sample-voice';
+import { startScheduling } from './playback-start';
 import { sampleCache } from './lru-sample-cache';
 import {
   FakeAudioContext,
@@ -39,6 +40,39 @@ beforeEach(() => sampleCache.clear());
 afterEach(() => vi.unstubAllGlobals());
 
 describe('managed SampledInstrument v2 voices', () => {
+  it.each([1, 2])('cancels the failed startup after scheduling %i blend sources', async count => {
+    const { context, instrument } = await loadedInstrument({
+      velocityCrossfade: 8,
+      samples: [
+        { note: 60, file: 'soft.mp3', velocityMin: 0, velocityMax: 63 },
+        { note: 60, file: 'loud.mp3', velocityMin: 64, velocityMax: 127 },
+      ],
+    });
+    const scheduler = { stop: vi.fn() };
+    startScheduling(scheduler, () => {
+      instrument.playVoice({ id: 'previous', midiNote: 60, time: 0, mode: 'gate', velocity: 100 });
+    });
+    const createSource = context.createBufferSource.bind(context);
+    if (count === 1) {
+      vi.spyOn(context, 'createBufferSource')
+        .mockImplementationOnce(createSource)
+        .mockImplementationOnce(() => { throw new Error('layer failed'); });
+    }
+    expect(() => startScheduling(scheduler, () => {
+      instrument.playVoice({ id: 'blend', midiNote: 60, time: .04, mode: 'gate', velocity: 64 });
+      throw new Error('renderer failed');
+    })).toThrow(count === 1 ? 'layer failed' : 'renderer failed');
+    expect(context.createdSources).toHaveLength(count + 1);
+    expect(context.createdSources[0].stopCalls).toHaveLength(0);
+    for (const layer of context.createdSources.slice(1)) {
+      expect(layer.startCalls[0].when).toBe(.04);
+      expect(layer.stopCalls).toContain(0);
+      expect(layer.disconnected).toBe(true);
+    }
+    expect(instrument.getVoice('blend')).toBeNull();
+    expect(instrument.getActiveVoiceCount()).toBe(1);
+  });
+
   it('rejects overlapping release-region velocity declarations deterministically', async () => {
     const manifest: InstrumentManifest = {
       id: 'ambiguous-release-regions',
@@ -341,7 +375,17 @@ describe('managed SampledInstrument v2 voices', () => {
 });
 
 describe('ManagedSampleVoice real Web Audio contract', () => {
-  it('renders a 300ms AR release and completes from the audio clock', async () => {
+  it('rejects an offline handoff on a live context without disturbing the voice', async () => {
+    const { context, instrument } = await loadedInstrument({ samples: [{ note: 60, file: 'piano.mp3' }] });
+    const voice = instrument.playVoice({ id: 'live', midiNote: 60, time: 0, mode: 'trigger' }) as ManagedSampleVoice;
+    const source = voice.primarySource!;
+    expect(() => voice.handoffToOfflineContext(context.asAudioContext() as unknown as OfflineAudioContext))
+      .toThrow(/offline context/);
+    expect(voice.primarySource).toBe(source);
+    expect(source.onended).toBeTypeOf('function');
+  });
+
+  it.each([false, true])('renders the 300ms AR release and completes from the audio clock (offline handoff %s)', async handoff => {
     // Fail, never skip, when the native renderer cannot load.
     const { OfflineAudioContext } = await requireOfflineAudio();
     const sampleRate = 48_000;
@@ -361,7 +405,19 @@ describe('ManagedSampleVoice real Web Audio contract', () => {
     });
     voice.addPrimaryComponent({ source, gain, peak: 1, naturalEndSeconds: 0.7 });
     source.start(0.01);
+    if (handoff) expect(() => voice.handoffToOfflineContext(context)).toThrow(/schedule/);
     voice.gate(0.1);
+    if (handoff) {
+      const other = new OfflineAudioContext(1, 128, sampleRate);
+      expect(() => voice.handoffToOfflineContext(other)).toThrow(/offline context/);
+      expect(voice.primarySource).toBe(source);
+      voice.handoffToOfflineContext(context);
+      expect(voice.primarySource).toBeNull();
+      expect(source.onended).toBeNull();
+      expect(voice.sourceCount).toBe(0);
+      expect(voice.state).toBe('released');
+      expect(() => voice.handoffToOfflineContext(context)).toThrow();
+    }
 
     const rendered = await context.startRendering();
     const pcm = rendered.getChannelData(0);
@@ -374,5 +430,34 @@ describe('ManagedSampleVoice real Web Audio contract', () => {
     expect(afterStop).toBeLessThan(1e-7);
     await voice.completion;
     expect(voice.state).toBe('complete');
+  });
+});
+
+describe('balance at the requested key', () => {
+  it.each([[32, 0], [72, -.5], [112, -1]])('shapes both layers once at velocity %i', async (velocity, delta) => {
+    const { context, instrument } = await loadedInstrument({
+      samples: [
+        { note: 60, velocityMax: 72, file: 'soft.wav' },
+        { note: 60, velocityMin: 73, file: 'loud.wav' },
+      ],
+      velocityCrossfade: 16,
+      keyBalanceDb: { 61: [-1, -.25, -1] },
+    });
+    const voice = instrument.playVoice({ id: 'balanced', midiNote: 61, time: 2, mode: 'gate', velocity });
+    expect(voice).not.toBeNull();
+    const trim = context.createdGains[0];
+    const onset = 10 ** ((-1 + delta) / 20);
+    const tail = 10 ** ((-.25 + delta) / 20);
+    expect(trim.gain.eventsOfType('setValueAtTime')).toEqual([
+      { type: 'setValueAtTime', time: 2, value: onset },
+      { type: 'setValueAtTime', time: 2.075, value: onset },
+    ]);
+    expect(trim.gain.eventsOfType('linearRampToValueAtTime')).toEqual([
+      { type: 'linearRampToValueAtTime', time: 2.175, value: tail },
+    ]);
+    expect(context.createdGains.slice(1)).toHaveLength(velocity === 72 ? 2 : 1);
+    for (const layer of context.createdGains.slice(1)) expect(layer.connectedTo).toContain(trim);
+    instrument.playVoice({ id: 'unmodified', midiNote: 60, time: 3, mode: 'gate', velocity: 127 });
+    expect(context.createdGains).toHaveLength(velocity === 72 ? 4 : 3);
   });
 });

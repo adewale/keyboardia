@@ -1,3 +1,4 @@
+import { coverageAdditions } from '../scripts/sample-modeled-roots';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -5,6 +6,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { beforePlaybackCalibration, originalRecordingHash } from '../scripts/playback-calibration';
+import { type CuratedInstrument, verifyCuratedDelivery } from '../scripts/sample-take-exchanges';
 import { parseListeningDecision } from '../scripts/sample-pipeline-evidence';
 
 const decisionsRoot = path.resolve('sample-pipeline/decisions');
@@ -12,11 +14,7 @@ const curationReceipt = JSON.parse(
   fs.readFileSync(path.resolve('sample-pipeline/enrichment/technical-curation.json'), 'utf8'),
 ) as {
   policy: { perceptualPreferenceClaimed: boolean };
-  instruments: Array<{
-    id: string;
-    manifestSha256: string;
-    shipped: Array<{ sha256: string }>;
-  }>;
+  instruments: CuratedInstrument[];
 };
 const mappingCalibrationReceipt = JSON.parse(
   fs.readFileSync(path.resolve('sample-pipeline/enrichment/mapping-calibration.json'), 'utf8'),
@@ -86,7 +84,7 @@ describe('exact-hash human rejection decisions', () => {
       );
       expect(decision.notes).toContain('I kept preferring the current samples in all the blind tests.');
 
-      const exactFindings = objective.issues
+      const exactFindings: string[] = objective.issues
         .filter((issue: { severity: string }) => issue.severity === 'review')
         .map((issue: { file: string; code: string }) => `${issue.file}: ${issue.code}`);
       expect(sorted(Object.keys(decision.reviewDispositions))).toEqual(sorted([...new Set(exactFindings)]));
@@ -97,8 +95,6 @@ describe('exact-hash human rejection decisions', () => {
       const productionManifestPath = path.join(productionRoot, 'manifest.json');
       const productionManifest = JSON.parse(fs.readFileSync(productionManifestPath, 'utf8'));
       const historicalManifest = beforePlaybackCalibration(instrumentId, sha256File(productionManifestPath));
-      const historicalHashes = [...new Set<string>(productionManifest.samples.map((sample: { file: string }) => sample.file))]
-        .map(file => originalRecordingHash(instrumentId, file));
       const enrichmentReceiptPath = path.resolve('sample-pipeline/enrichment/evidence', instrumentId, 'promotion.json');
       const remediation = remediationCalibrationReceipt.instruments.find(entry => entry.id === instrumentId);
       if (fs.existsSync(enrichmentReceiptPath)) {
@@ -116,8 +112,11 @@ describe('exact-hash human rejection decisions', () => {
           expect(remediationCalibrationReceipt.perceptualPreferenceClaimed).toBe(false);
           expect(remediation.audioBytesChanged).toBe(false);
         }
-        expect(sorted(historicalHashes)).toEqual(sorted(curation!.shipped.map(output => output.sha256)));
+        verifyCuratedDelivery(curation!, productionManifest.samples, enrichment.outputs);
       } else {
+        const historicalHashes = [...new Set<string>(productionManifest.samples.map((sample: { file: string }) => sample.file))]
+          .filter(file => !coverageAdditions(instrumentId).some(s => s.file === file))
+          .map(file => originalRecordingHash(instrumentId, file));
         const calibration = mappingCalibrationReceipt.instruments.find(entry => entry.id === instrumentId);
         expect(historicalManifest).toBe(
           remediation?.manifestSha256

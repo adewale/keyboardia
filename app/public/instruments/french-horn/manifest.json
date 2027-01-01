@@ -5,11 +5,12 @@
   "releaseTime": 0.6,
   "maxAdaptiveCodecDelay": 0.06,
   "gainDb": 7.25,
-  "velocityCrossfade": 8,
+  "velocityCrossfade": 18,
   "credits": {
     "source": "VSCO 2 Community Edition (F Horn Sustain)",
     "url": "https://github.com/sgossner/VSCO-2-CE",
-    "license": "CC0 1.0 Universal (Public Domain)"
+    "license": "CC0 1.0 Universal (Public Domain)",
+    "changes": "Modeled root 67 (MIDI) use spectral translation of the original recordings."
   },
   "playableRange": {
     "min": 33,
@@ -20,67 +21,71 @@
       "note": 36,
       "file": "C2-soft.m4a",
       "velocityMin": 0,
-      "velocityMax": 80
+      "velocityMax": 80,
+      "gainDb": -0.563
     },
     {
       "note": 36,
       "file": "C2-loud.m4a",
       "velocityMin": 81,
-      "velocityMax": 127
+      "velocityMax": 127,
+      "gainDb": 0.82
     },
     {
       "note": 39,
       "file": "Eb2-soft.m4a",
       "velocityMin": 0,
       "velocityMax": 80,
-      "gainDb": -1.769
+      "gainDb": -3.327
     },
     {
       "note": 39,
       "file": "Eb2-loud.m4a",
       "velocityMin": 81,
       "velocityMax": 127,
-      "gainDb": -1.769
+      "gainDb": -3.019
     },
     {
       "note": 43,
       "file": "G2-soft.m4a",
       "velocityMin": 0,
-      "velocityMax": 80
+      "velocityMax": 80,
+      "gainDb": 1.7
     },
     {
       "note": 43,
       "file": "G2-loud.m4a",
       "velocityMin": 81,
-      "velocityMax": 127
+      "velocityMax": 127,
+      "gainDb": 1.7
     },
     {
       "note": 46,
       "file": "Bb2-soft.m4a",
       "velocityMin": 0,
       "velocityMax": 80,
-      "gainDb": 2.99
+      "gainDb": 5.537
     },
     {
       "note": 46,
       "file": "Bb2-loud.m4a",
       "velocityMin": 81,
       "velocityMax": 127,
-      "gainDb": 2.99
+      "gainDb": 5.874
     },
     {
       "note": 50,
       "file": "D3-soft.m4a",
       "velocityMin": 0,
       "velocityMax": 80,
-      "gainDb": -1.576
+      "gainDb": 1.372
     },
     {
       "note": 50,
       "file": "D3-loud.m4a",
       "velocityMin": 81,
       "velocityMax": 127,
-      "gainDb": -1.576
+      "gainDb": 1.372
     },
     {
       "note": 53,
@@ -94,7 +99,7 @@
       "file": "F3-loud.m4a",
       "velocityMin": 81,
       "velocityMax": 127,
-      "gainDb": -0.161
+      "gainDb": 0.297
     },
     {
       "note": 60,
@@ -109,14 +114,238 @@
       "velocityMax": 127
     },
     {
+      "note": 67,
+      "file": "modeled-67-C4-soft.mp3",
+      "velocityMin": 0,
+      "velocityMax": 80,
+      "gainDb": 1.714
+    },
+    {
+      "note": 67,
+      "file": "modeled-67-C4-loud.mp3",
+      "velocityMin": 81,
+      "velocityMax": 127,
+      "gainDb": 1.387
+    },
+    {
       "note": 74,
       "file": "D5-soft.m4a",
-      "gainDb": -3.307
+      "gainDb": -6.255
     },
     {
       "note": 77,
       "file": "F5-soft.m4a",
-      "gainDb": -0.988
+      "gainDb": -3.936
     }
-  ]
+  ],
+  "velocityBlend": "paired",
+  "keyBalanceDb": {
+    "33": [
+      -0.0242,
+      -0.0647,
+      0.0242
+    ],
+    "34": [
+      -0.1064,
+      -0.2211,
+      0.1064
+    ],
+    "35": [
+      -0.2186,
+      -0.351,
+      0.2186
+    ],
+    "36": [
+      -0.1737,
+      -0.4602,
+      0.1737
+    ],
+    "37": [
+      -0.9518,
+      -1.1277,
+      0.9518
+    ],
+    "38": [
+      0,
+      0,
+      -0.7258
+    ],
+    "39": [
+      0,
+      -0.526,
+      -0.0718
+    ],
+    "40": [
+      -0.8369,
+      -1.2164,
+      0.8369
+    ],
+    "41": [
+      0,
+      0,
+      -1.3432
+    ],
+    "42": [
+      -0.0872,
+      -0.2045,
+      -1.0915
+    ],
+    "43": [
+      -0.3842,
+      -0.3672,
+      -0.9212
+    ],
+    "44": [
+      -1.645,
+      -0.2892,
+      -0.9387
+    ],
+    "45": [
+      -0.3881,
+      -0.6653,
+      0.3881
+    ],
+    "46": [
+      -1.0981,
+      -1.644,
+      1.0497
+    ],
+    "47": [
+      -2.5837,
+      -2.5837,
+      1.7493
+    ],
+    "50": [
+      0,
+      -0.0214
+    ],
+    "51": [
+      -0.7312,
+      0
+    ],
+    "52": [
+      -1.4843,
+      -2.5837,
+      0.7709
+    ],
+    "53": [
+      -0.3024,
+      -1.5421,
+      0.0843
+    ],
+    "54": [
+      0,
+      -0.7908,
+      -0.1963
+    ],
+    "55": [
+      0,
+      -0.3967,
+      -0.0562
+    ],
+    "56": [
+      -0.3951,
+      0
+    ],
+    "57": [
+      -0.2925,
+      -2.5837,
+      0.1187
+    ],
+    "58": [
+      0,
+      -1.8709
+    ],
+    "59": [
+      0,
+      -1.3811
+    ],
+    "60": [
+      0,
+      -0.9348
+    ],
+    "61": [
+      0,
+      -0.6108
+    ],
+    "62": [
+      0,
+      -0.3194
+    ],
+    "63": [
+      -0.1009,
+      0,
+      -0.2353
+    ],
+    "64": [
+      0,
+      -0.6023
+    ],
+    "65": [
+      0,
+      -0.4033
+    ],
+    "66": [
+      0,
+      -0.2992
+    ],
+    "67": [
+      0,
+      -0.2226
+    ],
+    "68": [
+      0,
+      -0.158
+    ],
+    "69": [
+      0,
+      -0.0926
+    ],
+    "70": [
+      0,
+      0,
+      -0.0117
+    ],
+    "71": [
+      -2.5837,
+      -2.5837,
+      1.8037
+    ],
+    "72": [
+      -0.6519,
+      -1.1808,
+      0.6519
+    ],
+    "73": [
+      -0.0001,
+      -0.4257,
+      0.0001
+    ],
+    "74": [
+      -0.1442,
+      -0.3813,
+      -0.0249
+    ],
+    "75": [
+      -2.2838,
+      0
+    ],
+    "76": [
+      0,
+      -1.8503
+    ],
+    "77": [
+      0,
+      -1.4832
+    ],
+    "78": [
+      0,
+      -1.5031
+    ],
+    "79": [
+      -0.0711,
+      -1.6947,
+      0.0119
+    ]
+  }
 }

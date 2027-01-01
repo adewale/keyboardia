@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Keyboardia · Background playback</title>
+<style>
+  :root { color-scheme: dark; font: 16px/1.5 system-ui; background: #14161c; color: #e8ecf6; }
+  main { margin: 6vh auto; max-width: 34rem; padding: 0 1rem; }
+  h1 { font-size: clamp(1.6rem, 6vw, 2.2rem); line-height: 1.15; }
+  p, label { color: #bfc8d7; }
+  label, input, select, output { display: block; }
+  label { margin-top: 1rem; }
+  input, select, button { font: inherit; padding: .65rem; border-radius: .4rem; }
+  input, select { margin: .25rem 0; box-sizing: border-box; background: #222732; color: inherit; width: 100%; border: 1px solid #515865; }
+  button { background: #8ce5c6; color: #101c17; border: 0; margin: 1.25rem 0; font-weight: 600; }
+  button:disabled { opacity: .6; }
+  a, small { color: #8ce5c6; }
+  output { white-space: pre-line; margin-bottom: 1rem; }
+</style>
+<main>
+  <small>KEYBOARDIA &nbsp; / &nbsp; AUDIO DIAGNOSTICS</small>
+  <h1>Background playback</h1>
+  <p>Play 32 beats over 16 seconds. The test measures the kick, snare and mix inside the browser. You can keep your device volume low.</p>
+  <form>
+    <label>Device model, OS and Safari version
+      <input name="device" required autocomplete="off">
+    </label>
+    <label>Test condition
+      <select name="trigger">
+        <option>Foreground</option><option>Tab switch</option><option>Minimize</option>
+        <option>App switch</option><option>Screen lock</option>
+      </select>
+    </label>
+    <button disabled>Start measurement</button>
+  </form>
+  <output aria-live="polite">Loading audio tools…</output>
+  <a hidden>Save trace</a>
+  <p>The trace stays in this tab until you save it. Reload for another run.</p>
+</main>
+<script type="module">
+  const form = document.querySelector('form');
+  const button = document.querySelector('button');
+  const status = document.querySelector('output');
+  const link = document.querySelector('a');
+  try {
+    if (!isSecureContext) throw Error('Use localhost or a trusted HTTPS origin for audio worklets.');
+    const { assessPlayback } = await import('./assess.mjs');
+    const { measure } = await import('./probe.mjs');
+    button.disabled = false;
+    status.textContent = 'Ready.';
+    form.onsubmit = async event => {
+      event.preventDefault();
+      button.disabled = true;
+      const trace = { ...Object.fromEntries(new FormData(form)), started: new Date().toISOString(), complete: false };
+      for (const field of form.elements) field.disabled = true;
+      link.onclick = () => {
+        if (link.href) URL.revokeObjectURL(link.href);
+        link.download = 'keyboardia-playback-' + Date.now() + '.json';
+        link.href = URL.createObjectURL(new Blob([JSON.stringify(trace)], {type: 'application/json'}));
+      };
+      status.textContent = 'Preparing audio…';
+      link.href = '#';
+      link.textContent = 'Save partial trace';
+      link.hidden = false;
+      try {
+        await measure(() => {
+          status.textContent = trace.trigger === 'Foreground'
+            ? 'Playing. Keep this window visible.'
+            : 'Playing. Background the window now and return after 12 seconds.';
+        }, trace);
+        const markers = trace.beats.filter(b => b.peaks[3] === .5).length;
+        trace.assessment = assessPlayback(trace);
+        const { frames, badBlocks, wrongTimestamps, recoveredTimestamps, setupRepeats } = trace.assessment.clock;
+        trace.complete = true;
+        status.textContent = [
+          trace.calls.length + ' of 64 renderer calls, ' + trace.metrics.droppedNoteCount + ' dropped notes.',
+          markers + ' of 32 clock markers. ' + trace.assessment.hiddenBeats + ' complete hidden beats.',
+          frames + ' reference frames, ' + badBlocks + ' faulty blocks.',
+          recoveredTimestamps + ' repeated timestamps recovered, ' + wrongTimestamps + ' timestamp errors.',
+          setupRepeats + ' repeated timestamps during silent setup.',
+          ...(trace.assessment.faults.length ? trace.assessment.faults : ['Continuous playback verified at the audio graph.']),
+          'Scheduler · ' + trace.start + ' → ' + trace.implementation,
+        ].join('\n');
+      } catch (error) {
+        trace.error = String(error);
+        status.textContent = 'Incomplete trace. ' + error;
+      } finally {
+        if (trace.complete) link.textContent = 'Save trace';
+      }
+    };
+  } catch (error) {
+    status.textContent = String(error);
+  }
+</script>
+</html>

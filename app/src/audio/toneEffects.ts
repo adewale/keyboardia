@@ -279,7 +279,6 @@ export class ToneEffectsChain {
   getCaptureTaps(): {
     preCompressor: AudioNode;
     postMakeup: AudioNode;
-    userOutput: AudioNode;
   } | null {
     if (!this.input || !this.compressor || !this.makeupTrim || !this.outputTrim) return null;
     return {
@@ -288,7 +287,6 @@ export class ToneEffectsChain {
       // Fan out from the upstream input gain to obtain a genuine pre tap.
       preCompressor: this.input.output as unknown as AudioNode,
       postMakeup: this.makeupTrim.output as unknown as AudioNode,
-      userOutput: this.outputTrim.output as unknown as AudioNode,
     };
   }
 

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { SynthEngine, SYNTH_PRESETS, type SynthParams } from './synth';
+import { startScheduling } from './playback-start';
 import { NATIVE_ADVANCED_SYNTH_PRESETS, type AdvancedSynthPreset } from './advancedSynth';
 import {
   ENVELOPE_PCM_FIXED_CANARIES,
@@ -70,6 +71,35 @@ async function renderPreset(params: SynthParams): Promise<Float32Array> {
 }
 
 describe('native synth envelope — offline PCM regression', () => {
+  it('cancels a failed startup without playing a zero-attack release or silencing other voices', async () => {
+    const { OfflineAudioContext } = await requireOfflineAudio();
+    const context = new OfflineAudioContext(1, SAMPLE_RATE / 2, SAMPLE_RATE);
+    const output = context.createGain();
+    output.connect(context.destination);
+    const engine = new SynthEngine();
+    engine.initialize(context as unknown as AudioContext, output as unknown as GainNode);
+    const scheduler = { stop: vi.fn() };
+    startScheduling(scheduler, () => engine.playNote('previous', 220, SYNTH_PRESETS.lead, .25, .1));
+    expect(() => startScheduling(scheduler, () => {
+      engine.playNote('failed', 440, SYNTH_PRESETS.lead, .04, .1, 1, undefined, 90, {
+        model: 'adsr', attackSeconds: 0, decaySeconds: .1, sustain: .8, releaseSeconds: .3,
+      });
+      throw new Error('renderer failed');
+    })).toThrow('renderer failed');
+    expect(engine.getVoiceCount()).toBe(1);
+    const samples = (await context.startRendering()).getChannelData(0);
+    expect(rms(samples, 0, .24)).toBe(0);
+    expect(rms(samples, .26, .34)).toBeGreaterThan(.01);
+  });
+
+  it('silences the filter at the scheduled oscillator stop, independent of onended delivery', async () => {
+    const preset = SYNTH_PRESETS.bass;
+    const samples = await renderPreset(preset);
+    const stop = 0.05 + 0.1125 + preset.release * 1.5;
+    expect(rms(samples, 0.06, 0.14)).toBeGreaterThan(0.001);
+    expect(samples.subarray(Math.ceil(stop * SAMPLE_RATE)).every(sample => sample === 0)).toBe(true);
+  });
+
   it.each(ENVELOPE_PCM_FIXED_CANARIES)(
     'compares the %s native baseline with its translated candidate configuration',
     async presetId => {

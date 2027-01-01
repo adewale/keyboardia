@@ -17,6 +17,7 @@ function computeJoinOffsetFromNumbers(input: {
   tempo: number;
   maxSteps: number;
   loopStart: number;
+  loopEnd?: number;
 }) {
   return computeJoinOffset({
     ...input,
@@ -65,6 +66,27 @@ describe('computeJoinOffset', () => {
     });
     expect(result.currentStep).toBe(2);
     expect(result.nextStepTime).toBe(10.0);
+  });
+
+  it.each([70, 89, 90, 125, 133, 145])('recognizes exact integer boundaries at %i BPM', tempo => {
+    // A quarter minute is exactly "tempo" sixteenths, even when the
+    // duration of each individual sixteenth is fractional in milliseconds.
+    const result = computeJoinOffsetFromNumbers({
+      audioStartTime: 100, serverStartTime: 1000, currentServerTime: 16000,
+      tempo, maxSteps: 128, loopStart: 0,
+    });
+    expect(result.currentStep).toBe(tempo % 128);
+    expect(result.nextStepTime).toBe(100);
+    expect(result.loopIteration).toBe(Math.floor(tempo / 128));
+  });
+
+  it('counts completed cycles and projects onto the inclusive room loop', () => {
+    const join = (now: number) => computeJoinOffsetFromNumbers({
+      audioStartTime: 100, serverStartTime: 0, currentServerTime: now,
+      tempo: 120, maxSteps: 128, loopStart: 8, loopEnd: 10,
+    });
+    expect(join(625)).toEqual({ currentStep: 10, nextStepTime: 100, loopIteration: 1 });
+    expect(join(700)).toEqual({ currentStep: 8, nextStepTime: 100.05, loopIteration: 2 });
   });
 
   it('starts at step 0 when client joins at the server-start moment', () => {

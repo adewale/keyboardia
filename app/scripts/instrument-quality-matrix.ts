@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { matrixPitch } from './matrix-pitch-evidence';
 import { getInstrumentRange } from '../src/audio/instrument-ranges';
 import {
   dcOffset,
@@ -12,7 +13,6 @@ import {
 } from '../src/test/audio-measures';
 import {
   analyzeDecodedSampleWithMono,
-  estimateAbsolutePitch,
   type DecodedAudioLike,
 } from './sample-quality-core';
 import {
@@ -581,7 +581,7 @@ export function expectedMatrixFrameCount(matrixCase: DryPcmMatrixCase, sampleRat
   return Math.round(matrixCase.durationSeconds * sampleRate);
 }
 
-function validateCapture(capture: DryPcmCapture, matrixCase: DryPcmMatrixCase): void {
+export function validateCapture(capture: DryPcmCapture, matrixCase: DryPcmMatrixCase): void {
   if (typeof capture.captureAttemptId !== 'string' || capture.captureAttemptId.trim().length === 0) {
     throw new Error(`${matrixCase.id}: capture attempt ID is missing`);
   }
@@ -656,10 +656,14 @@ function writePcmArtifact(
   return filename;
 }
 
-function readPcmArtifact(
+export function readPcmArtifact(
   artifactRoot: string,
   result: DryPcmCaseResult,
 ): DryPcmCapture {
+  if (!SHA256.test(result.pcmSha256) || ![1, 2].includes(result.channels)
+    || !Number.isSafeInteger(result.frameCount) || result.frameCount <= 0) {
+    throw new Error(`${result.caseId}: invalid PCM artifact identity or geometry`);
+  }
   const expectedFilename = `${result.pcmSha256}.f32le`;
   if (result.pcmArtifact !== expectedFilename) {
     throw new Error(`${result.caseId}: PCM artifact name must be ${expectedFilename}`);
@@ -746,11 +750,12 @@ export function analyzeDryPcmCapture(
     instrumentName: profile.id,
     file: matrixCase.id,
     note: matrixCase.notes[0]?.targetMidi ?? profile.render.canonicalMidi,
-    pitched: profile.pitchMode === 'tonal',
+    pitched: false, // Matrix pitch is measured independently below.
   }, decoded);
   const sampleMetrics = analyzed.metrics;
   const absolutePitch = profile.pitchMode === 'tonal'
-    ? estimateAbsolutePitch(
+    ? matrixPitch(
+      profile.id,
       analyzed.mono,
       capture.sampleRate,
       matrixCase.notes[0]?.targetMidi ?? profile.render.canonicalMidi,

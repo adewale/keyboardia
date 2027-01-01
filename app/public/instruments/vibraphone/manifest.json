@@ -4,7 +4,7 @@
   "type": "sampled",
   "releaseTime": 1,
   "gainDb": -2.75,
-  "velocityCrossfade": 8,
+  "velocityCrossfade": 20,
   "playableRange": {
     "min": 47,
     "max": 94
@@ -12,9 +12,24 @@
   "credits": {
     "source": "Versilian Community Sample Library (VCSL)",
     "url": "https://github.com/sgossner/VCSL",
-    "license": "CC0 1.0 Universal (Public Domain)"
+    "license": "CC0 1.0 Universal (Public Domain)",
+    "changes": "Modeled roots 50 and 91 (MIDI) use spectral translation of the original recordings."
   },
   "samples": [
+    {
+      "note": 50,
+      "file": "modeled-50-F3-mf.mp3",
+      "velocityMin": 0,
+      "velocityMax": 79,
+      "gainDb": 0.43
+    },
+    {
+      "note": 50,
+      "file": "modeled-50-F3-ff.mp3",
+      "velocityMin": 80,
+      "velocityMax": 127,
+      "gainDb": 1.81
+    },
     {
       "note": 53,
       "file": "F3-mf.mp3",
@@ -150,6 +165,21 @@
       "file": "E6-ff.mp3",
       "velocityMin": 80,
       "velocityMax": 127
+    },
+    {
+      "note": 91,
+      "file": "modeled-91-E6-mf.mp3",
+      "velocityMin": 0,
+      "velocityMax": 79,
+      "gainDb": 0.45
+    },
+    {
+      "note": 91,
+      "file": "modeled-91-E6-ff.mp3",
+      "velocityMin": 80,
+      "velocityMax": 127,
+      "gainDb": 0.78
     }
-  ]
+  ],
+  "velocityBlend": "paired"
 }

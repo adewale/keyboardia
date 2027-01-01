@@ -11,28 +11,320 @@
   "credits": {
     "source": "Karoryfer Growlybass",
     "url": "https://github.com/sfzinstruments/karoryfer.growlybass",
-    "license": "CC0 1.0"
+    "license": "CC0 1.0",
+    "changes": "The G♯1 extension uses the original D2 attack and measured string envelopes to synthesize a lower note. Soft attacks come from separate quiet Growlybass performances. Their release envelopes were shortened offline to match the staccato articulation. Both G♯1 dynamics are modeled from their respective D2 sources."
   },
   "samples": [
     {
+      "note": 32,
+      "file": "32-soft.mp3",
+      "velocityMin": 0,
+      "velocityMax": 60,
+      "gainDb": -0.558
+    },
+    {
+      "note": 32,
+      "file": "slap-gs1.mp3",
+      "velocityMin": 61,
+      "velocityMax": 127,
+      "gainDb": 1.961
+    },
+    {
+      "note": 38,
+      "file": "38-soft.mp3",
+      "velocityMin": 0,
+      "velocityMax": 60,
+      "gainDb": -1.631
+    },
+    {
+      "note": 38,
+      "file": "slap-d2.mp3",
+      "velocityMin": 61,
+      "velocityMax": 127,
+      "gainDb": 2.186
+    },
+    {
+      "note": 40,
+      "file": "40-soft.mp3",
+      "velocityMin": 0,
+      "velocityMax": 60,
+      "gainDb": -2.972
+    },
+    {
       "note": 40,
       "file": "slap-e2.mp3",
-      "gainDb": 1.505
+      "velocityMin": 61,
+      "velocityMax": 127,
+      "gainDb": 0.468,
+      "tuneCents": -57
+    },
+    {
+      "note": 48,
+      "file": "48-soft.mp3",
+      "velocityMin": 0,
+      "velocityMax": 60,
+      "gainDb": -4.099
     },
     {
       "note": 48,
       "file": "slap-c3.mp3",
+      "velocityMin": 61,
+      "velocityMax": 127,
       "gainDb": 1.505
     },
     {
       "note": 57,
+      "file": "57-soft.mp3",
+      "velocityMin": 0,
+      "velocityMax": 60,
+      "gainDb": -2.488
+    },
+    {
+      "note": 57,
       "file": "slap-a3.mp3",
+      "velocityMin": 61,
+      "velocityMax": 127,
       "gainDb": 1.505
     },
     {
       "note": 60,
+      "file": "60-soft.mp3",
+      "velocityMin": 0,
+      "velocityMax": 60,
+      "gainDb": -3.605
+    },
+    {
+      "note": 60,
       "file": "slap-c4.mp3",
-      "gainDb": 1.505
+      "velocityMin": 61,
+      "velocityMax": 127,
+      "gainDb": 1.505,
+      "tuneCents": -18
+    },
+    {
+      "note": 69,
+      "file": "69-soft.mp3",
+      "velocityMin": 0,
+      "velocityMax": 60,
+      "gainDb": -8.02
+    },
+    {
+      "note": 69,
+      "file": "slap-a4.mp3",
+      "velocityMin": 61,
+      "velocityMax": 127,
+      "gainDb": 1.07
     }
-  ]
+  ],
+  "velocityCrossfade": 24,
+  "velocityBlend": "paired",
+  "keyBalanceDb": {
+    "28": [
+      -0.8874,
+      -0.8874,
+      0.1208
+    ],
+    "29": [
+      -0.6198,
+      -0.7675,
+      0.0432
+    ],
+    "30": [
+      -0.3698,
+      -1.0075,
+      0.1675
+    ],
+    "31": [
+      -0.7299,
+      -0.3639,
+      0.3084
+    ],
+    "32": [
+      -0.6903,
+      -0.2032,
+      0.2032
+    ],
+    "33": [
+      -0.4426,
+      -0.1966
+    ],
+    "34": [
+      -0.392,
+      0
+    ],
+    "35": [
+      -0.4874,
+      -1.7233,
+      -0.7144
+    ],
+    "36": [
+      -0.7242,
+      -1.0147,
+      -0.3193
+    ],
+    "37": [
+      -0.6477,
+      -0.8668
+    ],
+    "38": [
+      -0.5945,
+      0,
+      -0.1118
+    ],
+    "39": [
+      -1.1815,
+      -2.6498,
+      0.4115
+    ],
+    "40": [
+      -1.1667,
+      -1.6652,
+      0.0351
+    ],
+    "41": [
+      -0.947,
+      -1.3504
+    ],
+    "42": [
+      -0.5687,
+      -1.555
+    ],
+    "43": [
+      -0.1134,
+      -1.292,
+      -0.6766
+    ],
+    "44": [
+      -1.6709,
+      -1.383,
+      1.0451
+    ],
+    "45": [
+      -1.3544,
+      -0.8057,
+      0.5518
+    ],
+    "46": [
+      -1.1164,
+      -0.3362,
+      0.243
+    ],
+    "47": [
+      -0.9147,
+      -0.1794,
+      0.0917
+    ],
+    "48": [
+      -0.7234,
+      -0.1228
+    ],
+    "49": [
+      -0.5334,
+      -0.2882,
+      0.0916
+    ],
+    "50": [
+      -0.4364,
+      -0.2768,
+      0.2768
+    ],
+    "51": [
+      -0.2314,
+      -0.2074,
+      0.2074
+    ],
+    "52": [
+      -0.0005,
+      0
+    ],
+    "53": [
+      -1.7673,
+      -2.65
+    ],
+    "54": [
+      -2.3184,
+      -1.9397,
+      -0.0286
+    ],
+    "55": [
+      -2.6275,
+      -2.7914,
+      -0.1686
+    ],
+    "56": [
+      -2.7288,
+      -2.7288,
+      -0.2312
+    ],
+    "57": [
+      -1.8078,
+      -1.7037,
+      -0.2312
+    ],
+    "58": [
+      -1.0236,
+      0
+    ],
+    "59": [
+      -0.8207,
+      -2.65
+    ],
+    "60": [
+      -0.8219,
+      -1.1111,
+      0.1985
+    ],
+    "61": [
+      -0.727,
+      -0.2012,
+      0.2012
+    ],
+    "62": [
+      -0.4337,
+      0
+    ],
+    "63": [
+      -0.2468,
+      0
+    ],
+    "64": [
+      -0.0828,
+      0
+    ],
+    "65": [
+      -0.5052,
+      -2.65
+    ],
+    "66": [
+      -0.7554,
+      -1.4093,
+      0.0864
+    ],
+    "67": [
+      -0.8579,
+      -0.4874,
+      0.0713
+    ],
+    "68": [
+      -0.8045,
+      -0.1184,
+      0.0432
+    ],
+    "69": [
+      -0.7054,
+      -0.0069
+    ],
+    "70": [
+      -0.4739,
+      -0.2182
+    ],
+    "71": [
+      -0.3496,
+      -0.064
+    ],
+    "72": [
+      -0.189,
+      0
+    ]
+  }
 }

@@ -78,6 +78,30 @@ describe('automatic source balance and timbral variation', () => {
       .toBeGreaterThanOrEqual(samples.get('hihat')!.buffer!.duration * 3.5);
   });
 
+  it.each(['kick', 'tom', 'rim', 'cowbell', 'clave', 'woodblock'])(
+    '%s keeps the same strike and pitch with four reproducible damping levels',
+    id => {
+      const sample = samples.get(id)!;
+      const base = sample.buffer!.getChannelData(0);
+      const variants = Array.from({ length: 4 }, (_, loop) =>
+        selectSampleBuffer(sample, `track-a-step-0-loop-${loop}`)!,
+      );
+      expect(new Set(variants).size).toBe(4);
+      expect(variants).toContain(sample.buffer);
+      expect(selectSampleBuffer(sample, 'track-a-step-0-loop-1')).toBe(variants[1]);
+      for (const variant of variants) {
+        const pcm = variant.getChannelData(0);
+        expect(pcm.length).toBe(base.length);
+        expect(pcm[0]).toBe(base[0]);
+        expect(pcm.every((value, i) => Math.sign(value) === Math.sign(base[i])
+          && Math.abs(value) <= Math.abs(base[i]))).toBe(true);
+      }
+      const levels = variants.map(buffer => loudnessKMax(delivered(sample, buffer), SAMPLE_RATE));
+      expect(new Set(levels).size).toBe(4);
+      expect(Math.max(...levels) - Math.min(...levels)).toBeLessThanOrEqual(1.5);
+    },
+  );
+
   it.each(['snare', 'hihat', 'openhat'])('%s has four bounded deterministic alternates', (sampleId) => {
     const sample = samples.get(sampleId)!;
     expect(sample.variations).toHaveLength(4);

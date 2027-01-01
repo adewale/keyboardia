@@ -62,6 +62,8 @@ export interface SchedulerTrackV2 {
 
 /** Cursor retained by a scheduler between adjacent scheduling iterations. */
 export interface ActiveNoteCursorV2 {
+  /** Changing a track's instrument retires the old voice even if its ties remain. */
+  sampleId: string;
   scheduleOrdinal: number;
   pitchSemitones: number;
   voiceId: string;
@@ -300,6 +302,7 @@ export function resolveNoteEventV2(input: ResolveNoteEventInputV2): NoteEventRes
   if (
     lock?.tie === true
     && input.activeNote?.scheduleOrdinal === input.scheduleOrdinal - 1
+    && input.activeNote.sampleId === track.sampleId
     && input.activeNote.continuationsRemaining > 0
   ) {
     return {
@@ -409,6 +412,7 @@ export function resolveNoteEventV2(input: ResolveNoteEventInputV2): NoteEventRes
     kind: 'note',
     event,
     activeNote: {
+      sampleId: track.sampleId,
       scheduleOrdinal: input.scheduleOrdinal,
       pitchSemitones,
       voiceId,

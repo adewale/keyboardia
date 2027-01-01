@@ -15,6 +15,13 @@ export const MAX_ADAPTIVE_CODEC_DELAY_SECONDS = 0.03;
 /** Hard ceiling for a provenance-backed per-manifest decoder-delay allowance. */
 export const MAX_CONFIGURED_ADAPTIVE_CODEC_DELAY_SECONDS = 0.1;
 
+// Chromium can remove encoder priming that WebKit leaves in MP3 and AAC.
+// Only individual lossy files participate. The caller handles percussion
+// separately, and the measured onset and bounded delay decide the trim.
+export function hasCodecPriming(file: string | undefined): boolean {
+  return file !== undefined && /\.(m4a|mp3)$/i.test(file);
+}
+
 export interface DecodedAudioBufferView {
   readonly length: number;
   readonly numberOfChannels: number;

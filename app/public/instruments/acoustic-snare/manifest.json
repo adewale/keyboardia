@@ -161,5 +161,7 @@
       "roundRobinGroup": "snare-38-zone-3",
       "roundRobinIndex": 3
     }
-  ]
+  ],
+  "velocityCrossfade": 10,
+  "velocityBlend": "paired"
 }

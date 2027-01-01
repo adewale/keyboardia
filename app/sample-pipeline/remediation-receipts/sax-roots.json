@@ -1,0 +1,169 @@
+{
+  "version": 1,
+  "id": "alto-sax",
+  "sourceCommit": "5c28354a87c4a2c63dfdd5de21f922eb3d570bcb",
+  "baseManifestSha256": "68134fb7ab800aeb7c48f8aa15b9af30dc7e77570dcd6a08628ef0257495bdee",
+  "repository": "https://github.com/sfzinstruments/karoryfer.weresax",
+  "revision": "a4d756b21d2a573aca0d840cce7e71ba5effd4c6",
+  "license": "CC0-1.0",
+  "licenseUrl": "https://github.com/sfzinstruments/karoryfer.weresax/blob/a4d756b21d2a573aca0d840cce7e71ba5effd4c6/LICENSE",
+  "provenance": [
+    {
+      "source": "LICENSE",
+      "sourceSha256": "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499"
+    },
+    {
+      "source": "Programs/alto_map_piano_condenser.sfz",
+      "sourceSha256": "89469def0bbc63584868dbe923a402388c39c85202db44c427f04676f40558e4"
+    },
+    {
+      "source": "Programs/alto_map_forte_condenser.sfz",
+      "sourceSha256": "aaecad65743091a116f236d59b06ef5893b47b3a39a810c8e32d548e828c7da5"
+    }
+  ],
+  "ffmpeg": "7.1.5-0+deb13u1",
+  "numpy": "2.3.5",
+  "sampleRate": 44100,
+  "channels": 1,
+  "encoder": "AAC-LC 96 kbps",
+  "selection": "Use the same clean condenser microphone and piano / forte layers as the original six roots. Add recorded midpoints of wide root gaps and the lowest recorded key. Choose takes for sustained length, pitch stability, spectral continuity and positive soft / loud correlation during the first 125, 300 and 650 ms. Set RMS targets for the first 650 ms in dBFS by reference to the neighbouring roots before instrument gain.",
+  "perceptualPreferenceClaimed": false,
+  "samples": [
+    {
+      "note": 49,
+      "layer": "soft",
+      "file": "Db3-soft.m4a",
+      "source": "Samples/alto/db2_p_rr2_cnd.wav",
+      "sourceSha256": "8a61015d5bd5c83dce0a9f305a6045fbb49fddcf6af963135c2014023f1b71e2",
+      "trimFrames": 123,
+      "targetRmsDbfs": -17.7,
+      "deliverySha256": "658d03d61aab6411235245a4d8e83be9fb5123200f898ecbe5c1691aab9eddc1"
+    },
+    {
+      "note": 49,
+      "layer": "loud",
+      "file": "Db3-loud.m4a",
+      "source": "Samples/alto/db2_f_rr2_cnd.wav",
+      "sourceSha256": "f11ef560bab191b07b386021fb35c11f84cd41cd140373461b2a3dd5ccde3007",
+      "trimFrames": 0,
+      "targetRmsDbfs": -14,
+      "deliverySha256": "c873f9d579dda5cc2805cc345ac821d1b11905390fa08d68e2d1ef0b1b9ab5d2"
+    },
+    {
+      "note": 52,
+      "layer": "soft",
+      "file": "E3-soft.m4a",
+      "source": "Samples/alto/e2_p_rr1_cnd.wav",
+      "sourceSha256": "4b7780b85235767f8568e5ff57cd8a72ae03fe56ad69606e6bdd979d3841b55b",
+      "trimFrames": 0,
+      "targetRmsDbfs": -18,
+      "deliverySha256": "91534bc6f3ecb1cdce26b6f6d2586fabd3b1741ab13c36c1995e4a03d6f8b549"
+    },
+    {
+      "note": 52,
+      "layer": "loud",
+      "file": "E3-loud.m4a",
+      "source": "Samples/alto/e2_f_rr2_cnd.wav",
+      "sourceSha256": "69ee25406e29211e1d7b78f7e815fcae2e94fa92925ca9d5c01ab89408c56ad7",
+      "trimFrames": 3,
+      "targetRmsDbfs": -15,
+      "deliverySha256": "c5e2224e70b5cab2c846f9d1abec39312d59c9f2cb481a81b471be805a533467"
+    },
+    {
+      "note": 57,
+      "layer": "soft",
+      "file": "A3-soft.m4a",
+      "source": "Samples/alto/a2_p_rr1_cnd.wav",
+      "sourceSha256": "f9767b5a8c8a493f0ed7c0aed7986d33cb1c015834c5f078784494963fc1f6c1",
+      "trimFrames": 38,
+      "targetRmsDbfs": -18.6,
+      "deliverySha256": "9f9aa9a916e6cfa6590f9ba7b9d2eacc056555ff7375f1ddcbf012a30ef69219"
+    },
+    {
+      "note": 57,
+      "layer": "loud",
+      "file": "A3-loud.m4a",
+      "source": "Samples/alto/a2_f_rr1_cnd.wav",
+      "sourceSha256": "ea4d9171ce96db3a0691f1312cb433215bc988c44f02518461a0c218a57e5ce5",
+      "trimFrames": 0,
+      "targetRmsDbfs": -15.5,
+      "deliverySha256": "be5a2eb3bf9c55d98bd186cffca06d2101165549e99dce59526747330dd62105"
+    },
+    {
+      "note": 63,
+      "layer": "soft",
+      "file": "Eb4-soft.m4a",
+      "source": "Samples/alto/eb3_p_rr1_cnd.wav",
+      "sourceSha256": "9806cf3e354e5b1f2f044cb2fb435d2e34e5ba0ffd52471e170aacb3b873c1ae",
+      "trimFrames": 49,
+      "targetRmsDbfs": -18.4,
+      "deliverySha256": "626aae50e87019d57fc12fcf50d2e125fde708062365741ec1b59a78eef5e943"
+    },
+    {
+      "note": 63,
+      "layer": "loud",
+      "file": "Eb4-loud.m4a",
+      "source": "Samples/alto/eb3_f_rr1_cnd.wav",
+      "sourceSha256": "5757e6947ab37207bc25e205517d5d2c021185f892aef0962293f892c920c388",
+      "trimFrames": 0,
+      "targetRmsDbfs": -15,
+      "deliverySha256": "7175ea248300c9f93ed55a394733621ebd589fd0d1d682a466cb504585c6d2c6"
+    },
+    {
+      "note": 69,
+      "layer": "soft",
+      "file": "A4-soft.m4a",
+      "source": "Samples/alto/a3_p_rr2_cnd.wav",
+      "sourceSha256": "db71b766abcefde8c06d028384c0f8c2d398ab58d63ebbce602571113a74584c",
+      "trimFrames": 53,
+      "targetRmsDbfs": -18.7,
+      "deliverySha256": "b42ab8f273286e1476bbe256e87894fcc1c4f6bc7c19bab82a650973c82ecdf6"
+    },
+    {
+      "note": 69,
+      "layer": "loud",
+      "file": "A4-loud.m4a",
+      "source": "Samples/alto/a3_f_rr1_cnd.wav",
+      "sourceSha256": "b04f7b62ed658c92636b1ce930aaf5ab97d5ed30b497bae4807ab36e58bd99e3",
+      "trimFrames": 0,
+      "targetRmsDbfs": -14,
+      "deliverySha256": "12a214e68cafae88f97cb329da735c0dad144750960dd1676a68b1fc44936037"
+    },
+    {
+      "note": 76,
+      "layer": "soft",
+      "file": "E5-soft.m4a",
+      "source": "Samples/alto/e4_p_rr2_cnd.wav",
+      "sourceSha256": "5e75a44efddc2e311e115b5a148c3514f6457017142357e71828c180e84313b0",
+      "trimFrames": 15,
+      "targetRmsDbfs": -16.5,
+      "deliverySha256": "396adaed1ccb9d109a9379bf15d9bce2276b8d7590b3aac215c3735a5e3b3a35"
+    },
+    {
+      "note": 76,
+      "layer": "loud",
+      "file": "E5-loud.m4a",
+      "source": "Samples/alto/e4_f_rr2_cnd.wav",
+      "sourceSha256": "e7ca30c989f869e5f5df0ee42f5300b259197fa00e8b43ce26c719a1ed30abe8",
+      "trimFrames": 0,
+      "targetRmsDbfs": -13,
+      "deliverySha256": "ac892ecc54f7be2bf214cb91ae36287fc70f964dcd26553a7682771365eef0ee"
+    }
+  ],
+  "manifestSha256": "f14486d5350cf5a7dcc4f1730bca8232acfb501fa83e343e705a9e84b95547e9",
+  "replacement": {
+    "note": 80,
+    "layer": "soft",
+    "file": "Ab5-soft-rr2.m4a",
+    "source": "Samples/alto/ab4_p_rr2_cnd.wav",
+    "sourceSha256": "6d9a62cb865d757e93ea577c07eb6c1a993aaa7b3dc9a2db468e370ac1b26b11",
+    "trimFrames": 117,
+    "targetRmsDbfs": -15.8,
+    "deliverySha256": "ea8eabd83951e2c2ebb2543185c80e4ed259a156e5faa26222670c0750e96e52",
+    "previousFile": "Ab5-soft.m4a",
+    "previousSha256": "a35f8d21ab60425a061e7aa61b4cb72eb7e0d194354c84abee8d3925dfe50ae3",
+    "pairedFile": "Ab5-loud.m4a",
+    "pairedSha256": "b79f620d378cbbf2b3c434ab07aa5e6c839eb48b8b7e4582d743bbe6515009fc",
+    "reason": "Reduce attack and sustain level reversals in the upper-register velocity blend. Preserve the earlier take in the historical evidence directory."
+  }
+}

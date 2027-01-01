@@ -1,0 +1,30 @@
+{
+  "repository": "https://github.com/sgossner/VCSL",
+  "revision": "7f9e4b50cf48d03092cbcb8091c77bc67cd81409",
+  "license": "CC0-1.0",
+  "licenseSha256": "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499",
+  "source": "Idiophones/Plucked Idiophones/Kalimba, Kenya/Mbira6_Normal_MainSpirit_D#3_k9_vl3_rr2.wav",
+  "sha256": "91d09e2ef04fb5fadfc2b279d28a8125e0b187c65987e12c598b1f5fbf4b896f",
+  "sourceFormat": "24-bit stereo PCM at 48000 Hz",
+  "note": 63,
+  "provenance": "VCSL labels the sounding D♯4 course D#3. After matching the sustained pitch, k9 has 0.995 correlation with the first 500 ms of the previous recording. The other Kenya D#3 course, k6, has 0.828 and also shifts pitch between strike and decay.",
+  "control": "sample-pipeline/remediation-receipts/controls/kalimba/Ds4.mp3",
+  "controlSha256": "91add050306d6d5bb4fd4f2eb9afeaf39965ca35ff93831440e3d01763462b24",
+  "delivery": "public/instruments/kalimba/Ds4.mp3",
+  "deliverySha256": "36cff16e8d045f4f2eb615d591a91c0756768601b39793215bb28445d0f9f145",
+  "ffmpeg": "7.1.5-0+deb13u1",
+  "frames": 132970,
+  "gainDb": 7.4,
+  "fadeOutMs": 80,
+  "sustainCents": -8.75,
+  "rationale": "Against the sustained pitch the strike starts about 17 cents flat, dips as far as 29 cents flat near 320 ms and then settles. Preserve the first 5 ms of the transient. Move between the following playback offsets with raised cosines, returning to the sustained rate at 680 ms.",
+  "ramps": [
+    { "startMs": 5, "durationMs": 15, "targetCents": 9 },
+    { "startMs": 90, "durationMs": 80, "targetCents": 5 },
+    { "startMs": 220, "durationMs": 105, "targetCents": 19 },
+    { "startMs": 330, "durationMs": 65, "targetCents": 3 },
+    { "startMs": 400, "durationMs": 65, "targetCents": -2 },
+    { "startMs": 470, "durationMs": 90, "targetCents": -12.75 },
+    { "startMs": 570, "durationMs": 110, "targetCents": -8.75 }
+  ]
+}

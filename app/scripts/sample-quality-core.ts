@@ -1,3 +1,6 @@
+import { estimateHarmonicPitch } from './harmonic-pitch-evidence';
+import { estimateModalEvidence } from './modal-pitch-evidence';
+import { fft } from './sample-analysis-fft';
 import { loudnessKMax } from '../src/test/audio-measures';
 
 export interface DecodedAudioLike {
@@ -52,6 +55,8 @@ export interface SpectralMetrics {
 }
 
 export interface PitchMetrics {
+  /** Which observation supplied the reported pitch, when available. */
+  method?: string;
   midi: number | null;
   frequencyHz: number | null;
   rawCents: number | null;
@@ -354,45 +359,6 @@ function nextPowerOfTwo(value: number): number {
   let out = 1;
   while (out < value) out <<= 1;
   return out;
-}
-
-function fft(real: Float64Array, imag: Float64Array): void {
-  const n = real.length;
-  for (let i = 1, j = 0; i < n; i++) {
-    let bit = n >> 1;
-    for (; (j & bit) !== 0; bit >>= 1) j ^= bit;
-    j ^= bit;
-    if (i < j) {
-      const tr = real[i];
-      real[i] = real[j];
-      real[j] = tr;
-      const ti = imag[i];
-      imag[i] = imag[j];
-      imag[j] = ti;
-    }
-  }
-  for (let len = 2; len <= n; len <<= 1) {
-    const angle = (-2 * Math.PI) / len;
-    const wLenR = Math.cos(angle);
-    const wLenI = Math.sin(angle);
-    for (let i = 0; i < n; i += len) {
-      let wr = 1;
-      let wi = 0;
-      for (let j = 0; j < len / 2; j++) {
-        const uR = real[i + j];
-        const uI = imag[i + j];
-        const vR = real[i + j + len / 2] * wr - imag[i + j + len / 2] * wi;
-        const vI = real[i + j + len / 2] * wi + imag[i + j + len / 2] * wr;
-        real[i + j] = uR + vR;
-        imag[i + j] = uI + vI;
-        real[i + j + len / 2] = uR - vR;
-        imag[i + j + len / 2] = uI - vI;
-        const nextWr = wr * wLenR - wi * wLenI;
-        wi = wr * wLenI + wi * wLenR;
-        wr = nextWr;
-      }
-    }
-  }
 }
 
 export function calculateSpectralMetrics(
@@ -715,8 +681,9 @@ export function estimateModalPitch(
   // Close partials can beat inside a short window. Try a longer observation
   // only when the short one abstains. Require the same energy and stability.
   const longSize = Math.min(rate, available);
-  if (primary || longSize <= shortSize) return primary;
-  return observeMode(mono, rate, note, start, end, longSize);
+  return primary
+    ?? (longSize > shortSize ? observeMode(mono, rate, note, start, end, longSize) : null)
+    ?? estimateModalEvidence(mono, rate, note, start, end);
 }
 
 function observeMode(
@@ -758,15 +725,34 @@ function observeMode(
   if (spread > 8) return null;
   const rawCents = estimates[1];
   const midi = note + rawCents / 100;
-  return {midi, frequencyHz:midiToFrequency(midi), rawCents, foldedCents:foldCents(rawCents), confidence:1 - spread/25};
+  return {
+    method: 'modal-fft', midi, frequencyHz: midiToFrequency(midi), rawCents,
+    foldedCents: foldCents(rawCents), confidence: 1 - spread / 25,
+  };
 }
 
-const modalInstruments = new Set(['steel-drums','kalimba','vibraphone','marimba']);
+const modalInstruments = new Set(['steel-drums', 'kalimba', 'vibraphone', 'marimba']);
+const harmonicInstruments = new Set(['piano', 'finger-bass', 'french-horn', 'string-section']);
+
+/** A failed mode search can raise a correlation finding but cannot authorize retuning a bar. */
+export function estimateSourcePitch(
+  instrumentId: string, mono: Float32Array, rate: number, note: number,
+  start: number | null, end: number | null,
+): PitchMetrics | null {
+  if (start !== null && end !== null) {
+    if (modalInstruments.has(instrumentId)) {
+      return estimateModalPitch(mono, rate, note, start, end);
+    } else if (harmonicInstruments.has(instrumentId)) {
+      const consensus = estimateHarmonicPitch(mono, rate, note, start, end);
+      if (consensus) return consensus;
+    }
+  }
+  return { ...estimatePitch(mono, rate, note, start, end), method: 'correlation' };
+}
 
 function deliveredPitch(context: SampleContext, mono: Float32Array, rate: number, start: number | null, end: number | null): PitchMetrics {
-  const mode = modalInstruments.has(context.instrumentId) && start !== null && end !== null
-    ? estimateModalPitch(mono, rate, context.note, start, end) : null;
-  const pitch = mode ?? estimatePitch(mono, rate, context.note, start, end);
+  const pitch = estimateSourcePitch(context.instrumentId, mono, rate, context.note, start, end)
+    ?? { ...estimatePitch(mono, rate, context.note, start, end), method: 'correlation' };
   if (!context.tuneCents || pitch.rawCents === null) return pitch;
   const rawCents = pitch.rawCents + context.tuneCents;
   const midi = context.note + rawCents / 100;

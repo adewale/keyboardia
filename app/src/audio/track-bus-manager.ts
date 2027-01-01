@@ -20,6 +20,11 @@ import { meteringHost } from './metering-host';
 import { logger } from '../utils/logger';
 import { clampPan, clampVolume } from '../shared/validation';
 import type { AudioTime } from './audio-time';
+import { LATE_NOTE_CONTROL_LEAD } from './lateness-policy';
+
+// The native track limiter starts below unity even on quiet transients.
+// audit-track-start.mjs measures settling on both browser engines.
+const LIMITER_SETTLE_SECONDS = 0.1;
 
 export class TrackBusManager {
   private context: AudioContext;
@@ -30,6 +35,8 @@ export class TrackBusManager {
   private desiredVolumes: Map<string, number> = new Map();
   /** Pan is authored state too; retain it across the second lazy-bus race. */
   private desiredPans: Map<string, number> = new Map();
+  private readonly primed = new WeakMap<TrackBus, number>();
+  private readonly primingSources = new Set<ConstantSourceNode>();
   private disposed = false;
 
   constructor(context: AudioContext, masterGain: GainNode) {
@@ -70,6 +77,38 @@ export class TrackBusManager {
    */
   getBusInput(trackId: string): GainNode {
     return this.getOrCreateBus(trackId).getInput();
+  }
+
+  /** Earliest AudioContext time to dispatch playback with the normal note lead. */
+  primeForPlayback(tracks: readonly { id?: string }[]): number {
+    const cold = new Set<TrackBus>();
+    let readyAt = 0;
+    for (const { id } of tracks) {
+      if (!id) continue;
+      const bus = this.getOrCreateBus(id);
+      const deadline = this.primed.get(bus);
+      if (deadline === undefined) cold.add(bus);
+      else readyAt = Math.max(readyAt, deadline);
+    }
+    if (!cold.size) return readyAt;
+
+    // An unconnected bus can remain cold even as currentTime advances.
+    // Pull genuine silence through only new buses, once, with a shared source.
+    const source = this.context.createConstantSource();
+    source.offset.value = 0;
+    for (const bus of cold) source.connect(bus.getInput());
+    source.onended = () => {
+      source.disconnect();
+      this.primingSources.delete(source);
+    };
+    const start = this.context.currentTime;
+    const end = start + LIMITER_SETTLE_SECONDS;
+    source.start(start);
+    source.stop(end);
+    this.primingSources.add(source);
+    const deadline = end - LATE_NOTE_CONTROL_LEAD;
+    for (const bus of cold) this.primed.set(bus, deadline);
+    return Math.max(readyAt, deadline);
   }
 
   /**
@@ -189,6 +228,11 @@ export class TrackBusManager {
     if (this.disposed) return;
     this.disposed = true;
 
+    for (const source of this.primingSources) {
+      source.onended = null;
+      source.disconnect();
+    }
+    this.primingSources.clear();
     for (const [trackId, bus] of this.buses.entries()) {
       bus.dispose();
       logger.audio.log(`Disposed TrackBus for track: ${trackId}`);

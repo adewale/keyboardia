@@ -8,86 +8,436 @@
     "max": 83
   },
   "credits": {
-    "source": "Discord GM Bank - Martin HD28 Steel String (Jeff Learman)",
+    "source": "Martin HD28 Steel String (Jeff Learman) and Meta Steel Guitar",
     "url": "https://github.com/sfzinstruments/Discord-SFZ-GM-Bank",
-    "license": "CC0 1.0 Universal (Public Domain)"
+    "license": "CC0 1.0 Universal (Public Domain)",
+    "changes": "Soft steel-string takes from [Meta Open Sound](https://github.com/facebookincubator/Meta-open-sound/releases/tag/meta-steel-guitar-v1.0.1) are trimmed, tuned and level-matched. Both MIDI 37 layers use spectral translation of E2."
   },
   "samples": [
     {
+      "note": 37,
+      "file": "modeled-37-E2.mp3",
+      "gainDb": 1.66,
+      "velocityMin": 24,
+      "velocityMax": 127
+    },
+    {
+      "note": 37,
+      "file": "soft-37.mp3",
+      "velocityMin": 0,
+      "velocityMax": 23,
+      "gainDb": 0.457
+    },
+    {
       "note": 40,
       "file": "E2.wav",
-      "tuneCents": 12.54
+      "tuneCents": 12.54,
+      "velocityMin": 24,
+      "velocityMax": 127
+    },
+    {
+      "note": 40,
+      "file": "soft-40.mp3",
+      "velocityMin": 0,
+      "velocityMax": 23
     },
     {
       "note": 43,
       "file": "G2.wav",
-      "gainDb": -3.75
+      "gainDb": -3.75,
+      "velocityMin": 24,
+      "velocityMax": 127
+    },
+    {
+      "note": 43,
+      "file": "soft-43.mp3",
+      "velocityMin": 0,
+      "velocityMax": 23
     },
     {
       "note": 46,
-      "file": "Bb2.wav"
+      "file": "Bb2.wav",
+      "tuneCents": 8.65,
+      "gainDb": -0.2,
+      "velocityMin": 24,
+      "velocityMax": 127
+    },
+    {
+      "note": 46,
+      "file": "soft-46.mp3",
+      "velocityMin": 0,
+      "velocityMax": 23
     },
     {
       "note": 49,
-      "file": "Db3.wav"
+      "file": "Db3.wav",
+      "tuneCents": 9.97,
+      "gainDb": -1,
+      "velocityMin": 24,
+      "velocityMax": 127
+    },
+    {
+      "note": 49,
+      "file": "soft-49.mp3",
+      "velocityMin": 0,
+      "velocityMax": 23
     },
     {
       "note": 52,
-      "file": "E3.wav"
+      "file": "E3.wav",
+      "tuneCents": 8.36,
+      "gainDb": -1,
+      "velocityMin": 24,
+      "velocityMax": 127
+    },
+    {
+      "note": 52,
+      "file": "soft-52.mp3",
+      "velocityMin": 0,
+      "velocityMax": 23
     },
     {
       "note": 55,
-      "file": "G3.wav"
+      "file": "G3.wav",
+      "tuneCents": 6.37,
+      "gainDb": -1.2,
+      "velocityMin": 24,
+      "velocityMax": 127
+    },
+    {
+      "note": 55,
+      "file": "soft-55.mp3",
+      "velocityMin": 0,
+      "velocityMax": 23
     },
     {
       "note": 58,
       "file": "Bb3.wav",
-      "tuneCents": 11.94
+      "tuneCents": 11.94,
+      "velocityMin": 24,
+      "velocityMax": 127
+    },
+    {
+      "note": 58,
+      "file": "soft-58.mp3",
+      "velocityMin": 0,
+      "velocityMax": 23
     },
     {
       "note": 61,
       "file": "Db4.wav",
-      "tuneCents": 11.11
+      "tuneCents": 11.11,
+      "velocityMin": 24,
+      "velocityMax": 127
+    },
+    {
+      "note": 61,
+      "file": "soft-61.mp3",
+      "velocityMin": 0,
+      "velocityMax": 23
     },
     {
       "note": 64,
       "file": "E4.wav",
-      "tuneCents": 12.13
+      "tuneCents": 12.13,
+      "gainDb": 0.2,
+      "velocityMin": 24,
+      "velocityMax": 127
+    },
+    {
+      "note": 64,
+      "file": "soft-64.mp3",
+      "velocityMin": 0,
+      "velocityMax": 23
     },
     {
       "note": 68,
       "file": "Ab4.wav",
-      "tuneCents": 10.77
+      "tuneCents": 10.77,
+      "gainDb": 0.35,
+      "velocityMin": 24,
+      "velocityMax": 127
+    },
+    {
+      "note": 68,
+      "file": "soft-68.mp3",
+      "velocityMin": 0,
+      "velocityMax": 23
     },
     {
       "note": 71,
       "file": "B4.wav",
-      "tuneCents": 11.57
+      "tuneCents": 11.57,
+      "gainDb": -0.8,
+      "velocityMin": 24,
+      "velocityMax": 127
+    },
+    {
+      "note": 71,
+      "file": "soft-71.mp3",
+      "velocityMin": 0,
+      "velocityMax": 23
     },
     {
       "note": 74,
       "file": "D5.wav",
-      "gainDb": 1.421,
-      "tuneCents": 13.5
+      "gainDb": 3.971,
+      "tuneCents": 13.5,
+      "velocityMin": 24,
+      "velocityMax": 127
+    },
+    {
+      "note": 74,
+      "file": "soft-74.mp3",
+      "velocityMin": 0,
+      "velocityMax": 23
     },
     {
       "note": 77,
       "file": "F5.wav",
-      "gainDb": -2.412,
-      "tuneCents": 11.98
+      "gainDb": -4.712,
+      "tuneCents": 11.98,
+      "velocityMin": 24,
+      "velocityMax": 127
+    },
+    {
+      "note": 77,
+      "file": "soft-77.mp3",
+      "velocityMin": 0,
+      "velocityMax": 23
     },
     {
       "note": 80,
       "file": "Ab5.wav",
-      "gainDb": 1.091,
-      "tuneCents": 13.3
+      "gainDb": 2.091,
+      "tuneCents": 13.3,
+      "velocityMin": 24,
+      "velocityMax": 127
+    },
+    {
+      "note": 80,
+      "file": "soft-80.mp3",
+      "velocityMin": 0,
+      "velocityMax": 23
     },
     {
       "note": 83,
       "file": "B5.wav",
-      "gainDb": -1.319,
-      "tuneCents": 13.6
+      "gainDb": -1.169,
+      "tuneCents": 13.6,
+      "velocityMin": 24,
+      "velocityMax": 127
+    },
+    {
+      "note": 83,
+      "file": "soft-83.mp3",
+      "velocityMin": 0,
+      "velocityMax": 23
     }
   ],
-  "gainDb": 6.5
+  "gainDb": 6.5,
+  "velocityCrossfade": 32,
+  "velocityBlend": "paired",
+  "keyBalanceDb": {
+    "34": [
+      -0.9014,
+      -0.979
+    ],
+    "35": [
+      -0.7256,
+      -0.7675
+    ],
+    "36": [
+      -0.4541,
+      -0.7718
+    ],
+    "37": [
+      -0.3721,
+      -0.5282
+    ],
+    "38": [
+      -0.3729,
+      -0.2412
+    ],
+    "39": [
+      -0.849,
+      -0.849
+    ],
+    "40": [
+      -0.8716,
+      -0.4696
+    ],
+    "41": [
+      -0.8739,
+      0
+    ],
+    "42": [
+      -0.6948,
+      -1.65
+    ],
+    "43": [
+      -0.9945,
+      -0.9728
+    ],
+    "44": [
+      -1.6157,
+      0
+    ],
+    "45": [
+      0,
+      -1.6272
+    ],
+    "46": [
+      -0.5452,
+      -1.1783
+    ],
+    "47": [
+      -1.0306,
+      -0.8658
+    ],
+    "48": [
+      -0.853,
+      -1.0258
+    ],
+    "49": [
+      -0.4744,
+      -1.2736
+    ],
+    "50": [
+      0,
+      -1.6499
+    ],
+    "51": [
+      -1.65,
+      -0.1275
+    ],
+    "52": [
+      -1.5256,
+      -0.3937
+    ],
+    "53": [
+      -1.65,
+      -0.2257
+    ],
+    "54": [
+      -0.1702,
+      -1.65
+    ],
+    "55": [
+      -0.9619,
+      -1.4012
+    ],
+    "56": [
+      -1.4526,
+      -1.4094
+    ],
+    "57": [
+      -0.4434,
+      -1.39
+    ],
+    "58": [
+      -1.1698,
+      -1.3952
+    ],
+    "59": [
+      -1.65,
+      -1.65
+    ],
+    "60": [
+      -1.017,
+      0
+    ],
+    "61": [
+      -1.3311,
+      -0.5895
+    ],
+    "62": [
+      -1.65,
+      -1.1682
+    ],
+    "63": [
+      0,
+      -0.1736
+    ],
+    "64": [
+      -0.3541,
+      -0.6304
+    ],
+    "65": [
+      -0.5931,
+      -1.1249
+    ],
+    "66": [
+      -0.1367,
+      0
+    ],
+    "67": [
+      -0.383,
+      -0.3398
+    ],
+    "68": [
+      -0.7348,
+      -0.4955
+    ],
+    "69": [
+      -1.314,
+      -0.4012
+    ],
+    "70": [
+      0,
+      -0.0461
+    ],
+    "71": [
+      -0.1238,
+      -0.2188
+    ],
+    "72": [
+      -0.4279,
+      -0.182
+    ],
+    "73": [
+      -0.0093,
+      -0.2808
+    ],
+    "74": [
+      -0.2633,
+      -0.2003
+    ],
+    "75": [
+      -0.4704,
+      -0.0785
+    ],
+    "76": [
+      0,
+      -0.947
+    ],
+    "77": [
+      -0.29,
+      -0.6959
+    ],
+    "78": [
+      -0.3986,
+      -0.5766
+    ],
+    "79": [
+      -0.7234,
+      -0.4711
+    ],
+    "80": [
+      -0.369,
+      -0.652
+    ],
+    "81": [
+      0,
+      -0.8648
+    ],
+    "82": [
+      -1.4723,
+      0
+    ],
+    "83": [
+      -1.0993,
+      0
+    ]
+  }
 }

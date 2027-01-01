@@ -22,6 +22,7 @@ import {
   type DryPcmMatrixCase,
   type DryPcmMatrixReport,
 } from '../scripts/instrument-quality-matrix';
+import { parseMatrixScope } from '../scripts/instrument-quality-matrix-cli';
 import { INSTRUMENT_QUALITY_PROFILES } from '../scripts/instrument-quality-profiles';
 
 const TEST_ADAPTER = 'test/instrument-quality-matrix.test.ts';
@@ -133,6 +134,32 @@ describe('dry PCM instrument matrix', () => {
     expect(() => validateMatrixCoverage(plan, complete.slice(1))).toThrow(/missing=1/);
     expect(() => validateMatrixCoverage(plan, [...complete, complete[0]])).toThrow(/duplicates=1/);
     expect(() => validateMatrixCoverage(plan, [...complete, { caseId: 'not-in-plan' }])).toThrow(/unexpected=1/);
+  });
+
+  it('isolates a single profile and rejects its receipt under another scope', () => {
+    const full = parseMatrixScope([]);
+    const sax = parseMatrixScope(['--instrument', 'sampled:alto-sax']);
+    expect(full.profiles).toEqual(INSTRUMENT_QUALITY_PROFILES);
+    expect(sax.profiles.map(profile => profile.id)).toEqual(['sampled:alto-sax']);
+    expect(buildDryPcmMatrixPlan(sax.profiles)).toHaveLength(17);
+    expect(sax.reportPath).not.toBe(full.reportPath);
+    expect(sax.pcmArtifactRoot).not.toBe(full.pcmArtifactRoot);
+    for (const { profiles } of [full, sax]) {
+      expect(() => validateDryPcmMatrixReport(sharedReport, profiles, {
+        pcmArtifactRoot: sharedPcmRoot, requirePass: true,
+      })).toThrow(/profile identity/);
+    }
+  });
+
+  it('does not fall back to all instruments or reuse full matrix paths for a subset', () => {
+    const full = parseMatrixScope([]);
+    const sax = ['--instrument', 'sampled:alto-sax'];
+    expect(() => parseMatrixScope(['--instrument', 'alto-sax'])).toThrow(/Unknown instrument profile/);
+    expect(() => parseMatrixScope(['--instrument='])).toThrow(/Unknown instrument profile/);
+    expect(() => parseMatrixScope(['--instrument'])).toThrow(/argument/);
+    expect(() => parseMatrixScope([...sax, '--instrument', 'kick'])).toThrow(/only once/);
+    expect(() => parseMatrixScope([...sax, '--report', full.reportPath])).toThrow(/separate report/);
+    expect(() => parseMatrixScope([...sax, '--pcm-root', full.pcmArtifactRoot])).toThrow(/separate report/);
   });
 
   it('runs a capture adapter, hashes PCM, and validates the resulting receipt', () => {

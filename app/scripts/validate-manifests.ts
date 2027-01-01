@@ -100,6 +100,7 @@ interface Manifest {
   maxAdaptiveCodecDelay?: number;
   unpitched?: boolean;
   velocityCrossfade?: number;
+  velocityBlend?: 'measured' | 'paired';
   priorityNotes?: number[];
 }
 
@@ -524,6 +525,34 @@ function validateManifest(
       code: 'INVALID_VELOCITY_CROSSFADE',
       message: `velocityCrossfade must be finite within 0-32, got: ${JSON.stringify(manifest.velocityCrossfade)}`,
     });
+  }
+
+  if (manifest.velocityBlend === 'paired') {
+    // The velocity coverage check above verifies contiguous layers and
+    // round-robin groups. A bank can contain single-layer roots as well.
+    if (!manifest.velocityCrossfade || manifest.sprite ||
+        !manifest.samples.some(s => (s.velocityMin ?? 0) > 0) ||
+        manifest.samples.some(s => s.loop || s.endOffset !== undefined)) {
+      errors.push({
+        type: 'critical',
+        code: 'INVALID_VELOCITY_BLEND',
+        message: 'Paired velocity blending requires a crossfade and adjacent unlooped individual layers',
+      });
+    }
+  } else if (manifest.velocityBlend !== undefined) {
+    const roots = new Set(manifest.samples?.map(s => s.note));
+    if (manifest.velocityBlend !== 'measured' || !manifest.velocityCrossfade || manifest.sprite ||
+        [...roots].some(root => {
+          const pair = manifest.samples.filter(s => s.note === root);
+          return pair.length !== 2 || (pair[0].tuneCents ?? 0) !== (pair[1].tuneCents ?? 0) ||
+            pair.some(s => s.endOffset !== undefined || s.roundRobinGroup || (s.articulation ?? 'default') !== 'default');
+        })) {
+      errors.push({
+        type: 'critical',
+        code: 'INVALID_VELOCITY_BLEND',
+        message: 'Measured velocity blending requires a crossfade and two equally tuned individual layers per root',
+      });
+    }
   }
 
   if (manifest.priorityNotes !== undefined) {

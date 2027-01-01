@@ -162,5 +162,7 @@
       "roundRobinGroup": "hihat-closed-42-96-127",
       "roundRobinIndex": 3
     }
-  ]
+  ],
+  "velocityCrossfade": 10,
+  "velocityBlend": "paired"
 }

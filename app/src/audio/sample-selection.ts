@@ -53,6 +53,132 @@ export interface VelocityBlend<T> {
   weight: number;
 }
 
+/** Measurements of one soft/loud pair at unit note gain. */
+export interface VelocityBlendCalibration {
+  correlation: number;
+  levelRatio: number;
+}
+
+interface DecodedLayer {
+  buffer: Pick<AudioBuffer, 'numberOfChannels' | 'getChannelData' | 'sampleRate' | 'length'>;
+  offset?: number;
+  gainDb: number;
+  tuneCents?: number;
+}
+
+/**
+ * AAC decoders disagree on leading silence, changing the relative phase of
+ * the recordings. Measure the aligned first 650 ms once when a pair loads.
+ * The common half-frame at 44.1 kHz must round the same way on both sides.
+ */
+export function measureVelocityBlend(
+  soft: DecodedLayer, loud: DecodedLayer, mode: 'measured' | 'paired' = 'measured', outputGain = 1,
+  windows?: Map<DecodedLayer, Float32Array>,
+): VelocityBlendCalibration | undefined {
+  const rate = soft.buffer.sampleRate;
+  if (loud.buffer.sampleRate !== rate || !Number.isFinite(rate) || rate <= 0) return;
+  const frames = Math.round(.65 * rate);
+  // Compare at the requested root, after playback-rate correction. Fold
+  // stereo only for measurement and count the silence after a short hit.
+  const aligned = (layer: DecodedLayer) => {
+    const cached = windows?.get(layer);
+    if (cached) return cached;
+    const { buffer, offset, tuneCents } = layer;
+    const start = Math.round((offset ?? 0) * rate + 1e-6);
+    if (!(start >= 0 && start < buffer.length)) return;
+    if (buffer.numberOfChannels !== 1 && buffer.numberOfChannels !== 2) return;
+    const left = buffer.getChannelData(0);
+    const right = buffer.numberOfChannels === 2 ? buffer.getChannelData(1) : left;
+    if (mode === 'measured') {
+      if (start + frames > buffer.length) return;
+      // WebKit may expose the original mono AAC as two identical channels.
+      if (left !== right) {
+        for (let i = start; i < start + frames; i++) if (left[i] !== right[i]) return;
+      }
+      return left.subarray(start, start + frames);
+    }
+    const speed = 2 ** ((tuneCents ?? 0) / 1200);
+    if (!(speed > 0 && Number.isFinite(speed))) return;
+    // Store our own window. A view into the original buffer may be
+    // detached by Web Audio when a progressively loaded take starts.
+    const output = new Float32Array(frames);
+    if (speed === 1) {
+      const end = Math.min(start + frames, left.length);
+      for (let i = start; i < end; i++) output[i - start] = (left[i] + right[i]) * .5;
+    } else {
+      for (let i = 0; i < frames; i++) {
+        const position = start + i * speed;
+        const frame = Math.floor(position);
+        if (frame >= left.length) break;
+        const first = (left[frame] + right[frame]) * .5;
+        const next = frame + 1 < left.length ? (left[frame + 1] + right[frame + 1]) * .5 : 0;
+        output[i] = first + (next - first) * (position - frame);
+      }
+    }
+    if (windows) {
+      // One four-layer, four-variant root fits in 1.91 MiB at 48 kHz.
+      if (windows.size >= 16) windows.delete(windows.keys().next().value!);
+      windows.set(layer, output);
+    }
+    return output;
+  };
+  const a = aligned(soft);
+  const b = aligned(loud);
+  if (!a || !b) return;
+  let aa = 0;
+  let bb = 0;
+  let ab = 0;
+  for (let i = 0; i < frames; i++) {
+    const x = a[i];
+    const y = b[i];
+    aa += x * x;
+    bb += y * y;
+    ab += x * y;
+  }
+  // Check the -70 dBFS floor at playback level for paired banks. Quiet
+  // ghost hits can be well above the floor after instrument and layer trims.
+  const softGain = dbToGain(soft.gainDb);
+  const loudGain = dbToGain(loud.gainDb);
+  const minimum = mode === 'paired'
+    ? Math.min(aa * softGain ** 2, bb * loudGain ** 2) * outputGain ** 2
+    : Math.min(aa, bb);
+  if (!(minimum > frames * 1e-7)) return;
+  const correlation = ab / Math.sqrt(aa * bb);
+  const levelRatio = Math.sqrt(bb / aa) * loudGain / softGain;
+  if (Number.isFinite(correlation) && levelRatio >= 1 / 16 && levelRatio <= 16) {
+    return { correlation, levelRatio };
+  }
+}
+
+/**
+ * Scale both weights equally so their measured RMS follows a straight line
+ * in dB. With soft RMS normalized to one, the blend's power is the sum of
+ * the two weighted powers plus their cross term. Bound any boost to 6 dB
+ * even when recordings almost cancel. Uncalibrated pairs stay linear.
+ */
+export function velocityBlendGain(
+  pair: VelocityBlendCalibration | undefined, fraction: number, target = fraction,
+): number {
+  if (!pair || !(fraction > 0 && fraction < 1)) return 1;
+  const a = 1 - fraction;
+  const b = fraction * pair.levelRatio;
+  const power = a * a + b * b + 2 * a * b * pair.correlation;
+  return Math.min(2, pair.levelRatio ** target / Math.sqrt(Math.max(0, power)));
+}
+
+/** Positive mix weights for a pair measured in its playback polarity. */
+export function pairedVelocityWeights(pair: VelocityBlendCalibration, fraction: number): [number, number] {
+  if (fraction <= 0) return [1, 0];
+  if (fraction >= 1) return [0, 1];
+  const { levelRatio } = pair;
+  // Split the level difference between the two takes. This slows the
+  // entrance of a much louder take without over-boosting its quieter peer.
+  const loud = fraction / (fraction + (1 - fraction) * Math.sqrt(levelRatio));
+  const soft = 1 - loud;
+  const gain = velocityBlendGain(pair, loud, fraction);
+  return [soft * gain, loud * gain];
+}
+
 function velocityGroups<T extends VelocityRange>(layers: readonly T[]): Array<{ min: number; max: number; layers: T[] }> {
   const groups = new Map<string, { min: number; max: number; layers: T[] }>();
   for (const layer of layers) {

@@ -8,6 +8,7 @@
  * disconnected and rerouted per note.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { startScheduling } from './playback-start';
 
 // Counts + spies set up before the engine module loads so vi.mock replaces
 // the real classes with our instrumented fakes. One instance per
@@ -169,6 +170,25 @@ describe('Per-track tone/advanced synth instances', () => {
     expect(toneInstances[0]).not.toBe(toneInstances[1]);
     expect(toneInstances[0].playNoteSpy).toHaveBeenCalledTimes(1);
     expect(toneInstances[1].playNoteSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('disposes only the track synths from a failed start and can warm them again', async () => {
+    const engine = await makeInitializedEngine();
+    await engine.warmToneSynthForTrack('trackA');
+    await engine.warmToneSynthForTrack('other');
+    await engine.warmAdvancedSynthForTrack('trackB');
+    expect(() => startScheduling({ stop: vi.fn() }, () => {
+      engine.playToneSynth('fm-bass', 0, 5, 0.1, 1, 'trackA');
+      engine.playAdvancedSynth('supersaw', 0, 5, 0.1, 1, 'trackB');
+      throw new Error('renderer failed');
+    })).toThrow('renderer failed');
+    expect(toneInstances[0].disposeSpy).toHaveBeenCalledOnce();
+    expect(advancedInstances[0].disposeSpy).toHaveBeenCalledOnce();
+    expect(toneInstances[1].disposeSpy).not.toHaveBeenCalled();
+    await engine.warmToneSynthForTrack('trackA');
+    await engine.warmAdvancedSynthForTrack('trackB');
+    expect(toneInstances).toHaveLength(3);
+    expect(advancedInstances).toHaveLength(2);
   });
 
   it('passes absolute scheduler timestamps through both Tone-backed engines', async () => {

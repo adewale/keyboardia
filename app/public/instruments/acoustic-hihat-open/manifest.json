@@ -126,5 +126,7 @@
       "roundRobinGroup": "hihat-open-46-96-127",
       "roundRobinIndex": 2
     }
-  ]
+  ],
+  "velocityCrossfade": 10,
+  "velocityBlend": "paired"
 }

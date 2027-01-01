@@ -1,0 +1,229 @@
+/**
+ * Compare two complete velocity audits across native audio, Chromium and WebKit.
+ * Run from app/ with node --import tsx scripts/check-layer-calibration.ts BEFORE AFTER ID...
+ * Add --keys before BEFORE to verify the subsequent key-balance pass.
+ * Each root directory contains native/, chromium/ and webkit/ audit outputs.
+ */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import receipt from '../sample-pipeline/remediation-receipts/expression.json';
+import { beforeRootTrims } from './expression-calibration';
+import { adjacentNoteSteps, planDynamicTransitions, summarizeDynamicTransitions } from './render-dynamic-transition';
+import { checkPlayback, compareVelocityBankReports } from './velocity-bank';
+
+type Report = Parameters<typeof compareVelocityBankReports>[0];
+const windows = ['mono', 'stereo', 'attack', 'body'] as const;
+const tolerance = .001; // dB, the existing velocity audit's floating-point allowance
+
+type Manifest = Parameters<typeof planDynamicTransitions>[0];
+type Trims = Readonly<Partial<Record<string, number>>>;
+
+function layerTrims(id: string): Trims | undefined {
+  return receipt.instruments.find(entry => entry.id === id)?.layerTrims?.byNoteAndVelocityDb;
+}
+
+/** At either unblended endpoint only one recording plays. Every measured
+ * level must move by its declared trim, including zero on untouched layers.
+ * This also tests repitched keys, reference sweeps and alternate takes. */
+function checkEndpoints(before: Report, after: Report, bank: Manifest, trims: Trims) {
+  const fields = ['rmsDb', 'stereoRmsDb', 'attackDb', 'bodyDb', 'peakDbfs', 'unityDb', 'unityPeakDbfs'] as const;
+  const measured = new Set<string>();
+  for (const [index, row] of after.rows.entries()) {
+    for (const i of [0, row.points.length - 1]) {
+      const current = row.points[i], previous = before.rows[index].points[i];
+      const layer = bank.samples.find(s => s.note === row.root && (s.velocityMin ?? 0) <= current.velocity &&
+        current.velocity <= (s.velocityMax ?? 127));
+      if (!layer) throw Error('Missing endpoint layer for ' + bank.id + ' at MIDI ' + row.midi);
+      const key = row.root + ':' + (layer.velocityMin ?? 0);
+      const expected = trims[key] ?? 0;
+      measured.add(key);
+      for (const field of fields) {
+        const a = previous[field], b = current[field];
+        if (field === 'bodyDb' && a === null && b === null) continue;
+        if (a === null || b === null || !(Math.abs(b - a - expected) <= tolerance)) {
+          throw Error('Endpoint gain mismatch for ' + bank.id + ' at MIDI ' + row.midi + ', velocity ' +
+            current.velocity + ', layer ' + key + ', ' + field + ', expected change ' + expected + ' dB');
+        }
+      }
+    }
+  }
+  for (const key of Object.keys(trims)) {
+    if (!measured.has(key)) throw Error('Unmeasured layer trim for ' + bank.id + ' at ' + key);
+  }
+}
+
+function checkPlan(after: Report, bank: Manifest) {
+  if (bank.id !== after.instrumentId) throw Error('Unexpected bank ' + bank.id);
+  const plan = planDynamicTransitions(bank, undefined, !!after.summary.fullVelocity);
+  if (plan.length !== after.rows.length) throw Error('Incomplete bank coverage for ' + bank.id);
+  const keys = ['root', 'midi', 'split', 'neighborReference', 'variant', 'lowerVariant', 'upperVariant'] as const;
+  for (const [index, expected] of plan.entries()) {
+    const row = after.rows[index];
+    if (keys.some(key => row[key] !== expected[key])
+      || row.points.length !== expected.ids.length
+      || row.points.some((p, i) => p.velocity !== expected.first + i)) {
+      throw Error('Unexpected sweep for ' + bank.id + ' at MIDI ' + expected.midi);
+    }
+    if (after.summary.fullVelocity) {
+      const lower = bank.samples.find(s => s.note === row.root && (s.velocityMin ?? 0) <= 1)?.velocityMax ?? 127;
+      const width = bank.velocityCrossfade ?? 0;
+      if (lower === 127 ? row.fade !== undefined
+        : row.fade?.first !== Math.floor(lower + .5 - width / 2) || row.fade.last !== Math.ceil(lower + .5 + width / 2)) {
+        throw Error('Incorrect fade coverage for ' + bank.id + ' at MIDI ' + row.midi);
+      }
+    }
+  }
+}
+
+/** A gain-only adjustment should shift a paired root's unity-level curve
+ * by the line between the two endpoint shifts. Filters and resampling
+ * can perturb this slightly. A wrong pair can follow a perfect PCM arc
+ * while borrowing a different root's level compensation. */
+function checkRootCurves(before: Report, after: Report, bank: Manifest) {
+  checkPlan(after, bank);
+  let maxRootDriftDb = 0;
+  for (const [index, row] of after.rows.entries()) {
+    if (bank.velocityBlend !== 'paired' || !bank.velocityCrossfade || row.midi !== row.root ||
+        row.split === null || row.neighborReference) continue;
+    const deltas = row.points.map((p, i) => p.unityDb - before.rows[index].points[i].unityDb);
+    const first = deltas[0], last = deltas.at(-1)!;
+    for (const [i, { velocity }] of row.points.entries()) {
+      const fraction = Math.max(0, Math.min(1, .5 + (velocity - row.split - .5) / bank.velocityCrossfade));
+      const drift = Math.abs(deltas[i] - (first + (last - first) * fraction));
+      if (!(drift <= .1)) {
+        throw Error('Root calibration drift of ' + drift + ' dB for ' + bank.id + ' at MIDI ' + row.midi +
+          ', split ' + row.split + ', velocity ' + velocity);
+      }
+      maxRootDriftDb = Math.max(maxRootDriftDb, drift);
+    }
+  }
+  const trims = layerTrims(bank.id);
+  if (trims) checkEndpoints(before, after, bank, trims);
+  return maxRootDriftDb;
+}
+
+/** Never count a quieter full note as compensation for a new attack or tail jump. */
+export function checkLayerCalibration(before: Report, after: Report, bank: Manifest) {
+  const maxRootDriftDb = checkRootCurves(before, after, bank);
+  return { ...checkWindows(before, after), maxRootDriftDb };
+}
+
+function checkWindows(before: Report, after: Report) {
+  const comparison = compareVelocityBankReports(before, after);
+  const measure = (report: Report) => {
+    const summary = summarizeDynamicTransitions(report.rows);
+    checkPlayback({ ...report, summary: { ...summary, fullVelocity: report.summary.fullVelocity } },
+      !!report.summary.fullVelocity);
+    const steps = adjacentNoteSteps(report.rows);
+    if (!steps.length) throw Error('Expected neighboring-key measurements');
+    return steps;
+  };
+  const previous = measure(before);
+  const current = measure(after);
+  if (after.browser === 'webkit' &&
+      after.summary.verifiedStereoPairs !== after.rows.reduce((n, row) => n + row.points.length, 0)) {
+    throw Error('Missing WebKit stereo verification for ' + after.instrumentId);
+  }
+  const channels = windows.map(window => {
+    const metric = comparison[window];
+    const label = after.instrumentId + ' ' + after.sampleRate + ' Hz ' + window;
+    if (metric.introduced.length) {
+      const { fromMidi, toMidi, velocity } = metric.introduced[0];
+      throw Error(label + ' crossed 3 dB between MIDI ' + fromMidi + ' and ' + toMidi + ' at velocity ' + velocity);
+    }
+    const mean = (steps: typeof previous) => metric.comparisons
+      ? steps.reduce((sum, step) => sum + (step[`${window}Db`] ?? 0), 0) / metric.comparisons
+      : null;
+    const previousMeanDb = mean(previous);
+    const currentMeanDb = mean(current);
+    if ((metric.currentMaxDb ?? 0) > (metric.previousMaxDb ?? 0) + tolerance) {
+      throw Error(label + ' worst step increased');
+    }
+    if ((currentMeanDb ?? 0) > (previousMeanDb ?? 0) + tolerance) {
+      throw Error(label + ' mean step increased');
+    }
+    return { window, ...metric, previousMeanDb, currentMeanDb };
+  });
+  return {
+    instrumentId: after.instrumentId, engine: after.browser ?? 'native', sampleRate: after.sampleRate,
+    peakHeadroomChangeDb: comparison.peakHeadroomChangeDb,
+    unityHeadroomChangeDb: comparison.unityHeadroomChangeDb, channels,
+  };
+}
+
+/** A ramp from u to u + w multiplies sample i by u + w t(i).
+ * Integrating its square gives an independent prediction for each window.
+ * A stale bank or a different take can otherwise pass every aggregate. */
+export function checkKeyBalance(before: Report, after: Report, bank: Manifest) {
+  if (!bank.keyBalanceDb) throw Error('No key calibration for ' + bank.id);
+  checkPlan(after, bank);
+  const result = checkWindows(before, after);
+  let verified = 0, differentTakes = 0, maxErrorDb = 0;
+  const fields = ['rmsDb', 'stereoRmsDb', 'attackDb', 'bodyDb'] as const;
+  for (const [index, row] of after.rows.entries()) {
+    const [attack, body, hard = 0] = bank.keyBalanceDb[row.midi] ?? [0, 0];
+    for (const [i, point] of row.points.entries()) {
+      // The prior guitar used only the Martin take. Its new quiet layer
+      // changes the signal below 40. All four step gates still cover it.
+      if (bank.id === 'acoustic-guitar' && point.velocity < 40) {
+        differentTakes++;
+        continue;
+      }
+      const source = before.rows[index].points[i];
+      const moments = source.moments;
+      if (moments?.length !== 8) throw Error('Missing ramp measurements for ' + bank.id);
+      const delta = hard * Math.max(0, Math.min(1, (point.velocity - 32) / 80));
+      const u = 10 ** (Math.min(0, attack + delta) / 20);
+      const w = 10 ** (Math.min(0, body + delta) / 20) - u;
+      for (const [j, field] of fields.entries()) {
+        const t = moments[j * 2], square = moments[j * 2 + 1];
+        const a = source[field], b = point[field];
+        if (field === 'bodyDb' && a === null && b === null && t === null && square === null) continue;
+        if (a === null || b === null || t === null || square === null ||
+            !(t >= 0 && t <= 1 && t * t <= square + 1e-10 && square <= t + 1e-10)) {
+          throw Error('Invalid ramp measurements for ' + bank.id);
+        }
+        const expected = 10 * Math.log10(u * u + 2 * u * w * t + w * w * square);
+        const error = Math.abs(b - a - expected);
+        if (!(error <= tolerance)) throw Error('Key balance mismatch for ' + bank.id +
+          ' at MIDI ' + row.midi + ', velocity ' + point.velocity + ', ' + field + ', error ' + error + ' dB');
+        maxErrorDb = Math.max(maxErrorDb, error);
+      }
+      verified++;
+    }
+  }
+  if (!verified) throw Error('No comparable strikes for ' + bank.id);
+  return { ...result, verified, differentTakes, maxErrorDb };
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const keys = process.argv[2] === '--keys';
+  const [before, after, ...ids] = process.argv.slice(keys ? 3 : 2);
+  if (!before || !after || !ids.length || new Set(ids).size !== ids.length || ids.some(id => !/^[a-z0-9-]+$/.test(id))) {
+    throw Error('Expected BEFORE AFTER and one or more unique instrument IDs');
+  }
+  const reports = [];
+  for (const id of ids) {
+    if (!keys && !layerTrims(id)) throw Error('No layer calibration receipt for ' + id);
+    const text = readFileSync(join('public/instruments', id, 'manifest.json'), 'utf8');
+    // Bind the delivered bank and the reversible layer edits to their hashes.
+    beforeRootTrims(id, text);
+    const bank: Manifest = JSON.parse(text);
+    for (const engine of ['native', 'chromium', 'webkit']) {
+      for (const rate of [44100, 48000]) {
+        const read = (root: string) => {
+          const dense = keys && (id === 'acoustic-guitar' || id === 'kalimba');
+          const filename = join(root, engine, id + (dense ? '-full-velocity' : '') + '-' + rate + '.json');
+          const report: Report = JSON.parse(readFileSync(filename, 'utf8'));
+          if (!!report.summary.fullVelocity !== dense || report.instrumentId !== id || report.sampleRate !== rate || (report.browser ?? 'native') !== engine) {
+            throw Error('Wrong report in ' + filename);
+          }
+          return report;
+        };
+        reports.push((keys ? checkKeyBalance : checkLayerCalibration)(read(before), read(after), bank));
+      }
+    }
+  }
+  console.log(JSON.stringify(reports, null, 2));
+}

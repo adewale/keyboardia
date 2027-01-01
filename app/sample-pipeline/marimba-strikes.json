@@ -1,0 +1,29 @@
+{
+  "repository": "https://github.com/sgossner/VCSL",
+  "revision": "7f9e4b50cf48d03092cbcb8091c77bc67cd81409",
+  "license": "CC0-1.0",
+  "licenseSha256": "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499",
+  "ffmpeg": "7.1.5-0+deb13u1",
+  "samples": [
+    {
+      "source": "Idiophones/Struck Idiophones/Marimba/Marimba_hit_Outrigger_C6_soft_01.wav",
+      "sourceSha256": "55d5793308bb10feaf3c1e341c0e4e4dbf8ce7fbea805e118b55177389ec3a09",
+      "file": "C7-pp.mp3",
+      "note": 96,
+      "seconds": 0.44,
+      "gainDb": 54.1,
+      "controlSha256": "5ad8dddb61161b1e10e51ae0b0ca00f2cd6fa0885bd358ee78478981827c68e5",
+      "outputSha256": "7e54d195bc4a5ff25d4e1c2f1cbc438acc9c0b5faefcd658eaeb84884f7e522d"
+    },
+    {
+      "source": "Idiophones/Struck Idiophones/Marimba/Marimba_hit_Outrigger_F5_soft_01.wav",
+      "sourceSha256": "f98ea1bd715aee0091ec8eaf61c9fc3c96440f403e9d32ec33f194fb70d9938c",
+      "file": "F6-pp.mp3",
+      "note": 89,
+      "seconds": 0.65,
+      "gainDb": 53.9,
+      "controlSha256": "0df70641489ae59c2928c9d58ac7a1239fc00ecfbe7b446b18a68fef24c9393e",
+      "outputSha256": "f6278758226fce9ec20bf0c2e4fab1e58e858d1337ea6c871871b9f8089e559c"
+    }
+  ]
+}

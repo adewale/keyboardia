@@ -38,5 +38,7 @@
       "gainDb": 1.505
     }
   ],
-  "playbackNote": 38
+  "playbackNote": 38,
+  "velocityCrossfade": 20,
+  "velocityBlend": "paired"
 }

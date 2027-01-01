@@ -22,8 +22,8 @@ describe('Feature Flags', () => {
       expect(features.advancedStepInput).toBe(true);
     });
 
-    it('workletScheduler defaults to false (main-thread scheduler)', () => {
-      expect(features.workletScheduler).toBe(false);
+    it('workletScheduler defaults to true with timer fallback', () => {
+      expect(features.workletScheduler).toBe(true);
     });
 
     it('mixerPanel defaults to true (stable feature)', () => {

@@ -57,7 +57,7 @@ describe('Worklet host UI-callback timing (#1)', () => {
     mockCtx.currentTime = 10.0;
 
     // Worklet sends a step event for 150ms ahead of now.
-    dispatch(host, { type: 'step', step: 3, time: 10.150 });
+    dispatch(host, { playbackEpoch: 0, type: 'step', step: 3, time: 10.150 });
 
     // It MUST NOT have been called yet (was the bug).
     expect(onStep).not.toHaveBeenCalled();
@@ -76,7 +76,7 @@ describe('Worklet host UI-callback timing (#1)', () => {
     host.setOnBeat(onBeat);
     mockCtx.currentTime = 10.0;
 
-    dispatch(host, { type: 'beat', beat: 1, time: 10.075 });
+    dispatch(host, { playbackEpoch: 0, type: 'beat', beat: 1, time: 10.075 });
     expect(onBeat).not.toHaveBeenCalled();
 
     mockCtx.currentTime = 10.075;
@@ -90,7 +90,7 @@ describe('Worklet host UI-callback timing (#1)', () => {
     host.setOnStepChange(onStep);
     mockCtx.currentTime = 10.0;
 
-    dispatch(host, { type: 'step', step: 4, time: 9.95 }); // already late
+    dispatch(host, { playbackEpoch: 0, type: 'step', step: 4, time: 9.95 }); // already late
     vi.advanceTimersByTime(16);
     expect(onStep).toHaveBeenCalledWith(4);
   });
@@ -103,8 +103,8 @@ describe('Worklet host UI-callback timing (#1)', () => {
     host.setOnBeat(onBeat);
     mockCtx.currentTime = 10.0;
 
-    dispatch(host, { type: 'step', step: 5, time: 10.100 });
-    dispatch(host, { type: 'beat', beat: 2, time: 10.100 });
+    dispatch(host, { playbackEpoch: 0, type: 'step', step: 5, time: 10.100 });
+    dispatch(host, { playbackEpoch: 0, type: 'beat', beat: 2, time: 10.100 });
 
     host.stop();
     vi.advanceTimersByTime(500);

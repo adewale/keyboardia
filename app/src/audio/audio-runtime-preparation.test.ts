@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AudioEngine } from './engine';
+import { scheduler } from './scheduler';
+import { aTrackWithSteps } from './__fixtures__/builders';
+import * as resolver from './resolved-note-event-v2';
 
 function baseReadyEngine(): AudioEngine {
   const engine = new AudioEngine();
@@ -12,6 +15,71 @@ function baseReadyEngine(): AudioEngine {
 
 describe('AudioEngine.prepareForPlayback', () => {
   beforeEach(() => vi.restoreAllMocks());
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('overlaps bus warmup with preload and waits only for the unrendered portion', async () => {
+    vi.useFakeTimers();
+    const engine = baseReadyEngine();
+    const audioContext = { state: 'running', currentTime: 4 };
+    const primeForPlayback = vi.fn(() => 4.06);
+    Object.assign(engine, { audioContext, trackBusManager: { primeForPlayback } });
+    const tracks = [{ id: 'hat', sampleId: 'hihat' }];
+    const first = engine.prepareForPlayback(tracks);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(primeForPlayback).toHaveBeenCalledExactlyOnceWith(tracks);
+    expect(primeForPlayback).toHaveBeenCalledBefore(vi.mocked(engine.preloadInstrumentsForTracks));
+    expect(engine.getRuntimeState().status).toBe('preparing');
+    audioContext.currentTime = 4.07;
+    await vi.advanceTimersByTimeAsync(20);
+    await expect(first).resolves.toBe(true);
+
+    // Replaying needs no additional timer, even with the clock now stationary.
+    await expect(engine.prepareForPlayback(tracks)).resolves.toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('resolves the active downbeat during preload without starting a voice', async () => {
+    const engine = baseReadyEngine();
+    const onset = vi.spyOn(resolver, 'resolveNoteEventV2');
+    const play = vi.spyOn(engine, 'playSample');
+    let release!: () => void;
+    vi.mocked(engine.preloadInstrumentsForTracks).mockImplementationOnce(
+      () => new Promise(resolve => { release = resolve; }),
+    );
+    const opening = aTrackWithSteps({ sampleId: 'kick', activeSteps: [0] });
+    const ready = engine.prepareForPlayback([opening]);
+    await Promise.resolve();
+    expect(onset).toHaveBeenCalledWith(expect.objectContaining({ track: opening, globalStep: 0 }));
+    expect(engine.preloadInstrumentsForTracks).toHaveBeenCalledBefore(onset);
+    expect(engine.getRuntimeState().status).toBe('preparing');
+    release();
+    await expect(ready).resolves.toBe(true);
+    expect(play).not.toHaveBeenCalled();
+  });
+
+  it('does not calculate another downbeat while preloading an edit during playback', async () => {
+    const engine = baseReadyEngine();
+    vi.spyOn(scheduler, 'isPlaying').mockReturnValue(true);
+    const onset = vi.spyOn(resolver, 'resolveNoteEventV2');
+    const track = aTrackWithSteps({ sampleId: 'chord', activeSteps: [0], transpose: 12 });
+    expect(await engine.prepareForPlayback([track])).toBe(true);
+    expect(engine.preloadInstrumentsForTracks).toHaveBeenCalledOnce();
+    expect(onset).not.toHaveBeenCalled();
+  });
+
+  it.each(['running', 'suspended'])('fails closed when warmup stalls on a %s clock', async state => {
+    vi.useFakeTimers();
+    const engine = baseReadyEngine();
+    Object.assign(engine, {
+      audioContext: { state, currentTime: 1 },
+      trackBusManager: { primeForPlayback: () => 1.06 },
+    });
+    const result = engine.prepareForPlayback([{ id: 'hat', sampleId: 'hihat' }]);
+    await vi.advanceTimersByTimeAsync(200);
+    await expect(result).resolves.toBe(false);
+    expect(engine.getRuntimeState()).toMatchObject({ status: 'failed', stage: 'preparing' });
+    expect(vi.getTimerCount()).toBe(0);
+  });
 
   it('publishes ready only after the complete track snapshot is prepared', async () => {
     const engine = baseReadyEngine();

@@ -5,7 +5,7 @@
   "releaseTime": 0.4,
   "maxAdaptiveCodecDelay": 0.06,
   "gainDb": 1.933,
-  "velocityCrossfade": 8,
+  "velocityCrossfade": 24,
   "credits": {
     "source": "VSCO 2 Community Edition (Flute non-vibrato sustain)",
     "url": "https://github.com/sgossner/VSCO-2-CE/tree/52ceb8232052f43e60090dbdccc6eff7d0252ac2",
@@ -21,7 +21,7 @@
       "file": "60-1.m4a",
       "velocityMin": 0,
       "velocityMax": 76,
-      "gainDb": -6.352
+      "gainDb": -6.952
     },
     {
       "note": 60,
@@ -35,42 +35,42 @@
       "file": "64-1.m4a",
       "velocityMin": 0,
       "velocityMax": 76,
-      "gainDb": -3.833
+      "gainDb": -5.033
     },
     {
       "note": 64,
       "file": "64-2.m4a",
       "velocityMin": 77,
       "velocityMax": 127,
-      "gainDb": -1.275
+      "gainDb": -2.475
     },
     {
       "note": 69,
       "file": "69-1.m4a",
       "velocityMin": 0,
       "velocityMax": 76,
-      "gainDb": -5.011
+      "gainDb": -4.634
     },
     {
       "note": 69,
       "file": "69-2.m4a",
       "velocityMin": 77,
       "velocityMax": 127,
-      "gainDb": -2.784
+      "gainDb": -2.902
     },
     {
       "note": 72,
       "file": "72-1.m4a",
       "velocityMin": 0,
       "velocityMax": 76,
-      "gainDb": -5.625
+      "gainDb": -5.558
     },
     {
       "note": 72,
       "file": "72-2.m4a",
       "velocityMin": 77,
       "velocityMax": 127,
-      "gainDb": -3.072
+      "gainDb": -3.282
     },
     {
       "note": 76,
@@ -91,61 +91,190 @@
       "file": "81-1.m4a",
       "velocityMin": 0,
       "velocityMax": 76,
-      "gainDb": -5.532
+      "gainDb": -5.61
     },
     {
       "note": 81,
       "file": "81-2.m4a",
       "velocityMin": 77,
       "velocityMax": 127,
-      "gainDb": 0.727
+      "gainDb": -0.047
     },
     {
       "note": 84,
       "file": "84-1.m4a",
       "velocityMin": 0,
       "velocityMax": 76,
-      "gainDb": -4.767
+      "gainDb": -3.891
     },
     {
       "note": 84,
       "file": "84-2.m4a",
       "velocityMin": 77,
       "velocityMax": 127,
-      "gainDb": -5.046
+      "gainDb": -4.239
     },
     {
       "note": 88,
       "file": "88-1.m4a",
       "velocityMin": 0,
       "velocityMax": 76,
-      "gainDb": -2.413
+      "gainDb": -3.063
     },
     {
       "note": 88,
       "file": "88-2.m4a",
       "velocityMin": 77,
       "velocityMax": 127,
-      "gainDb": -3.208
+      "gainDb": -3.858
     },
     {
       "note": 93,
       "file": "93-1.m4a",
       "velocityMin": 0,
       "velocityMax": 76,
-      "gainDb": -5.946
+      "gainDb": -6.396
     },
     {
       "note": 93,
       "file": "93-2.m4a",
       "velocityMin": 77,
       "velocityMax": 127,
-      "gainDb": -4.341
+      "gainDb": -2.091
     },
     {
       "note": 96,
       "file": "96-1.m4a",
-      "gainDb": -2.271
+      "gainDb": -2.99
     }
-  ]
+  ],
+  "velocityBlend": "paired",
+  "keyBalanceDb": {
+    "61": [
+      -0.2709,
+      0
+    ],
+    "62": [
+      0,
+      -1.7365
+    ],
+    "63": [
+      0,
+      -1.5339
+    ],
+    "64": [
+      0,
+      -1.4131
+    ],
+    "65": [
+      0,
+      -1.4457
+    ],
+    "66": [
+      -0.9275,
+      -1.9519,
+      0.9275
+    ],
+    "67": [
+      -1.6413,
+      0
+    ],
+    "68": [
+      -0.4355,
+      0
+    ],
+    "71": [
+      -1.3044,
+      -0.6887,
+      0.4119
+    ],
+    "72": [
+      -0.2284,
+      -0.1883,
+      -0.055
+    ],
+    "74": [
+      -0.0589,
+      -1.6665,
+      -0.1732
+    ],
+    "75": [
+      0,
+      -1.4702
+    ],
+    "76": [
+      0,
+      -1.3084
+    ],
+    "77": [
+      -0.0433,
+      -1.2827,
+      0.0432
+    ],
+    "78": [
+      -0.5975,
+      -1.5861,
+      0.5973
+    ],
+    "80": [
+      -0.2495,
+      -0.0005,
+      -0.1104
+    ],
+    "81": [
+      -1.0352,
+      -0.0053,
+      -0.183
+    ],
+    "82": [
+      -2.3746,
+      -0.0246,
+      -0.2754
+    ],
+    "84": [
+      -0.2448,
+      0,
+      -0.0682
+    ],
+    "85": [
+      -0.9852,
+      0,
+      -0.1544
+    ],
+    "86": [
+      -0.0122,
+      -1.6536,
+      0.0122
+    ],
+    "87": [
+      0,
+      -1.6708
+    ],
+    "88": [
+      0,
+      -1.8178
+    ],
+    "89": [
+      0,
+      -2.0909
+    ],
+    "90": [
+      -0.3,
+      -2.65,
+      0.3
+    ],
+    "91": [
+      -0.5611,
+      0
+    ],
+    "95": [
+      -2.65,
+      -2.65
+    ],
+    "96": [
+      -1.7532,
+      -2.5082,
+      0.047
+    ]
+  }
 }

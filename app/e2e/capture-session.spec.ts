@@ -13,6 +13,7 @@ import {
   pumpingProfile,
   truePeakDbfs,
 } from '../src/test/audio-measures';
+import { buildDryPcmMatrixPlan } from '../scripts/instrument-quality-matrix';
 import { TRACK_SAMPLE_PEAK_CEILING } from '../src/audio/constants';
 import {
   LEGACY_MISSING_EFFECTS_STATE,
@@ -292,7 +293,9 @@ test('keeps the per-track ceiling at unity below threshold and contains overload
     Boolean(process.env.PLAYWRIGHT_BASE_URL),
     'the production Worker build does not serve source modules for the dynamics probe',
   );
-  await page.goto(API_BASE);
+  // Same origin as the dev modules without the editor redirecting to a
+  // newly created session halfway through the offline probe.
+  await page.goto(new URL('/keyboardia.svg', API_BASE).href);
 
   const result = await page.evaluate(async () => {
     const { TrackBus } = await import('/src/audio/track-bus.ts');
@@ -374,7 +377,27 @@ test('keeps the per-track ceiling at unity below threshold and contains overload
     };
   });
 
-  console.log('track ceiling render', result);
+  // A sample ceiling by itself misses reconstructed peaks. Eight claps on
+  // one frame exceeded 0 dBTP despite every sample meeting the -1 dB limit.
+  const clap = buildDryPcmMatrixPlan().find(row => row.id === 'clap/polyphony/8-voices');
+  if (!clap) throw Error('Missing clap polyphony fixture');
+  const clapTruePeaks = [];
+  for (const sampleRate of [44_100, 48_000] as const) {
+    const pcm = await page.evaluate(async row => {
+      const { renderOffline } = await import('/e2e/dry-pcm-offline-adapter.ts');
+      return renderOffline(row);
+    }, { ...clap, sampleRate });
+    const bytes = Buffer.from(pcm.data, 'base64');
+    expect(bytes.length).toBe(8 * Math.round(clap.durationSeconds * sampleRate));
+    for (let channel = 0; channel < 2; channel++) {
+      const samples = new Float32Array(bytes.buffer, bytes.byteOffset + channel * pcm.frames * 4, pcm.frames);
+      const peak = truePeakDbfs(samples);
+      expect(peak).toBeGreaterThan(-12);
+      expect(peak).toBeLessThanOrEqual(0);
+      clapTruePeaks.push({ sampleRate, channel, peak });
+    }
+  }
+  console.log('track ceiling render', result, clapTruePeaks);
   expect(Math.abs(result.quietThroughGainDb)).toBeLessThanOrEqual(0.05);
   expect(result.overloadedPeak).toBeLessThanOrEqual(1);
   for (const transient of result.transientPeaks) {
@@ -386,6 +409,7 @@ test('keeps the per-track ceiling at unity below threshold and contains overload
     JSON.stringify({
       schemaVersion: 1,
       fixture: 'production TrackBus against a pan-matched bypass reference',
+      clapTruePeaks,
       ...result,
     }, null, 2) + '\n',
   );
@@ -761,17 +785,42 @@ test('captures sampled first-use timing through the central dispatch policy', as
   await dormantStep.click();
 
   const capturePromise = page.evaluate(async () => {
-    type Capture = {
-      sampleRate: number;
-      startFrame: number;
-      taps: Record<string, { channels: Float32Array[] }>;
-    };
-    const capture = await (window as unknown as {
-      __captureMaster__: (seconds: number) => Promise<Capture>;
-    }).__captureMaster__(3.2);
+    const { MasterCaptureRecorder } = await import('/src/audio/capture-recorder.ts');
+    const { TrackBus } = await import('/src/audio/track-bus.ts');
+    const engine = (window as unknown as {
+      __audioEngine__: {
+        getMasterCaptureTaps(): { preCompressor: AudioNode; userOutput: AudioNode };
+        trackBusManager: { getBusInput(id: string): GainNode };
+      };
+    }).__audioEngine__;
+    // The master input already includes the per-track limiter. Use the spare
+    // recorder channel for the sampled source, before that nonlinear stage.
+    const recorder = new MasterCaptureRecorder();
+    const armed = Promise.withResolvers<{ startFrame: number; frameCount: number }>();
+    window.__captureMasterArmed__ = armed.promise;
+    const capture = await recorder.capture({
+      ...engine.getMasterCaptureTaps(),
+      postMakeup: engine.trackBusManager.getBusInput('cold-sampled-probe'),
+    }, 3.2, 0.05, armed.resolve).finally(() => recorder.dispose());
+
+    // At unity, this slap crosses the limiter threshold. Replay the actual
+    // track input on the same render-block boundaries to predict its output.
+    const input = capture.taps.postMakeup.channels;
+    const context = new OfflineAudioContext(2, capture.frameCount, capture.sampleRate);
+    const bus = new TrackBus(context as unknown as AudioContext, context.destination);
+    const source = context.createBufferSource();
+    const buffer = context.createBuffer(input.length, capture.frameCount, capture.sampleRate);
+    input.forEach((channel, i) => buffer.getChannelData(i).set(channel));
+    source.buffer = buffer;
+    source.connect(bus.getInput());
+    source.start();
+    const reference = await context.startRendering();
+    bus.dispose();
     return {
       sampleRate: capture.sampleRate,
       startFrame: capture.startFrame,
+      trackInput: Array.from(input[0]),
+      reference: Array.from(reference.getChannelData(0)),
       preCompressor: Array.from(capture.taps.preCompressor.channels[0]),
       user: Array.from(capture.taps.userOutput.channels[0]),
     };
@@ -823,6 +872,7 @@ test('captures sampled first-use timing through the central dispatch policy', as
       return searchStart + relativeOnset;
     });
   };
+  const sourceHitStarts = findHitStarts(capture.trackInput, 'track input');
   const preCompressorHitStarts = findHitStarts(capture.preCompressor, 'pre-compressor');
   const userOutputHitStarts = findHitStarts(capture.user, 'user-output');
   const analysisWindowFrames = Math.round(capture.sampleRate * 0.3);
@@ -830,6 +880,9 @@ test('captures sampled first-use timing through the central dispatch policy', as
     .toBeLessThanOrEqual(capture.preCompressor.length);
   expect(userOutputHitStarts.at(-1)! + analysisWindowFrames)
     .toBeLessThanOrEqual(capture.user.length);
+  expect(sourceHitStarts.at(-1)! + analysisWindowFrames).toBeLessThanOrEqual(capture.trackInput.length);
+  const sourceLevels = hitLevelVariationDb(capture.trackInput, sourceHitStarts, analysisWindowFrames);
+  const referenceLevels = hitLevelVariationDb(capture.reference, preCompressorHitStarts, analysisWindowFrames);
   const preCompressorLevelVariation = hitLevelVariationDb(
     capture.preCompressor,
     preCompressorHitStarts,
@@ -864,14 +917,23 @@ test('captures sampled first-use timing through the central dispatch policy', as
   };
   const coldEvidence = {
     leadingSilenceMs,
+    sourceLevels,
+    referenceLevels,
     preCompressorOnsetOffsetsFrames,
     userOutputOnsetOffsetsFrames,
     preCompressorLevelVariation,
     userOutputLevelVariation,
     first256PreCompressorFrames,
+    first256TrackInputFrames: {
+      encoding: first256PreCompressorFrames.encoding,
+      first: capture.trackInput.slice(sourceHitStarts[0], sourceHitStarts[0] + prefixFrames),
+      steady: capture.trackInput.slice(sourceHitStarts[1], sourceHitStarts[1] + prefixFrames),
+    },
   };
   console.log('sampled first-use capture', {
     leadingSilenceMs,
+    sourceLevels,
+    referenceLevels,
     preCompressorOnsetOffsetsFrames,
     userOutputOnsetOffsetsFrames,
     preCompressorLevelVariation,
@@ -880,7 +942,7 @@ test('captures sampled first-use timing through the central dispatch policy', as
 
   mkdirSync(REPORT_DIR, { recursive: true });
   const report = JSON.stringify({
-    schemaVersion: 4,
+    schemaVersion: 5,
     fixture: 'first use of one priority-loaded sampled instrument, preinitialized dry master, central lateness policy',
     sampleRate: capture.sampleRate,
     ...coldEvidence,
@@ -905,9 +967,17 @@ test('captures sampled first-use timing through the central dispatch policy', as
     .toBeLessThanOrEqual(onsetSearchRadiusFrames);
   expect(Math.max(...userOutputOnsetOffsetsFrames.map(Math.abs)))
     .toBeLessThanOrEqual(onsetSearchRadiusFrames);
-  expect(preCompressorLevelVariation.peakSpreadDb).toBeLessThanOrEqual(0.01);
-  // The peak must be identical; integrated first-hit energy may differ by at
-  // most 0.05 dB (<0.6% amplitude) while the browser primes its render path.
+  expect(capture.startFrame % 128).toBe(0);
+  // Keep the full-level fixture. The five identical source peaks can differ
+  // by 0.16 dB after limiting because 500 ms is 22,050 frames at 44.1 kHz,
+  // so successive attacks fall at different positions in a render block.
+  expect(Math.min(...sourceLevels.peakDb)).toBeGreaterThan(0);
+  expect(sourceLevels.peakSpreadDb).toBeLessThanOrEqual(0.01);
+  expect(sourceLevels.rmsSpreadDb).toBeLessThanOrEqual(0.05);
+  for (const [index, peak] of preCompressorLevelVariation.peakDb.entries()) {
+    expect(Math.abs(peak - referenceLevels.peakDb[index])).toBeLessThanOrEqual(0.01);
+  }
+  // Retain the post-limiter energy budget as well as the source check.
   expect(preCompressorLevelVariation.rmsSpreadDb).toBeLessThanOrEqual(0.05);
 });
 

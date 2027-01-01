@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { requireOfflineAudio } from '../src/test/session-render';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -230,4 +232,37 @@ it.each([-18, 3, 26])('tracks a steel pan mode offset by %i cents independently 
   const measured = measure(0);
   expect(Math.abs((measured.pitch.rawCents ?? 999) - offset)).toBeLessThan(1);
   expect(Math.abs(measure(-offset).pitch.rawCents ?? 999)).toBeLessThan(1);
+});
+
+describe.each([44100, 48000])('pitched recordings with dominant overtones at %i Hz', rate => {
+  // Use the archived marimba takes with rumble. A null result or a drop in
+  // confidence must not count as fixing the old correlation finding.
+  it.each([
+    ['finger-bass', 'source-0033.m4a', 45, 'harmonic-consensus'],
+    ['finger-bass', 'source-0035.m4a', 45, 'harmonic-consensus'],
+    ['french-horn', 'G2-loud.m4a', 43, 'harmonic-consensus'],
+    ['marimba', 'F6-pp.mp3', 89, 'modal-phase'],
+    ['marimba', 'C7-pp.mp3', 96, 'modal-phase'],
+    ['piano', 'F2-mf.mp3', 41, 'harmonic-consensus'],
+    ['piano', 'F2-ff.mp3', 41, 'harmonic-consensus'],
+    ['piano', 'F3-ff.mp3', 53, 'harmonic-consensus'],
+    ['piano', 'F4-ff.mp3', 65, 'harmonic-consensus'],
+    ['steel-drums', 'source-0359.m4a', 83, 'modal-phase'],
+    ['steel-drums', 'source-0201.m4a', 69, 'modal-phase'],
+    ['steel-drums', 'source-0365.m4a', 83, 'modal-phase'],
+    ['steel-drums', 'source-0368.m4a', 83, 'modal-phase'],
+    ['string-section', 'D6.mp3', 86, 'harmonic-consensus'],
+    ['vibraphone', 'F3-mf.mp3', 53, 'modal-phase'],
+    ['vibraphone', 'F3-ff.mp3', 53, 'modal-phase'],
+  ] as const)('resolves %s/%s without shifting playback', async (id, file, note, method) => {
+    const { OfflineAudioContext } = await requireOfflineAudio();
+    const decoder = new OfflineAudioContext(1, 1, rate);
+    const folder = id === 'marimba' ? 'sample-pipeline/remediation-receipts/controls' : 'public/instruments';
+    const bytes = readFileSync(folder + '/' + id + '/' + file);
+    const buffer = await decoder.decodeAudioData(Uint8Array.from(bytes).buffer);
+    const { pitch } = analyzeDecodedSample({ instrumentId: id, instrumentName: id, file, note, pitched: true }, buffer);
+    expect(pitch.method).toBe(method);
+    expect(pitch.confidence).toBeGreaterThanOrEqual(0.65);
+    expect(Math.abs(pitch.rawCents ?? Infinity)).toBeLessThan(10);
+  });
 });

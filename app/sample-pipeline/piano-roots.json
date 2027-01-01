@@ -1,0 +1,82 @@
+{
+  "instrument": "piano",
+  "source": "University of Iowa Electronic Music Studios (Steinway grand, MIS)",
+  "sourceUrl": "https://theremin.music.uiowa.edu/MISpiano.html",
+  "license": "Free for any projects, without restrictions",
+  "mirror": "https://github.com/toriphes/vue-piano",
+  "revision": "09f5d43682916a6920a570897384d27964858c37",
+  "readmeSha256": "f32d77c74ff4cc652b9ff74aad55ddaa45431487634a3efa88ac7403cf5a1f0d",
+  "sourceFormat": "University of Iowa stereo AIFF at 44100 Hz",
+  "encoder": "ffmpeg 7.1.5-0+deb13u1",
+  "delivery": "Stereo 44100 Hz MP3, 80 kb/s. First 50 ms and full waveform correlation with the conditioned masters exceed 0.998 on all six recordings. The 64 kb/s trial missed this target.",
+  "pitch": "A1 has inharmonic partials. A +5.45 cent shift brings the fundamental within 10 cents while keeping the harmonic consensus within 5 cents. E-flat 5 needs no shift.",
+  "samples": [
+    {
+      "source": "public/samples/Piano.pp.A1.aiff",
+      "sourceSha256": "342e90ec760db0f514d68761157a84073086035d735213d6e29741de57fb6a14",
+      "note": 33,
+      "file": "A1-pp.mp3",
+      "startFrame": 12800,
+      "correctedRate": 44239,
+      "sideGain": 0.621,
+      "volumeDb": 37.27,
+      "outputSha256": "49cd655d459534c18ff01b382b2e20dee73a8c9981d7bf73860f26d6046ecef7"
+    },
+    {
+      "source": "public/samples/Piano.mf.A1.aiff",
+      "sourceSha256": "d14886420f9d94df12ba213062ed7068753876bde26539c72592a677deb789de",
+      "note": 33,
+      "file": "A1-mf.mp3",
+      "startFrame": 18930,
+      "correctedRate": 44239,
+      "sideGain": 0.658,
+      "volumeDb": 23.215,
+      "outputSha256": "54f4852c78f57102f313be590f1be0f15b28c379b3e86fa58da13346d6819fe0"
+    },
+    {
+      "source": "public/samples/Piano.ff.A1.aiff",
+      "sourceSha256": "268c83e854f4081765fb30c7cd491d6a5803b5d47c9b4835db33309b0b06bba8",
+      "note": 33,
+      "file": "A1-ff.mp3",
+      "startFrame": 20550,
+      "correctedRate": 44239,
+      "sideGain": 0.698,
+      "volumeDb": 15.14,
+      "outputSha256": "b02ba1a49b16e45009f3fd23d5f011a7733a3520c7432713e5f6f8f6f6030974"
+    },
+    {
+      "source": "public/samples/Piano.pp.Eb5.aiff",
+      "sourceSha256": "3f808c0bd0e66995940bd3565f093d860ab6e4459ea714125adf49cc1b7ac24e",
+      "note": 75,
+      "file": "Eb5-pp.mp3",
+      "startFrame": 6070,
+      "correctedRate": 44100,
+      "sideGain": 1,
+      "volumeDb": 22.327,
+      "outputSha256": "0d888a5f3a6503d7e96b625e096e66d23c9f8448fdcf23e22b2595b3b573919b"
+    },
+    {
+      "source": "public/samples/Piano.mf.Eb5.aiff",
+      "sourceSha256": "34c9c3afb8dab8b7dae93425e80bde2091714e4bd01b9f66d72a6aed62861a3d",
+      "note": 75,
+      "file": "Eb5-mf.mp3",
+      "startFrame": 21220,
+      "correctedRate": 44100,
+      "sideGain": 1,
+      "volumeDb": 18.196,
+      "outputSha256": "d5c37a36be26e750d93973ec7f3530812820ec3cbe42203f08fc5d5acaee7237"
+    },
+    {
+      "source": "public/samples/Piano.ff.Eb5.aiff",
+      "sourceSha256": "8bc1cbb02375ce67d316df0aa29807f3f7ca3ed108ee0b2f098bb8f3c174cbcb",
+      "note": 75,
+      "file": "Eb5-ff.mp3",
+      "startFrame": 29710,
+      "correctedRate": 44100,
+      "sideGain": 1,
+      "volumeDb": 6.213,
+      "outputSha256": "2b41888b92d3345ac636aeecc8b522ef2a089c2a182b9425641f7434e93d3dc1"
+    }
+  ],
+  "manifestSha256": "b0c41c1285d70e065940f4ef6260b1ab1ba0ad7000d7179e50bdc76e1f66ee76"
+}

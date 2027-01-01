@@ -91,6 +91,27 @@ describe('Whisper to Roar demo session', () => {
     expect(accents.length).toBeGreaterThanOrEqual(2);
   });
 
+  it('uses both recorded string layers alongside filtered Kalimba and Hammond parts', () => {
+    for (const id of ['kalimba', 'hammond-organ', 'string-section']) {
+      const track = artifact.state.tracks.find(t => t.sampleId === 'sampled:' + id)!;
+      const manifest = manifestOf(track.sampleId);
+      const velocities = track.parameterLocks.flatMap((lock, step) =>
+        track.steps[step] && lock?.volume !== undefined ? [velocityFromMultiplier(lock.volume)] : []);
+      if (id === 'string-section') {
+        expect(hasVelocityFilterCalibration(manifest)).toBe(false);
+        const zones = new Set(manifest.samples.map(s => (s.velocityMax ?? 127)));
+        expect(zones.size).toBe(2);
+        const split = Math.min(...zones);
+        expect(velocities.some(v => v <= split)).toBe(true);
+        expect(velocities.some(v => v > split)).toBe(true);
+      } else {
+        expect(hasVelocityFilterCalibration(manifest)).toBe(true);
+        expect(velocities.some(v => v < VELOCITY_FILTER_BYPASS_VELOCITY)).toBe(true);
+        expect(velocities.some(v => v >= VELOCITY_FILTER_BYPASS_VELOCITY)).toBe(true);
+      }
+    }
+  });
+
   it('uses the Phase 44 default room and exercises tied sustains and kit layers', () => {
     expect(artifact.state.effects?.reverb.wet).toBe(NEW_SESSION_EFFECTS_STATE.reverb.wet);
     const strings = artifact.state.tracks.find(track => track.sampleId === 'sampled:string-section')!;

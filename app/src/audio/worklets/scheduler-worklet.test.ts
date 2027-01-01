@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { WorkletSchedulerState } from '../scheduler-types';
+import type { WorkletEvent, WorkletNoteEvent, WorkletSchedulerState, WorkletTrack } from '../scheduler-types';
 
 interface PortHarness {
   onmessage: ((event: MessageEvent) => void) | null;
@@ -31,6 +31,27 @@ function state(overrides: Partial<WorkletSchedulerState> = {}): WorkletScheduler
     maxSteps: 128,
     defaultStepCount: 16,
     ...overrides,
+  };
+}
+
+function stepNotes(processor: ProcessorHarness): WorkletNoteEvent[] {
+  return processor.port.postMessage.mock.calls.flatMap(([data]) => {
+    const event = data as WorkletEvent;
+    return event.type === 'step' ? event.notes ?? [] : [];
+  });
+}
+
+function startingTrack(id: string): WorkletTrack {
+  return {
+    id,
+    sampleId: 'synth:lead',
+    steps: [true, false],
+    parameterLocks: [null, null],
+    muted: false,
+    soloed: false,
+    transpose: 0,
+    swing: 0,
+    stepCount: 2,
   };
 }
 
@@ -69,6 +90,29 @@ beforeEach(() => {
 });
 
 describe('production scheduler worklet', () => {
+  it('publishes all voices with their checkpoint and never posts a bare note', () => {
+    const processor = new Processor();
+    start(processor, state({ tracks: [startingTrack('a'), startingTrack('b')] }));
+    processor.process();
+
+    const events = processor.port.postMessage.mock.calls.map(([event]) => event as WorkletEvent);
+    expect(events.some(event => event.type === 'note')).toBe(false);
+    expect(events.filter(event => event.type === 'step')).toMatchObject([
+      { step: 0, totalStepsScheduled: 1, notes: [{ trackId: 'a' }, { trackId: 'b' }] },
+      { step: 1, totalStepsScheduled: 2 },
+    ]);
+  });
+
+  it('leaves a failing step wholly owned by the recovering timer', () => {
+    const processor = new Processor();
+    const failing = startingTrack('b');
+    // Throw while resolving the second voice, after the first has resolved.
+    Object.defineProperty(failing, 'steps', { get() { throw new Error('second voice'); } });
+    start(processor, state({ tracks: [startingTrack('a'), failing] }));
+    expect(() => processor.process()).toThrow('second voice');
+    expect(processor.port.postMessage).not.toHaveBeenCalled();
+  });
+
   it('runs the inclusive loop region used by GridState', () => {
     const processor = new Processor();
     start(processor, state({ loopRegion: { start: 4, end: 5 } }));
@@ -106,9 +150,7 @@ describe('production scheduler worklet', () => {
     }), 1);
 
     processor.process();
-    const notes = processor.port.postMessage.mock.calls
-      .map(([event]) => event as { type: string; time?: number; duration?: number })
-      .filter((event) => event.type === 'note');
+    const notes = stepNotes(processor);
 
     expect(notes).toHaveLength(1);
     expect(notes[0]?.time).toBeCloseTo(0.03125, 8);
@@ -139,9 +181,7 @@ describe('production scheduler worklet', () => {
     }));
 
     processor.process();
-    const note = processor.port.postMessage.mock.calls
-      .map(([event]) => event as { type: string; duration?: number; envelopeLock?: unknown })
-      .find(event => event.type === 'note');
+    const [note] = stepNotes(processor);
     expect(note?.duration).toBeCloseTo(.0625, 8);
     expect(note?.envelopeLock).toEqual({ attack: 0, decay: .5, release: 2 });
   });
@@ -165,15 +205,7 @@ describe('production scheduler worklet', () => {
     }));
 
     processor.process();
-    const notes = processor.port.postMessage.mock.calls
-      .map(([event]) => event as {
-        type: string;
-        midiVelocity?: number;
-        noteGain?: number;
-        hasExplicitLock?: boolean;
-        loopIteration?: number;
-      })
-      .filter((event) => event.type === 'note');
+    const notes = stepNotes(processor);
 
     expect(notes.length).toBeGreaterThanOrEqual(3);
     expect(notes.slice(0, 3).map(note => note.midiVelocity)).toEqual([90, 90, 90]);
@@ -201,9 +233,7 @@ describe('production scheduler worklet', () => {
     }));
 
     processor.process();
-    const notes = processor.port.postMessage.mock.calls
-      .map(([event]) => event as { type: string; midiVelocity?: number; noteGain?: number })
-      .filter((event) => event.type === 'note');
+    const notes = stepNotes(processor);
 
     expect(notes.length).toBeGreaterThanOrEqual(3);
     expect(notes.every(note => note.midiVelocity === 64)).toBe(true);

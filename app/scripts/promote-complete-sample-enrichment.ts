@@ -1,7 +1,11 @@
 #!/usr/bin/env node
+import sax from '../sample-pipeline/remediation-receipts/sax-roots.json';
+import { verifyModeledRoots } from './sample-modeled-roots';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import type { ManifestSamplePlan } from './sample-pipeline-core';
+import { type CuratedInstrument, verifyCuratedDelivery } from './sample-take-exchanges';
 import { beforePlaybackCalibration, originalRecordingHash } from './playback-calibration';
 
 const INSTRUMENT_IDS = [
@@ -72,17 +76,9 @@ interface EnrichmentLock {
   instruments: EnrichmentLockEntry[];
 }
 
-interface CurationEntry {
-  id: string;
-  after: { files: number; mappings: number; payloadBytes: number };
-  manifestSha256: string;
-  shipped: OutputRecord[];
-  unshipped: OutputRecord[];
-}
-
 interface CurationReceipt {
   version: 1;
-  instruments: CurationEntry[];
+  instruments: CuratedInstrument[];
 }
 
 interface RemediationCalibrationReceipt {
@@ -205,18 +201,8 @@ function verifyPromoted(id: string): void {
       assert(calibration.manifestSha256 === calibratedManifestSha256, `${id}: manifest remediation does not bind the production hash`);
       assert(calibration.audioBytesChanged === false, `${id}: manifest-only remediation cannot claim changed audio bytes`);
     }
-    const manifest = readJson<{ samples: unknown[] }>(path.join(productionRoot, 'manifest.json'));
-    assert(manifest.samples.length === curation.after.mappings, `${id}: curated mapping count mismatch`);
-    const physical = fs.readdirSync(productionRoot).filter(file => /\.(?:m4a|mp3|wav)$/i.test(file)).sort();
-    assert(physical.length === curation.after.files, `${id}: curated shipped file count mismatch`);
-    for (const output of curation.shipped) {
-      const filename = path.join(productionRoot, output.file);
-      assert(fs.existsSync(filename) && sha256(filename) === output.sha256, `${id}/${output.file}: curated delivery hash mismatch`);
-    }
-    for (const output of curation.unshipped) {
-      const filename = path.resolve('sample-pipeline', 'enrichment', 'unshipped-delivery', id, output.file);
-      assert(fs.existsSync(filename) && sha256(filename) === output.sha256, `${id}/${output.file}: archived delivery hash mismatch`);
-    }
+    const manifest = readJson<{ samples: ManifestSamplePlan[] }>(path.join(productionRoot, 'manifest.json'));
+    verifyCuratedDelivery(curation, manifest.samples, receipt.outputs);
     return;
   }
   assert(sha256(path.join(productionRoot, 'manifest.json')) === receipt.manifestSha256, `${id}: promoted manifest hash mismatch`);
@@ -323,6 +309,8 @@ function main(): void {
     return;
   }
   if (verifyOnly) {
+    verifyModeledRoots();
+    originalRecordingHash(sax.id, sax.replacement.file);
     for (const id of INSTRUMENT_IDS) verifyPromoted(id);
     const playback = readJson<{
       instruments: Array<{ id: string; headroom: Array<{ file: string }> }>;

@@ -3,7 +3,8 @@
 Acoustic pitch validator for sampled instruments.
 
 Decodes every sample (via ffmpeg) and estimates its sounding pitch with
-autocorrelation, then compares against the manifest's MIDI note mapping.
+autocorrelation or measured spectral peaks, then compares against
+the manifest's MIDI note mapping.
 
 This tool found the June 2026 octave bugs: french-horn/alto-sax/marimba
 mapped 12 semitones below their sounding pitch, clean-guitar 12 above,
@@ -17,15 +18,13 @@ Usage:
     python3 scripts/validate-acoustic-pitch.py            # all instruments
     python3 scripts/validate-acoustic-pitch.py marimba    # one instrument
 
-Requires: ffmpeg on PATH (dev tool — not part of CI, which has no ffmpeg).
+Requires: NumPy and ffmpeg on PATH (dev tool — not part of CI, which has no ffmpeg).
 
-Exit code 1 if any non-exempt sample's detected pitch disagrees with its
-manifest note.
+Exit code 1 if any checked sample's detected pitch disagrees with its
+manifest note or cannot be measured.
 
-Autocorrelation has known failure modes; verified exceptions are listed
-in KNOWN_EXCEPTIONS with the reason, and inharmonic instruments (steel
-pan, kalimba, slap articulations, drawbar organ with 16' sub-octave,
-unpitched drums) are skipped entirely. When this tool flags a file,
+Steel pan, kalimba, slap articulations, drawbar organ with 16' sub-octave,
+and unpitched drums are skipped entirely. When this tool flags a file,
 confirm with a spectral peak listing before concluding the mapping is
 wrong: a clean harmonic series f0, 2f0, 3f0... in the spectrum is the
 ground truth.
@@ -55,45 +54,123 @@ SKIP_INSTRUMENTS = {
     'hammond-organ',
 }
 
-# (instrument, file) -> reason. Spectrally verified despite detector flag.
-KNOWN_EXCEPTIONS = {
-    ('piano', 'F3-ff.mp3'):
-        '2nd harmonic louder than fundamental on ff strike; series confirms F3',
-    ('marimba', 'F2-pp.mp3'):
-        'soft low strike: LF rumble beats fundamental; spectrum shows 88Hz = F2',
-    ('marimba', 'F6-pp.mp3'):
-        'soft strike: detector grabs partial; spectrum shows 1395Hz = F6',
-    ('marimba', 'C7-pp.mp3'):
-        'very soft top bar barely above noise floor; ff sibling confirms C7',
-    ('marimba', 'C7-ff.mp3'):
-        'top marimba bars are stretch-tuned; reads ~1 semitone flat (2094Hz = C7)',
-    ('vibraphone', 'F3-mf.mp3'):
-        'detector grabs the ~11x strike partial (1913Hz); spectrum shows 174Hz = F3',
-    ('finger-bass', 'C1.mp3'):
-        'fundamental 32.7Hz at detector floor; harmonic series confirms C1',
-    ('finger-bass', 'Gb2.mp3'):
-        'weak fundamental; series (2nd/3rd/5th harmonics) confirms F#2',
-    ('finger-bass', 'Gb3.mp3'):
-        'short sample; below detector minimum length',
-}
-
 
 def decode(path, sr=44100):
     raw = subprocess.run(
         ['ffmpeg', '-v', 'quiet', '-i', path, '-f', 'f32le', '-ac', '1', '-ar', str(sr), '-'],
-        capture_output=True,
+        capture_output=True, check=True,
     ).stdout
     return np.frombuffer(raw, dtype=np.float32), sr
 
 
-def detect_midi(path):
-    """Autocorrelation f0 estimate of the sustained portion; returns float MIDI or None."""
+def marimba_strike_midi(x, sr):
+    """Measure the bar during its attack, before low rumble dominates the tail.
+
+    Top bars can ring above the 2 kHz autocorrelation ceiling and decay
+    within half a second. Require three consistent attack spectra without
+    reference to a file name, mapped pitch or sibling velocity.
+    """
+    length = sr // 10
+    window = np.hanning(length)
+    fft_size = 65536
+    pitches = []
+    competing = 0
+    for start in (0, sr // 25, 2 * sr // 25):
+        strike = x[start:start + length]
+        if len(strike) < length or not np.all(np.isfinite(strike)):
+            return None
+        spectrum = np.abs(np.fft.rfft(strike * window, fft_size))
+        peak = int(np.argmax(spectrum))
+        hz = peak * sr / fft_size
+        if hz < 50 or spectrum[peak] < 1e-4 * window.sum():
+            return None
+        # A forte low bar can have stronger 4x or ~10x modes than its
+        # fundamental. Defer to autocorrelation if a lower mode persists.
+        width = int(15 * fft_size / sr)
+        for ratio in (4, 10.1):
+            lower = round(peak / ratio)
+            if lower > width and max(spectrum[lower-width:lower+width]) > spectrum[peak] / 10:
+                competing += 1
+                break
+        pitches.append(69 + 12 * np.log2(hz / 440))
+    if competing >= 2 or np.ptp(pitches) > 0.15:
+        return None
+    return float(np.median(pitches))
+
+
+def partial_series_midi(x, sr, instrument):
+    """Measure coherent partials in the first second, with no mapped-note prior.
+
+    Try each strong spectral line as a mode of an unknown root. Score a
+    candidate by its supporting lines within 30 cents. Only the strongest
+    peak per mode counts, so a split or broad peak cannot outvote a series.
+    """
+    if len(x) < sr // 3:
+        return None
+    section = x[:sr]
+    fft_size = 131072
+    spectrum = np.abs(np.fft.rfft(section * np.hanning(len(section)), fft_size))
+    peaks = np.flatnonzero((spectrum[1:-1] > spectrum[2:]) & (spectrum[1:-1] > spectrum[:-2])) + 1
+    peaks = peaks[peaks * sr / fft_size >= 20]
+    peaks = peaks[np.argsort(-spectrum[peaks])[:28]]
+    if not len(peaks) or not (spectrum[peaks[0]] > 1e-4):
+        return None
+    amplitudes = spectrum[peaks] / spectrum[peaks[0]]
+    amplitudes[amplitudes < 0.005] = 0  # Ignore lines below -46 dB relative to the strongest.
+    hz = peaks * sr / fft_size
+    modes = np.array([1, 4, 11]) if instrument == 'vibraphone' else np.arange(1, 13)
+    roots = (hz[:12, None] / modes).flatten()
+    roots = roots[roots >= 20]
+    expected = roots[:, None, None] * modes[None, :, None]
+    near = np.abs(hz / expected - 1) < 2 ** (30 / 1200) - 1
+    support = near * amplitudes
+    weight = support.max(axis=2)
+    if instrument == 'finger-bass':
+        # Subsonic rumble and unrelated resonances can dominate. Require a
+        # pair of adjacent low harmonics, either 1+2 or 2+3.
+        score = weight[:, 1] * (weight[:, 0] + weight[:, 2])
+    elif instrument == 'vibraphone':
+        # A loud ~11x bar mode needs confirmation at the root and 4x.
+        score = weight.prod(axis=1) * (weight[:, 2] == 1)
+    else:
+        # Favor low-order modes but allow quiet fundamentals in plucked
+        # or struck strings. A single isolated line is insufficient.
+        score = np.sum(weight ** 0.75 / modes ** 0.25, axis=1)
+        minimum = 3 if instrument in ('piano', 'acoustic-guitar') else 2
+        score[np.sum(weight > 0.01, axis=1) < minimum] = 0
+    best = np.argmax(score)
+    if score[best] <= 0 or weight[best].max() < 0.1:
+        return None
+    lines = hz[support[best].argmax(axis=1)]
+    fundamental = np.average(lines / modes, weights=weight[best])
+    return float(69 + 12 * np.log2(fundamental / 440))
+
+
+def autocorrelation(signal):
+    """Use a zero-padded FFT for the non-negative lags of linear autocorrelation."""
+    fft_size = 1 << (2 * len(signal) - 1).bit_length()
+    spectrum = np.fft.rfft(signal.astype(np.float64), fft_size)
+    return np.fft.irfft(abs(spectrum) ** 2, fft_size)[:len(signal)]
+
+
+def detect_midi(path, instrument=None):
+    """Estimate float MIDI from the strike or sustained portion."""
     x, sr = decode(path)
+    if not len(x) or not np.all(np.isfinite(x)) or np.max(np.abs(x)) < 1e-5:
+        return None
+    if instrument in ('piano', 'acoustic-guitar', 'vibraphone', 'flute', 'harp', 'finger-bass'):
+        measured = partial_series_midi(x, sr, instrument)
+        if measured is not None:
+            return measured
+    if instrument == 'marimba':
+        measured = marimba_strike_midi(x, sr)
+        if measured is not None:
+            return measured
     if len(x) < sr // 2:
         return None
     mid = x[len(x) // 4: len(x) // 4 + sr] if len(x) >= sr * 2 else x[len(x) // 3: 2 * len(x) // 3]
     mid = mid - mid.mean()
-    corr = np.correlate(mid, mid, 'full')[len(mid) - 1:]
+    corr = autocorrelation(mid)
     corr = corr / (corr[0] + 1e-12)
     lo, hi = sr // 2000, sr // 20  # 20Hz .. 2kHz
     peak = lo + int(np.argmax(corr[lo:hi]))
@@ -116,24 +193,27 @@ def validate(instruments):
         if inst in SKIP_INSTRUMENTS:
             print(f'-- {inst}: skipped (inharmonic/unpitched)')
             continue
-        manifest = json.load(open(manifest_path))
+        with open(manifest_path, encoding='utf-8') as file:
+            manifest = json.load(file)
         bad = []
         for sample in manifest['samples']:
             fname = sample.get('file')
             if not fname:
                 continue
-            midi = detect_midi(os.path.join(INSTRUMENTS_DIR, inst, fname))
+            midi = detect_midi(os.path.join(INSTRUMENTS_DIR, inst, fname), inst)
             checked += 1
             if midi is None:
+                bad.append((fname, sample['note'], None, None))
                 continue
             diff = round(midi) - sample['note']
             if diff != 0:
-                if (inst, fname) in KNOWN_EXCEPTIONS:
-                    continue
                 bad.append((fname, sample['note'], round(midi), diff))
         if bad:
             print(f'XX {inst}: PITCH MISMATCH')
             for fname, mapped, detected, diff in bad:
+                if detected is None:
+                    print(f'     {fname}: mapped={mapped} unmeasured')
+                    continue
                 print(f'     {fname}: mapped={mapped} detected={detected} ({diff:+d} semitones)')
             failures += len(bad)
         else:

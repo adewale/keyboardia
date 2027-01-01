@@ -71,6 +71,7 @@ describe('SchedulerWorkletHost lateness metrics', () => {
   function sampleNoteEvent(eventTime: number, volumeLock?: number) {
     return {
       type: 'note',
+      playbackEpoch: 1,
       trackId: 't1',
       noteId: 'n1',
       sampleId: 'sample:kick',

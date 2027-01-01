@@ -11,6 +11,8 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook } from '@testing-library/react';
+import { useLayoutEffect } from 'react';
+import { gridReducer } from '../state/grid';
 import type { GridState } from '../types';
 
 const syncGridAudioState = vi.hoisted(() => vi.fn<(state: GridState) => void>());
@@ -24,8 +26,10 @@ function makeState(overrides: Partial<GridState> = {}): GridState {
     swing: 0,
     tracks: [],
     loopRegion: null,
+    isPlaying: false,
+    currentStep: -1,
   };
-  return { ...base, ...overrides } as unknown as GridState;
+  return { ...base, ...overrides };
 }
 
 describe('useSchedulerStateSync', () => {
@@ -92,6 +96,74 @@ describe('useSchedulerStateSync', () => {
     scheduler.updateState.mockClear();
 
     rerender({ s: s2, playing: false });
+    expect(scheduler.updateState).not.toHaveBeenCalled();
+  });
+
+  it('publishes a peer edit batched with Play before the next layout observer', () => {
+    const stopped = gridReducer(makeState(), { type: 'ADD_TRACK', name: 'Kick', sampleId: 'kick' });
+    const playing = gridReducer(stopped, { type: 'SET_PLAYING', isPlaying: true });
+    const edited = gridReducer(playing, {
+      type: 'REMOTE_STEP_SET', trackId: stopped.tracks[0].id, step: 2, value: true,
+    });
+    const seen: GridState[] = [];
+    const { rerender } = renderHook((state: GridState) => {
+      useSchedulerStateSync(scheduler, state, state.isPlaying);
+      useLayoutEffect(() => {
+        const snapshot = scheduler.updateState.mock.lastCall?.[0];
+        if (snapshot) seen.push(snapshot);
+      }, [state]);
+    }, { initialProps: stopped });
+    rerender(edited);
+    expect(seen).toEqual([edited]);
+    expect(seen[0].tracks[0].steps[2]).toBe(true);
+    expect(syncGridAudioState).toHaveBeenLastCalledWith(edited);
+  });
+
+  it('skips playhead and selection commits, then forwards each musical edit and a reconnect snapshot', () => {
+    let state = gridReducer(makeState(), { type: 'ADD_TRACK', name: 'Kick', sampleId: 'kick' });
+    const { rerender } = renderHook((s: GridState) => useSchedulerStateSync(scheduler, s, s.isPlaying), {
+      initialProps: state,
+    });
+    const trackId = state.tracks[0].id;
+    function commit(action: Parameters<typeof gridReducer>[1]) {
+      state = gridReducer(state, action);
+      rerender(state);
+    }
+    commit({ type: 'SET_PLAYING', isPlaying: true });
+    for (let step = 0; step < 16; step++) commit({ type: 'SET_CURRENT_STEP', step });
+    commit({ type: 'FOCUS_TRACK', trackId });
+    commit({ type: 'SELECT_STEP', trackId, step: 2, mode: 'toggle' });
+    expect(scheduler.updateState).not.toHaveBeenCalled();
+    expect(syncGridAudioState).toHaveBeenCalledOnce();
+
+    commit({ type: 'TOGGLE_MUTE', trackId });
+    commit({ type: 'REMOTE_STEP_SET', trackId, step: 2, value: true });
+    commit({ type: 'REMOTE_BATCH_LOCKS', trackId, locks: [{ step: 2, lock: { pitch: 4 } }] });
+    commit({ type: 'SET_TEMPO', tempo: 103 });
+    commit({ type: 'SET_SWING', swing: 15 });
+    commit({ type: 'SET_LOOP_REGION', region: { start: 2, end: 9 } });
+    commit({ type: 'LOAD_STATE', tracks: [{ ...state.tracks[0], muted: false }], tempo: 118, swing: 10 });
+    const snapshots = scheduler.updateState.mock.calls.map(([s]) => s);
+    expect(snapshots).toHaveLength(7);
+    expect(snapshots[0].tracks[0].muted).toBe(true);
+    expect(snapshots[1].tracks[0].steps[2]).toBe(true);
+    expect(snapshots[2].tracks[0].parameterLocks[2]?.pitch).toBe(4);
+    expect(snapshots[3].tempo).toBe(103);
+    expect(snapshots[4].swing).toBe(15);
+    expect(snapshots[5].loopRegion).toEqual({ start: 2, end: 9 });
+    expect(snapshots[6]).toMatchObject({
+      tracks: [{ muted: true }], tempo: 118, swing: 10, loopRegion: null, isPlaying: true,
+    });
+  });
+
+  it('delivers the current snapshot to a replacement target during playback', () => {
+    const state = makeState({ isPlaying: true });
+    const { rerender } = renderHook((target: typeof scheduler) => useSchedulerStateSync(target, state, true), {
+      initialProps: scheduler,
+    });
+    const next = { updateState: vi.fn<(s: GridState) => void>() };
+    rerender(next);
+    expect(next.updateState).toHaveBeenCalledWith(state);
     expect(scheduler.updateState).not.toHaveBeenCalled();
   });
 

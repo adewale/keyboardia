@@ -2,6 +2,8 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import type { InstrumentManifest } from '../src/audio/sampled-instrument';
+import { calibratedFilterBanks, verifyFilterLayers } from './velocity-filter-layers';
 
 const INSTRUMENTS_DIR = 'public/instruments';
 const calibrations = [
@@ -30,11 +32,10 @@ for (const id of fs.readdirSync(INSTRUMENTS_DIR).sort()) {
   }
 }
 
-const expectedInstrumentIds = Object.keys(calibrationTables[0][2]).sort();
 for (const [sampleRate, , anchors] of calibrationTables) {
   const actualInstrumentIds = Object.keys(anchors).sort();
-  if (actualInstrumentIds.join(',') !== expectedInstrumentIds.join(',')) {
-    failures.push(`${sampleRate}: calibrated instrument set differs from ${calibrationTables[0][0]} Hz`);
+  if (actualInstrumentIds.join(',') !== calibratedFilterBanks.join(',')) {
+    failures.push(`${sampleRate}: expected calibration for ${calibratedFilterBanks.join(', ')}`);
   }
   for (const [id, byNote] of Object.entries(anchors)) {
     const manifestPath = path.join(INSTRUMENTS_DIR, id, 'manifest.json');
@@ -42,14 +43,8 @@ for (const [sampleRate, , anchors] of calibrationTables) {
       failures.push(`${id}@${sampleRate}: calibration has no production manifest`);
       continue;
     }
-    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as {
-      playableRange?: { min: number; max: number };
-      samples: Array<{ note: number; velocityMin?: number; velocityMax?: number }>;
-    };
-    const zones = new Set(manifest.samples.map(sample => (
-      `${sample.velocityMin ?? 0}-${sample.velocityMax ?? 127}`
-    )));
-    if (zones.size > 1) failures.push(`${id}@${sampleRate}: calibrated despite ${zones.size} recorded velocity zones`);
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as InstrumentManifest;
+    verifyFilterLayers(id, manifest, path.dirname(manifestPath));
 
     const sampledNotes = manifest.samples.map(sample => sample.note);
     const min = manifest.playableRange?.min ?? Math.min(...sampledNotes);
@@ -71,4 +66,4 @@ if (failures.length) {
   failures.forEach(failure => console.error(`❌ ${failure}`));
   process.exit(1);
 }
-console.log('✅ Velocity-filter calibration covers every playable note at 44.1/48 kHz and no layered instruments.');
+console.log('✅ Velocity-filter calibration covers every playable note at 44.1/48 kHz and preserves the calibrated guitar takes from velocity 40.');

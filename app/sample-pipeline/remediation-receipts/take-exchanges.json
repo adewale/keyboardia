@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "sourceCommit": "ed91af6d13a961605b733d9069e0e4ae3335425c",
+  "exchanges": [
+    {
+      "id": "steel-drums",
+      "previous": "source-0305.m4a",
+      "replacement": "source-0304.m4a",
+      "previousGainDb": 2.5
+    },
+    {
+      "id": "steel-drums",
+      "previous": "source-0082.m4a",
+      "replacement": "source-0081.m4a",
+      "previousGainDb": 5.746
+    },
+    {
+      "id": "steel-drums",
+      "previous": "source-0173.m4a",
+      "replacement": "source-0174.m4a",
+      "previousGainDb": 2.852
+    },
+    {
+      "id": "steel-drums",
+      "previous": "source-0184.m4a",
+      "replacement": "source-0181.m4a",
+      "previousGainDb": 3.782
+    },
+    {
+      "id": "steel-drums",
+      "previous": "source-0221.m4a",
+      "replacement": "source-0222.m4a",
+      "previousGainDb": 4.291
+    },
+    {
+      "id": "finger-bass",
+      "previous": "source-0044.m4a",
+      "replacement": "source-0041.m4a",
+      "previousGainDb": 0
+    }
+  ]
+}

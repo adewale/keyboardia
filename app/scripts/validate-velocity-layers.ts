@@ -14,7 +14,8 @@
  * - For each note with multiple velocity layers:
  *   - Lower velocity ranges should have quieter samples (higher negative dB)
  *   - Higher velocity ranges should have louder samples (lower negative dB)
- * - Reports inversions where soft velocity triggers loud samples
+ * - Report raw source inversions separately. Only post-conditioning,
+ *   post-trim layer means determine the strict result.
  *
  * Usage:
  *   npx tsx scripts/validate-velocity-layers.ts
@@ -28,10 +29,15 @@ import * as path from 'path';
 
 import {
   analyzeDecodedSample,
+  DEFAULT_QUALITY_THRESHOLDS,
   type DecodedAudioLike,
   type SampleContext,
 } from './sample-quality-core';
 import { findVelocityRmsInversions } from './sample-velocity-core';
+
+import { conditionSample } from '../src/audio/sample-conditioning';
+import { compensatedSampleStartOffset, hasCodecPriming, measureDecodedLeadingSilenceSeconds } from '../src/audio/sample-onset';
+import type { InstrumentManifest, SampleMapping } from '../src/audio/sampled-instrument';
 
 const INSTRUMENTS_DIR = 'public/instruments';
 const SAMPLE_QUALITY_BASELINE = 'scripts/sample-quality-baseline.json';
@@ -46,27 +52,15 @@ const colors = {
   dim: '\x1b[2m',
 };
 
-interface Sample {
-  note: number;
-  file: string;
-  velocityMin?: number;
-  velocityMax?: number;
-}
-
-interface Manifest {
-  id: string;
-  name: string;
-  samples: Sample[];
-}
+type Sample = SampleMapping & { file: string };
+type Manifest = Omit<InstrumentManifest, 'samples'> & { samples: Sample[] };
 
 interface SampleWithVolume extends Sample {
+  rawVolume: number;
   meanVolume: number;
   maxVolume: number;
   instrumentId: string;
-  instrumentDir: string;
 }
-
-const VELOCITY_INVERSION_TOLERANCE_DB = 1;
 
 interface DecodeAudioContext {
   decodeAudioData(buffer: ArrayBuffer): Promise<DecodedAudioLike>;
@@ -76,6 +70,8 @@ interface DecodeAudioContext {
 interface VelocityGroup {
   note: number;
   samples: SampleWithVolume[];
+  articulation: string;
+  rawInverted: boolean;
   isInverted: boolean;
   suggestedOrder?: SampleWithVolume[];
 }
@@ -105,35 +101,46 @@ interface QualityWaiver {
 async function getVolumeLevel(
   audioContext: DecodeAudioContext,
   filePath: string,
-  context: SampleContext
-): Promise<{ mean: number; max: number }> {
+  manifest: Manifest,
+  sample: Sample,
+): Promise<SampleWithVolume> {
   const bytes = fs.readFileSync(filePath);
-  const arrayBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-  const audioBuffer = await audioContext.decodeAudioData(arrayBuffer);
-  const metrics = analyzeDecodedSample(context, audioBuffer);
-
-  return { mean: metrics.activeRmsDb, max: metrics.peakDb };
+  const audio = await audioContext.decodeAudioData(Uint8Array.from(bytes).buffer);
+  // Match validate-sample-quality's active RMS. Pitch estimation is unrelated
+  // to this measure. Instrument-wide mixer gain cancels between layers.
+  const context: SampleContext = {
+    ...sample,
+    instrumentId: manifest.id,
+    instrumentName: manifest.name,
+    playbackGainDb: (manifest.gainDb ?? 0) + (sample.gainDb ?? 0),
+    pitched: false,
+  };
+  // Conditioning mutates the decoded buffer. Only take a second measurement
+  // where necessary to retain the original source diagnostic.
+  const raw = sample.conditioning ? analyzeDecodedSample(context, audio) : undefined;
+  conditionSample(audio, sample.conditioning);
+  const adaptive = hasCodecPriming(sample.file) || manifest.playbackNote !== undefined;
+  context.playbackStartOffsetMs = 1000 * (compensatedSampleStartOffset(
+    sample.startOffset ?? manifest.startOffset,
+    adaptive ? measureDecodedLeadingSilenceSeconds(audio) : 0,
+    adaptive,
+    manifest.maxAdaptiveCodecDelay,
+  ) ?? 0);
+  const metrics = analyzeDecodedSample(context, audio);
+  return {
+    ...sample,
+    instrumentId: manifest.id,
+    rawVolume: raw?.activeRmsDb ?? metrics.activeRmsDb,
+    meanVolume: metrics.activeRmsDb + metrics.playbackGainDb,
+    maxVolume: metrics.peakDb + metrics.playbackGainDb,
+  };
 }
 
-/**
- * Check if velocity layers are inverted for a group of samples at the same note
- */
-function checkVelocityInversion(samples: SampleWithVolume[]): {
-  isInverted: boolean;
-  suggestedOrder: SampleWithVolume[];
-} {
-  if (samples.length < 2) {
-    return { isInverted: false, suggestedOrder: samples };
-  }
-
-  const inversions = findVelocityRmsInversions(samples.map(sample => ({
+function hasInversion(samples: SampleWithVolume[], field: 'rawVolume' | 'meanVolume') {
+  return findVelocityRmsInversions(samples.map(sample => ({
     ...sample,
-    activeRmsDb: sample.meanVolume,
-  })), VELOCITY_INVERSION_TOLERANCE_DB);
-  return {
-    isInverted: inversions.length > 0,
-    suggestedOrder: [...samples].sort((a, b) => a.meanVolume - b.meanVolume),
-  };
+    activeRmsDb: sample[field],
+  })), DEFAULT_QUALITY_THRESHOLDS.velocityInversionDb).length > 0;
 }
 
 /**
@@ -151,62 +158,28 @@ async function analyzeInstrument(
   const manifest: Manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
   const instrumentId = manifest.id;
 
-  // Check if this instrument has velocity layers
-  const hasVelocityLayers = manifest.samples.some(
-    (s) => s.velocityMin !== undefined || s.velocityMax !== undefined
-  );
-
-  // Get volume levels for all samples
-  const samplesWithVolume: SampleWithVolume[] = [];
+  const allSamples: SampleWithVolume[] = [];
+  const grouped = new Map<string, SampleWithVolume[]>();
   for (const sample of manifest.samples) {
-    const samplePath = path.join(instrumentDir, sample.file);
-    const volume = await getVolumeLevel(audioContext, samplePath, {
-      instrumentId,
-      instrumentName: manifest.name,
-      file: sample.file,
-      note: sample.note,
-      velocityMin: sample.velocityMin,
-      velocityMax: sample.velocityMax,
-      pitched: false,
-    });
-    samplesWithVolume.push({
-      ...sample,
-      meanVolume: volume.mean,
-      maxVolume: volume.max,
-      instrumentId,
-      instrumentDir,
-    });
+    const measured = await getVolumeLevel(audioContext, path.join(instrumentDir, sample.file), manifest, sample);
+    allSamples.push(measured);
+    if (sample.velocityMin === undefined && sample.velocityMax === undefined) continue;
+    // A new articulation is not another dynamic. Round robins in the same
+    // band stay together for the canonical average in sample-velocity-core.
+    const key = sample.note + ':' + (sample.articulation ?? 'default');
+    const group = grouped.get(key) ?? [];
+    group.push(measured);
+    grouped.set(key, group);
   }
-
-  // Group samples by note
-  const noteGroups = new Map<number, SampleWithVolume[]>();
-  for (const sample of samplesWithVolume) {
-    const existing = noteGroups.get(sample.note) || [];
-    existing.push(sample);
-    noteGroups.set(sample.note, existing);
-  }
-
-  // Check each group for inversions
-  const groups: VelocityGroup[] = [];
-  for (const [note, samples] of noteGroups) {
-    // Only check groups with velocity layers
-    if (samples.some((s) => s.velocityMin !== undefined)) {
-      const { isInverted, suggestedOrder } = checkVelocityInversion(samples);
-      groups.push({
-        note,
-        samples,
-        isInverted,
-        suggestedOrder,
-      });
-    }
-  }
-
-  return {
-    id: instrumentId,
-    hasVelocityLayers,
-    groups,
-    allSamples: samplesWithVolume,
-  };
+  const groups = [...grouped.values()].map(samples => ({
+    note: samples[0].note,
+    articulation: samples[0].articulation ?? 'default',
+    samples,
+    rawInverted: hasInversion(samples, 'rawVolume'),
+    isInverted: hasInversion(samples, 'meanVolume'),
+    suggestedOrder: [...samples].sort((a, b) => a.meanVolume - b.meanVolume),
+  }));
+  return { id: instrumentId, hasVelocityLayers: groups.length > 0, groups, allSamples };
 }
 
 /**
@@ -289,7 +262,7 @@ async function main(): Promise<void> {
 
   const invalidMeasurements = results.flatMap(result =>
     result.allSamples.filter(sample =>
-      !Number.isFinite(sample.meanVolume) || !Number.isFinite(sample.maxVolume)
+      !Number.isFinite(sample.rawVolume) || !Number.isFinite(sample.meanVolume) || !Number.isFinite(sample.maxVolume)
     )
   );
   if (invalidMeasurements.length > 0) {
@@ -302,7 +275,8 @@ async function main(): Promise<void> {
     if (invalidMeasurements.length > 20) {
       console.log(`  ${colors.dim}...and ${invalidMeasurements.length - 20} more${colors.reset}`);
     }
-    process.exit(1);
+    process.exitCode = 1;
+    return;
   }
 
   const velocityWaivers = readVelocityWaivers();
@@ -310,16 +284,27 @@ async function main(): Promise<void> {
     !isVelocityInversionWaived(instrument, group, velocityWaivers)
   );
 
+  const raw = results.flatMap(result => result.groups
+    .filter(group => group.rawInverted)
+    .map(group => ({ instrument: result.id, group })));
+  console.log(`Raw source inversions: ${raw.length} note/articulation groups before conditioning and gain`);
+  for (const { instrument, group } of raw) {
+    console.log(`  ${instrument} (note ${group.note}, ${group.articulation}) — ${group.isInverted ? 'still inverted' : 'corrected in delivery'}`);
+    for (const sample of group.samples) {
+      console.log(`    ${sample.file}  ${formatVolume(sample.rawVolume)} → ${formatVolume(sample.meanVolume)}`);
+    }
+  }
+
   // Report inversions
   if (inversions.length > 0) {
     console.log(
-      `${colors.red}${colors.bold}VELOCITY LAYER INVERSIONS DETECTED (${inversions.length}, ${unwaivedInversions.length} unwaived)${colors.reset}\n`
+      `${colors.red}${colors.bold}DELIVERED VELOCITY LAYER INVERSIONS DETECTED (${inversions.length}, ${unwaivedInversions.length} unwaived)${colors.reset}\n`
     );
 
     for (const { instrument, group } of inversions) {
       const waived = isVelocityInversionWaived(instrument, group, velocityWaivers);
       const icon = waived ? `${colors.yellow}⚠ waived${colors.reset}` : `${colors.red}❌${colors.reset}`;
-      console.log(`  ${icon} ${colors.bold}${instrument}${colors.reset} (note ${group.note})`);
+      console.log(`  ${icon} ${colors.bold}${instrument}${colors.reset} (note ${group.note}, ${group.articulation})`);
       console.log(`     ${colors.dim}Current order (by velocity):${colors.reset}`);
 
       const byVelocity = [...group.samples].sort(
@@ -403,6 +388,8 @@ async function main(): Promise<void> {
   console.log(`\n${colors.bold}SUMMARY${colors.reset}`);
   console.log(`  Total instruments: ${results.length}`);
   console.log(`  With velocity layers: ${withVelocity.length}`);
+  console.log(`  Raw source inversions: ${raw.length}`);
+  console.log(`  Delivered inversions: ${inversions.length}`);
   console.log(`  ${colors.green}Correctly ordered:${colors.reset} ${correct.length}`);
   console.log(`  ${colors.yellow}Waived inversions:${colors.reset} ${inversions.length - unwaivedInversions.length}`);
   console.log(`  ${colors.red}Unwaived inversions:${colors.reset} ${unwaivedInversions.length}`);
@@ -412,23 +399,23 @@ async function main(): Promise<void> {
       `\n${colors.red}${colors.bold}⚠️  ${unwaivedInversions.length} unwaived velocity-layer review flag(s) detected in strict mode!${colors.reset}`
     );
     console.log(`${colors.dim}Run with --fix to see suggested corrections${colors.reset}\n`);
-    process.exit(1);
+    process.exitCode = 1;
+    return;
   }
 
   if (unwaivedInversions.length > 0) {
     console.log(
-      `\n${colors.yellow}${colors.bold}${unwaivedInversions.length} velocity-layer review flag(s); automatic validation still passes because native timbre/dynamics require listening to disposition.${colors.reset}\n`
+      `\n${colors.yellow}${colors.bold}${unwaivedInversions.length} delivered velocity-layer review flag(s). Run with --strict to fail on unwaived inversions.${colors.reset}\n`
     );
-    process.exit(0);
+    return;
   }
 
   console.log(
     `\n${colors.green}No unwaived velocity layer inversions detected.${colors.reset}\n`
   );
-  process.exit(0);
 }
 
 main().catch(error => {
   console.error(`${colors.red}${colors.bold}Velocity validation failed:${colors.reset} ${error instanceof Error ? error.message : String(error)}`);
-  process.exit(1);
+  process.exitCode = 1;
 });

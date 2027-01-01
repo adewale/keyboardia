@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, useMemo } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useMemo } from 'react';
 import { clamp } from '../shared/validation';
 import type { ParameterLock, EffectsState, FMParams, ScaleState } from '../types';
 import { useGrid } from '../state/grid';
@@ -117,10 +117,29 @@ export function StepSequencer() {
     );
   }, [state.tracks]);
 
-  // Keep the playback latch's view of isPlaying current.
-  useEffect(() => {
+  const cancelPlaybackStart = useCallback(() => {
+    playbackDesiredRef.current = false;
+    playbackRestartQueuedRef.current = false;
+    playbackStartLatchRef.current.cancel();
+  }, []);
+
+  // New resets the grid without using the transport button. Stop the old
+  // worklet before it can keep scheduling from its previous session, and
+  // invalidate any outstanding preload even if Play hadn't committed yet.
+  const sessionId = multiplayer?.sessionId;
+  const playbackSession = useRef(sessionId);
+  useLayoutEffect(() => {
+    if (!state.isPlaying && (playbackActiveRef.current || playbackSession.current !== sessionId)) {
+      cancelPlaybackStart();
+      if (playbackActiveRef.current) scheduler.stop();
+    }
+    playbackSession.current = sessionId;
     playbackActiveRef.current = state.isPlaying;
-  }, [state]);
+  }, [cancelPlaybackStart, sessionId, state.isPlaying]);
+
+  // Disposing a replaced synth clears its FM settings. Do that before the
+  // mixer applies the new settings and publishes this snapshot to playback.
+  useTrackInstrumentReconcile(state);
 
   // Push live state changes into the scheduler. The main-thread scheduler
   // reads state through getState and ignores these pushes; the
@@ -132,9 +151,6 @@ export function StepSequencer() {
   // notes until the browser-owned instrument instance becomes ready.
   // See review finding #4.
   useTrackPrewarm(state, state.isPlaying);
-  // Change instrument (issue #63): dispose and rebuild a track's per-track
-  // synth whenever its instrument changes, whoever changed it.
-  useTrackInstrumentReconcile(state);
 
   // MEDIUM-2: Reset drag state on unmount to prevent stale state issues
   useEffect(() => {
@@ -147,15 +163,13 @@ export function StepSequencer() {
   const stopPlayback = useCallback(() => {
     // Pause is also cancellation: an OS pause received during asynchronous
     // startup must prevent that obsolete continuation from starting later.
-    playbackDesiredRef.current = false;
-    playbackRestartQueuedRef.current = false;
-    playbackStartLatchRef.current.cancel();
+    cancelPlaybackStart();
     if (!playbackActiveRef.current) return;
     playbackActiveRef.current = false;
     scheduler.stop();
     dispatch({ type: 'SET_PLAYING', isPlaying: false });
     dispatch({ type: 'SET_CURRENT_STEP', step: -1 });
-  }, [dispatch]);
+  }, [cancelPlaybackStart, dispatch]);
 
   const startPlayback = useCallback(async () => {
     const wasAlreadyDesired = playbackDesiredRef.current;
@@ -528,15 +542,12 @@ export function StepSequencer() {
 
   // Cleanup on unmount
   useEffect(() => {
-    const playbackStartLatch = playbackStartLatchRef.current;
     return () => {
-      playbackDesiredRef.current = false;
-      playbackRestartQueuedRef.current = false;
-      playbackStartLatch.cancel();
+      cancelPlaybackStart();
       playbackActiveRef.current = false;
       scheduler.stop();
     };
-  }, []);
+  }, [cancelPlaybackStart]);
 
   // Calculate if any track is soloed (for playhead visibility)
   const anySoloed = useMemo(() => state.tracks.some(t => t.soloed), [state.tracks]);

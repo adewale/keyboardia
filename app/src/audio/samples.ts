@@ -1,5 +1,7 @@
 import type { Sample } from '../types';
 import { PROCEDURAL_SOURCE_GAIN_DB } from './source-calibration';
+import { SCHEDULER_BASE_MIDI_NOTE } from './constants';
+import { midiToFrequency } from './instrument-ranges';
 
 const PROCEDURAL_VARIATION_COUNT = 4;
 
@@ -166,49 +168,11 @@ export async function createSynthesizedSamples(
     url: '',
   });
 
-  // === BASS ===
-  samples.set('bass', {
-    id: 'bass',
-    name: 'Bass',
-    buffer: await createBass(audioContext),
-    url: '',
-  });
-
-  samples.set('subbass', {
-    id: 'subbass',
-    name: 'Sub Bass',
-    buffer: await createSubBass(audioContext),
-    url: '',
-  });
-
-  // === SYNTHS ===
-  samples.set('lead', {
-    id: 'lead',
-    name: 'Lead',
-    buffer: await createLead(audioContext),
-    url: '',
-  });
-
-  samples.set('pluck', {
-    id: 'pluck',
-    name: 'Pluck',
-    buffer: await createPluck(audioContext),
-    url: '',
-  });
-
-  samples.set('chord', {
-    id: 'chord',
-    name: 'Chord',
-    buffer: await createChord(audioContext),
-    url: '',
-  });
-
-  samples.set('pad', {
-    id: 'pad',
-    name: 'Pad',
-    buffer: await createPad(audioContext),
-    url: '',
-  });
+  for (const [id, name, render] of tonalVoices) {
+    const buffer = render(audioContext, midiToFrequency(SCHEDULER_BASE_MIDI_NOTE));
+    samples.set(id, { id, name, buffer, url: '' });
+    octaveBanks.set(buffer, { render, buffers: new Map([[0, buffer]]) });
+  }
 
   // === FX ===
   samples.set('zap', {
@@ -224,6 +188,28 @@ export async function createSynthesizedSamples(
     buffer: await createNoiseHit(audioContext, rng),
     url: '',
   });
+
+  // These oscillator-based drums have no noise source. Model a firmer
+  // contact by damping the resonant tail, leaving the attack, pitch and
+  // unkeyed preview intact. Render once, never in the scheduling hot path.
+  for (const id of ['kick', 'tom', 'rim', 'cowbell', 'clave', 'woodblock']) {
+    const sample = samples.get(id)!;
+    const base = sample.buffer!;
+    const source = base.getChannelData(0);
+    const variations = [base];
+    for (let level = 1; level < PROCEDURAL_VARIATION_COUNT; level++) {
+      const buffer = audioContext.createBuffer(1, source.length, base.sampleRate);
+      const data = buffer.getChannelData(0);
+      const damping = Math.exp(-level * 0.25 / source.length);
+      let gain = 1;
+      for (let i = 0; i < source.length; i++) {
+        data[i] = source[i] * gain;
+        gain *= damping;
+      }
+      variations.push(buffer);
+    }
+    sample.variations = variations;
+  }
 
   for (const [sampleId, sample] of samples) {
     sample.playbackGain = dbToLinear(PROCEDURAL_SAMPLE_GAIN_DB[sampleId] ?? 0);
@@ -342,6 +328,10 @@ async function createClap(ctx: AudioContext, rng: () => number): Promise<AudioBu
   const buffer = ctx.createBuffer(1, length, sampleRate);
   const data = buffer.getChannelData(0);
 
+  // Band-limit the noise bursts. Unfiltered high-frequency samples can
+  // reconstruct above full scale when several claps start on one frame.
+  const coefficient = 1 - Math.exp(-2 * Math.PI * 8_000 / sampleRate);
+  let filtered = 0;
   for (let i = 0; i < length; i++) {
     const t = i / sampleRate;
     // Multiple noise bursts
@@ -355,7 +345,8 @@ async function createClap(ctx: AudioContext, rng: () => number): Promise<AudioBu
     // Tail
     else amp = Math.exp(-(t - 0.06) * 20) * 0.4;
 
-    data[i] = (rng() * 2 - 1) * amp;
+    filtered += coefficient * ((rng() * 2 - 1) * amp - filtered);
+    data[i] = filtered;
   }
 
   return buffer;
@@ -570,20 +561,57 @@ async function createWoodblock(ctx: AudioContext): Promise<AudioBuffer> {
   return buffer;
 }
 
+const tonalVoices = [
+  ['bass', 'Bass', createBass],
+  ['subbass', 'Sub Bass', createSubBass],
+  ['lead', 'Lead', createLead],
+  ['pluck', 'Pluck', createPluck],
+  ['chord', 'Chord', createChord],
+  ['pad', 'Pad', createPad],
+] as const;
+
+// Only the six analytic voices have a known root and a reproducible generator.
+// Key by the actual buffer so replacing a sample or its context retires the bank.
+const octaveBanks = new WeakMap<AudioBuffer, {
+  render: (context: AudioContext, frequency: number) => AudioBuffer;
+  buffers: Map<number, AudioBuffer>;
+}>();
+
+/** Resolve the octave without rendering a buffer during scheduler latency probes. */
+export function tonalOctaveOffset(buffer: AudioBuffer | null | undefined, pitch: number): number {
+  if (!buffer || !octaveBanks.has(buffer) || !Number.isFinite(pitch)) return 0;
+  return Math.max(-4, Math.min(4, Math.round(pitch / 12))) * 12;
+}
+
+/** Render at most one buffer per octave on first use. This keeps the native
+ * rate change within half an octave across transpose and pitch locks (±48).
+ * A granular effect on a periodic source otherwise introduces sidebands and
+ * clamps the outer two octaves to the worklet's ±24-semitone limit. */
+export function selectTonalOctave(context: AudioContext, buffer: AudioBuffer, pitch: number) {
+  const offset = tonalOctaveOffset(buffer, pitch);
+  if (!offset) return { buffer, pitch };
+  const bank = octaveBanks.get(buffer)!;
+  let root = bank.buffers.get(offset);
+  if (!root) {
+    root = bank.render(context, midiToFrequency(SCHEDULER_BASE_MIDI_NOTE + offset));
+    bank.buffers.set(offset, root);
+  }
+  return { buffer: root, pitch: pitch - offset };
+}
+
 // === Bass ===
 
-async function createBass(ctx: AudioContext): Promise<AudioBuffer> {
+function createBass(ctx: AudioContext, freq: number): AudioBuffer {
   const duration = 0.5;
   const sampleRate = ctx.sampleRate;
   const length = duration * sampleRate;
   const buffer = ctx.createBuffer(1, length, sampleRate);
   const data = buffer.getChannelData(0);
-  const freq = 55; // A1
   for (let i = 0; i < length; i++) {
     const t = i / sampleRate;
     // Sawtooth-ish bass with harmonics
     let sample = 0;
-    for (let h = 1; h <= 8; h++) {
+    for (let h = 1; h <= 8 && h * freq < sampleRate / 2; h++) {
       sample += Math.sin(2 * Math.PI * freq * h * t) / h;
     }
     // Plucky envelope
@@ -595,13 +623,12 @@ async function createBass(ctx: AudioContext): Promise<AudioBuffer> {
   return buffer;
 }
 
-async function createSubBass(ctx: AudioContext): Promise<AudioBuffer> {
+function createSubBass(ctx: AudioContext, freq: number): AudioBuffer {
   const duration = 0.6;
   const sampleRate = ctx.sampleRate;
   const length = duration * sampleRate;
   const buffer = ctx.createBuffer(1, length, sampleRate);
   const data = buffer.getChannelData(0);
-  const freq = 40; // Low E
 
   for (let i = 0; i < length; i++) {
     const t = i / sampleRate;
@@ -616,18 +643,17 @@ async function createSubBass(ctx: AudioContext): Promise<AudioBuffer> {
 
 // === Synths ===
 
-async function createLead(ctx: AudioContext): Promise<AudioBuffer> {
+function createLead(ctx: AudioContext, freq: number): AudioBuffer {
   const duration = 0.6;
   const sampleRate = ctx.sampleRate;
   const length = duration * sampleRate;
   const buffer = ctx.createBuffer(1, length, sampleRate);
   const data = buffer.getChannelData(0);
-  const freq = 440; // A4
   for (let i = 0; i < length; i++) {
     const t = i / sampleRate;
     // Square-ish wave (odd harmonics)
     let sample = 0;
-    for (let h = 1; h <= 7; h += 2) {
+    for (let h = 1; h <= 7 && h * freq < sampleRate / 2; h += 2) {
       sample += Math.sin(2 * Math.PI * freq * h * t) / h;
     }
     // Synthy envelope with sustain
@@ -640,18 +666,17 @@ async function createLead(ctx: AudioContext): Promise<AudioBuffer> {
   return buffer;
 }
 
-async function createPluck(ctx: AudioContext): Promise<AudioBuffer> {
+function createPluck(ctx: AudioContext, freq: number): AudioBuffer {
   const duration = 0.4;
   const sampleRate = ctx.sampleRate;
   const length = duration * sampleRate;
   const buffer = ctx.createBuffer(1, length, sampleRate);
   const data = buffer.getChannelData(0);
-  const freq = 330; // E4
   for (let i = 0; i < length; i++) {
     const t = i / sampleRate;
     // Karplus-Strong-ish pluck (harmonics that decay at different rates)
     let sample = 0;
-    for (let h = 1; h <= 12; h++) {
+    for (let h = 1; h <= 12 && h * freq < sampleRate / 2; h++) {
       const harmonicDecay = Math.exp(-t * (5 + h * 3));
       sample += Math.sin(2 * Math.PI * freq * h * t) * harmonicDecay / h;
     }
@@ -662,20 +687,20 @@ async function createPluck(ctx: AudioContext): Promise<AudioBuffer> {
   return buffer;
 }
 
-async function createChord(ctx: AudioContext): Promise<AudioBuffer> {
+function createChord(ctx: AudioContext, freq: number): AudioBuffer {
   const duration = 0.8;
   const sampleRate = ctx.sampleRate;
   const length = duration * sampleRate;
   const buffer = ctx.createBuffer(1, length, sampleRate);
   const data = buffer.getChannelData(0);
   // Minor chord: root, minor third, fifth
-  const freqs = [220, 261.63, 330]; // A3, C4, E4
+  const freqs = [freq, freq * 2 ** (3 / 12), freq * 2 ** (7 / 12)];
   for (let i = 0; i < length; i++) {
     const t = i / sampleRate;
     let sample = 0;
     for (const freq of freqs) {
       // Soft saw per voice
-      for (let h = 1; h <= 4; h++) {
+      for (let h = 1; h <= 4 && h * freq < sampleRate / 2; h++) {
         sample += Math.sin(2 * Math.PI * freq * h * t) / (h * 3);
       }
     }
@@ -689,13 +714,12 @@ async function createChord(ctx: AudioContext): Promise<AudioBuffer> {
   return buffer;
 }
 
-async function createPad(ctx: AudioContext): Promise<AudioBuffer> {
+function createPad(ctx: AudioContext, freq: number): AudioBuffer {
   const duration = 1.5;
   const sampleRate = ctx.sampleRate;
   const length = duration * sampleRate;
   const buffer = ctx.createBuffer(1, length, sampleRate);
   const data = buffer.getChannelData(0);
-  const freq = 220; // A3
 
   for (let i = 0; i < length; i++) {
     const t = i / sampleRate;

@@ -1,6 +1,7 @@
 import type { EnvelopeModel, SamplePlaybackMode } from '../shared/envelope-contract-v2';
 import type { ChokeableGainParam, ChokeableVoice } from './choke-groups';
 import { RELEASE_TAIL_GUARD_SEC } from './note-schedule';
+import { onStartFailure } from './playback-start';
 
 export const ENVELOPE_EPSILON = 0.0001;
 
@@ -72,8 +73,8 @@ function holdParam(param: AudioParam, value: number, when: number): void {
 
 /**
  * One sample voice owns every velocity-blend, loop, and release-trigger node.
- * Cleanup is driven exclusively by AudioBufferSourceNode `ended` events and
- * AudioContext timestamps; there is no wall-clock timer fallback.
+ * Cleanup follows source `ended` events or an explicit offline render
+ * completion. Neither uses a wall-clock timer.
  */
 export class ManagedSampleVoice implements SampleVoiceHandle, ChokeableVoice {
   readonly id: string;
@@ -89,6 +90,7 @@ export class ManagedSampleVoice implements SampleVoiceHandle, ChokeableVoice {
   private resolveCompletion!: () => void;
   private currentState: SampleVoiceState = 'scheduled';
   private plannedCompletionSeconds: number | null = null;
+  private handedOff = false;
   private releaseAtSeconds: number | null = null;
 
   constructor(options: ManagedSampleVoiceOptions) {
@@ -100,6 +102,15 @@ export class ManagedSampleVoice implements SampleVoiceHandle, ChokeableVoice {
     this.onComplete = options.onComplete;
     this.completion = new Promise<void>(resolve => {
       this.resolveCompletion = resolve;
+    });
+    // A blend's first source can already be queued when creating another
+    // layer fails, before the instrument registers this voice by ID.
+    onStartFailure?.(() => {
+      for (const component of this.components) {
+        this.safeStop(component.source, 0);
+        this.disconnect(component);
+      }
+      this.finish();
     });
     this.gain = {
       cancelScheduledValues: (when: number) => {
@@ -134,7 +145,29 @@ export class ManagedSampleVoice implements SampleVoiceHandle, ChokeableVoice {
     return this.components.find(component => component.primary)?.source ?? null;
   }
 
+  /**
+   * An offline measurement has already scheduled its entire envelope. Let
+   * Web Audio own those nodes until completion. Holding JS source wrappers
+   * across startRendering can stall a single WebKit source by 128 frames.
+   * Live voices still need their handles for release, choking and stealing.
+   */
+  handoffToOfflineContext(context: OfflineAudioContext): void {
+    if (typeof context.startRendering !== 'function' || context.state !== 'suspended'
+        || context.currentTime !== 0 || !this.components.length
+        || this.components.some(c => c.ended || c.source.context !== context)) {
+      throw new Error('Expected an unrendered offline context owning all sources');
+    }
+    if (this.mode !== 'trigger' && this.currentState === 'scheduled') {
+      throw new Error('Finish the note-off schedule before offline handoff');
+    }
+    context.addEventListener('complete', () => this.finish(), { once: true });
+    this.handedOff = true;
+    for (const { source } of this.components) source.onended = null;
+    this.components.length = 0;
+  }
+
   addPrimaryComponent(component: SampleVoiceComponent): void {
+    if (this.handedOff) throw new Error('Cannot extend an offline handoff');
     const owned = this.own(component, true);
     const stopAt = this.schedulePrimaryEnvelope(owned);
     owned.start?.();
@@ -155,12 +188,17 @@ export class ManagedSampleVoice implements SampleVoiceHandle, ChokeableVoice {
     }
     component.source.onended = () => {
       if (owned.ended) return;
-      owned.ended = true;
-      component.source.disconnect();
-      component.gain.disconnect();
+      this.disconnect(owned);
       this.finishIfEnded();
     };
     return owned;
+  }
+
+  private disconnect(component: OwnedComponent): void {
+    component.ended = true;
+    component.source.onended = null;
+    component.source.disconnect();
+    component.gain.disconnect();
   }
 
   private schedulePrimaryEnvelope(component: SampleVoiceComponent): number | null {
@@ -240,7 +278,7 @@ export class ManagedSampleVoice implements SampleVoiceHandle, ChokeableVoice {
   }
 
   stop(when: number): void {
-    if (this.currentState === 'complete') return;
+    if (this.handedOff || this.currentState === 'complete') return;
     const stopAt = Math.max(this.startedAtSeconds, Number.isFinite(when) ? when : this.startedAtSeconds);
     this.currentState = 'stopped';
     for (const component of this.components) {
@@ -294,6 +332,10 @@ export class ManagedSampleVoice implements SampleVoiceHandle, ChokeableVoice {
 
   private finishIfEnded(): void {
     if (this.components.length === 0 || this.components.some(component => !component.ended)) return;
+    this.finish();
+  }
+
+  private finish(): void {
     this.currentState = 'complete';
     this.resolveCompletion();
     this.onComplete?.();

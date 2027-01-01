@@ -8,13 +8,13 @@
     "max": 87
   },
   "gainDb": 4.75,
-  "velocityCrossfade": 4,
+  "velocityCrossfade": 14,
   "credits": {
     "source": "jSteelDrum v2 by Jack Learman (hand-made Trinidad steel pan)",
     "url": "https://github.com/sfzinstruments/jlearman.SteelDrum",
     "license": "The Unlicense (Public Domain)",
     "licenseUrl": "https://github.com/sfzinstruments/jlearman.SteelDrum/blob/e429428dd65dc645e4c9b1f134da4d2e40c400c6/LICENSE",
-    "changes": "All usable SFZ mappings retained across 24 chromatic roots and five velocity zones; deterministic round-robin conversion; AAC-LC delivery and uniform group leveling. Delivery curated by objective defect, onset, headroom, DC, and within-layer level consistency metrics; at most two variants per tonal layer, four per snare velocity zone."
+    "changes": "All usable SFZ mappings retained across 24 chromatic roots and five velocity zones; deterministic round-robin conversion; AAC-LC delivery and uniform group leveling. Delivery curated by objective defect, onset, headroom, DC, and within-layer level consistency metrics; at most two variants per tonal layer, four per snare velocity zone. Modeled root 57 (MIDI) use spectral translation of the original recordings."
   },
   "samples": [
     {
@@ -422,13 +422,14 @@
     },
     {
       "note": 79,
-      "file": "source-0305.m4a",
+      "file": "source-0304.m4a",
       "velocityMin": 0,
       "velocityMax": 40,
       "articulation": "sustain",
-      "gainDb": 2.5,
+      "gainDb": -1.373,
       "roundRobinGroup": "sustain-79-0-40",
-      "roundRobinIndex": 1
+      "roundRobinIndex": 1,
+      "tuneCents": -12.84
     },
     {
       "note": 80,
@@ -458,7 +459,8 @@
       "articulation": "sustain",
       "gainDb": 2.5,
       "roundRobinGroup": "sustain-81-0-40",
-      "roundRobinIndex": 0
+      "roundRobinIndex": 0,
+      "tuneCents": 25.71
     },
     {
       "note": 81,
@@ -468,7 +470,8 @@
       "articulation": "sustain",
       "gainDb": 2.5,
       "roundRobinGroup": "sustain-81-0-40",
-      "roundRobinIndex": 1
+      "roundRobinIndex": 1,
+      "tuneCents": 25.86
     },
     {
       "note": 82,
@@ -1012,7 +1015,8 @@
       "articulation": "sustain",
       "gainDb": 3.816,
       "roundRobinGroup": "sustain-60-65-88",
-      "roundRobinIndex": 0
+      "roundRobinIndex": 0,
+      "tuneCents": -11.46
     },
     {
       "note": 60,
@@ -1022,7 +1026,8 @@
       "articulation": "sustain",
       "gainDb": 3.816,
       "roundRobinGroup": "sustain-60-65-88",
-      "roundRobinIndex": 1
+      "roundRobinIndex": 1,
+      "tuneCents": -10.94
     },
     {
       "note": 61,
@@ -1550,7 +1555,8 @@
       "articulation": "sustain",
       "gainDb": 2.749,
       "roundRobinGroup": "sustain-62-89-112",
-      "roundRobinIndex": 1
+      "roundRobinIndex": 1,
+      "tuneCents": -9.32
     },
     {
       "note": 63,
@@ -1596,13 +1602,14 @@
     },
     {
       "note": 65,
-      "file": "source-0082.m4a",
+      "file": "source-0081.m4a",
       "velocityMin": 89,
       "velocityMax": 112,
       "articulation": "sustain",
-      "gainDb": 5.746,
+      "gainDb": 6.105,
       "roundRobinGroup": "sustain-65-89-112",
-      "roundRobinIndex": 0
+      "roundRobinIndex": 0,
+      "tuneCents": 8.73
     },
     {
       "note": 65,
@@ -2021,13 +2028,14 @@
     },
     {
       "note": 62,
-      "file": "source-0173.m4a",
+      "file": "source-0174.m4a",
       "velocityMin": 113,
       "velocityMax": 127,
       "articulation": "sustain",
-      "gainDb": 2.852,
+      "gainDb": -0.072,
       "roundRobinGroup": "sustain-62-113-127",
-      "roundRobinIndex": 0
+      "roundRobinIndex": 0,
+      "tuneCents": -7.84
     },
     {
       "note": 62,
@@ -2037,7 +2045,8 @@
       "articulation": "sustain",
       "gainDb": 2.852,
       "roundRobinGroup": "sustain-62-113-127",
-      "roundRobinIndex": 1
+      "roundRobinIndex": 1,
+      "tuneCents": -7.81
     },
     {
       "note": 63,
@@ -2063,13 +2072,14 @@
     },
     {
       "note": 64,
-      "file": "source-0184.m4a",
+      "file": "source-0181.m4a",
       "velocityMin": 113,
       "velocityMax": 127,
       "articulation": "sustain",
-      "gainDb": 3.782,
+      "gainDb": 5.624,
       "roundRobinGroup": "sustain-64-113-127",
-      "roundRobinIndex": 0
+      "roundRobinIndex": 0,
+      "tuneCents": 12.12
     },
     {
       "note": 64,
@@ -2110,7 +2120,8 @@
       "articulation": "sustain",
       "gainDb": 4.759,
       "roundRobinGroup": "sustain-66-113-127",
-      "roundRobinIndex": 0
+      "roundRobinIndex": 0,
+      "tuneCents": 11.97
     },
     {
       "note": 66,
@@ -2236,13 +2247,14 @@
     },
     {
       "note": 72,
-      "file": "source-0221.m4a",
+      "file": "source-0222.m4a",
       "velocityMin": 113,
       "velocityMax": 127,
       "articulation": "sustain",
-      "gainDb": 4.291,
+      "gainDb": 5.177,
       "roundRobinGroup": "sustain-72-113-127",
-      "roundRobinIndex": 1
+      "roundRobinIndex": 1,
+      "tuneCents": 13.19
     },
     {
       "note": 73,
@@ -2312,7 +2324,8 @@
       "articulation": "sustain",
       "gainDb": 3.859,
       "roundRobinGroup": "sustain-76-113-127",
-      "roundRobinIndex": 0
+      "roundRobinIndex": 0,
+      "tuneCents": -21.7
     },
     {
       "note": 76,
@@ -2322,7 +2335,8 @@
       "articulation": "sustain",
       "gainDb": 3.859,
       "roundRobinGroup": "sustain-76-113-127",
-      "roundRobinIndex": 1
+      "roundRobinIndex": 1,
+      "tuneCents": -20.99
     },
     {
       "note": 77,
@@ -2468,6 +2482,107 @@
       "gainDb": 3.374,
       "roundRobinGroup": "sustain-83-113-127",
       "roundRobinIndex": 1
+    },
+    {
+      "note": 57,
+      "file": "modeled-57-source-0002.mp3",
+      "velocityMin": 0,
+      "velocityMax": 40,
+      "articulation": "sustain",
+      "gainDb": 0.911,
+      "roundRobinGroup": "sustain-57-0-40",
+      "roundRobinIndex": 0
+    },
+    {
+      "note": 57,
+      "file": "modeled-57-source-0003.mp3",
+      "velocityMin": 0,
+      "velocityMax": 40,
+      "articulation": "sustain",
+      "gainDb": 0.911,
+      "roundRobinGroup": "sustain-57-0-40",
+      "roundRobinIndex": 1
+    },
+    {
+      "note": 57,
+      "file": "modeled-57-source-0005.mp3",
+      "velocityMin": 41,
+      "velocityMax": 64,
+      "articulation": "sustain",
+      "gainDb": 1.645,
+      "roundRobinGroup": "sustain-57-41-64",
+      "roundRobinIndex": 0
+    },
+    {
+      "note": 57,
+      "file": "modeled-57-source-0006.mp3",
+      "velocityMin": 41,
+      "velocityMax": 64,
+      "articulation": "sustain",
+      "gainDb": 1.635,
+      "roundRobinGroup": "sustain-57-41-64",
+      "roundRobinIndex": 1
+    },
+    {
+      "note": 57,
+      "file": "modeled-57-source-0010.mp3",
+      "velocityMin": 65,
+      "velocityMax": 88,
+      "articulation": "sustain",
+      "gainDb": 4.256,
+      "roundRobinGroup": "sustain-57-65-88",
+      "roundRobinIndex": 0
+    },
+    {
+      "note": 57,
+      "file": "modeled-57-source-0009.mp3",
+      "velocityMin": 65,
+      "velocityMax": 88,
+      "articulation": "sustain",
+      "gainDb": 4.246,
+      "roundRobinGroup": "sustain-57-65-88",
+      "roundRobinIndex": 1
+    },
+    {
+      "note": 57,
+      "file": "modeled-57-source-0013.mp3",
+      "velocityMin": 89,
+      "velocityMax": 112,
+      "articulation": "sustain",
+      "gainDb": 4.827,
+      "roundRobinGroup": "sustain-57-89-112",
+      "roundRobinIndex": 0
+    },
+    {
+      "note": 57,
+      "file": "modeled-57-source-0011.mp3",
+      "velocityMin": 89,
+      "velocityMax": 112,
+      "articulation": "sustain",
+      "gainDb": 4.797,
+      "roundRobinGroup": "sustain-57-89-112",
+      "roundRobinIndex": 1
+    },
+    {
+      "note": 57,
+      "file": "modeled-57-source-0169.mp3",
+      "velocityMin": 113,
+      "velocityMax": 127,
+      "articulation": "sustain",
+      "gainDb": 3.061,
+      "roundRobinGroup": "sustain-57-113-127",
+      "roundRobinIndex": 0
+    },
+    {
+      "note": 57,
+      "file": "modeled-57-source-0168.mp3",
+      "velocityMin": 113,
+      "velocityMax": 127,
+      "articulation": "sustain",
+      "gainDb": 3.081,
+      "roundRobinGroup": "sustain-57-113-127",
+      "roundRobinIndex": 1
     }
-  ]
+  ],
+  "velocityBlend": "paired"
 }

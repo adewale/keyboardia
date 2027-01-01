@@ -1,9 +1,11 @@
 import { expect, test } from './global-setup';
+import { remainingOnsetNs } from '../scripts/sample-onset-budget';
 import fs from 'fs';
 import path from 'path';
 import { execFileSync } from 'node:child_process';
 import {
   MAX_EFFECTIVE_PERCUSSION_ONSET_SECONDS,
+  hasCodecPriming,
   compensatedSampleStartOffset,
 } from '../src/audio/sample-onset';
 import { isDrumInstrument } from '../src/shared/instrument-classification';
@@ -98,7 +100,10 @@ test('browser decodeAudioData decodes every referenced sampled-instrument file',
   const startingSubject = subjectState();
   if (requireCleanSubject) assertCleanEvidenceSubject(startingSubject, 'start');
   const samples = loadReferencedSamples();
-  await page.goto('/');
+  // Use a static document on the actual asset origin, as in the capture
+  // probe. Starting the editor here loads hundreds of extra resources
+  // and runs its UI and session creation alongside 700+ codec checks.
+  await page.goto('/keyboardia.svg');
 
   // Codec precondition.
   //
@@ -112,7 +117,7 @@ test('browser decodeAudioData decodes every referenced sampled-instrument file',
   // Playwright's bundled Chromium ships the codecs; a system/open-source build
   // may not. If this fails, the environment is wrong, not the samples.
   const codecSupport = await page.evaluate(() => {
-    const probe = document.createElement('audio');
+    const probe = new Audio();
     return {
       mp3: probe.canPlayType('audio/mpeg'),
       aac: probe.canPlayType('audio/mp4; codecs="mp4a.40.2"'),
@@ -155,24 +160,26 @@ test('browser decodeAudioData decodes every referenced sampled-instrument file',
           return;
         }
         const buffer = await response.arrayBuffer();
-        const decoded = await context.decodeAudioData(buffer.slice(0));
+        // decodeAudioData takes ownership of this response's only copy.
+        const decoded = await context.decodeAudioData(buffer);
+        // Keep this an independent check of the runtime onset detector.
+        // Acquire each native channel view once and scan its typed array
+        // directly. The earliest crossing across channels wins.
+        const channels = Array.from({ length: decoded.numberOfChannels }, (_, c) => decoded.getChannelData(c));
         let peak = 0;
-        for (let channel = 0; channel < decoded.numberOfChannels; channel++) {
-          for (const value of decoded.getChannelData(channel)) peak = Math.max(peak, Math.abs(value));
+        for (const data of channels) {
+          for (let frame = 0; frame < data.length; frame++) {
+            peak = Math.max(peak, Math.abs(data[frame]));
+          }
         }
         const threshold = Math.max(10 ** (-70 / 20), peak * 10 ** (-50 / 20));
         let onsetFrame = decoded.length;
-        for (let frame = 0; frame < decoded.length; frame++) {
-          let active = false;
-          for (let channel = 0; channel < decoded.numberOfChannels; channel++) {
-            if (Math.abs(decoded.getChannelData(channel)[frame]) > threshold) {
-              active = true;
+        for (const data of channels) {
+          for (let frame = 0; frame < onsetFrame; frame++) {
+            if (Math.abs(data[frame]) > threshold) {
+              onsetFrame = frame;
               break;
             }
-          }
-          if (active) {
-            onsetFrame = frame;
-            break;
           }
         }
         out[index] = {
@@ -219,7 +226,7 @@ test('browser decodeAudioData decodes every referenced sampled-instrument file',
     // Match SampledInstrument.loadedSampleFromMapping: percussion and AAC
     // deliveries compensate bounded decoder priming at playback time.
     const adaptive = isDrumInstrument(`sampled:${expected.instrumentId}`)
-      || browser!.file.toLowerCase().endsWith('.m4a');
+      || hasCodecPriming(browser!.file);
     const browserStart = compensatedSampleStartOffset(
       browser!.startOffset,
       browser!.leadingSilenceMs! / 1000,
@@ -232,14 +239,14 @@ test('browser decodeAudioData decodes every referenced sampled-instrument file',
       adaptive,
       browser!.maxAdaptiveCodecDelay,
     ) ?? 0;
-    const browserEffectiveOnset = Math.max(0, browser!.leadingSilenceMs! - browserStart * 1000);
-    const nodeEffectiveOnset = Math.max(0, expected.nodeLeadingSilenceMs - nodeStart * 1000);
+    const browserOnsetNs = remainingOnsetNs(browser!.leadingSilenceMs!, browserStart);
+    const nodeOnsetNs = remainingOnsetNs(expected.nodeLeadingSilenceMs, nodeStart);
     expect(
-      Math.abs(browserEffectiveOnset - nodeEffectiveOnset),
+      Math.abs(browserOnsetNs - nodeOnsetNs),
       `${expected.instrumentId}/${expected.file} effective browser and Node onset disagree`,
-    ).toBeLessThanOrEqual(calibration.toleranceMs);
-    expect(browserEffectiveOnset)
-      .toBeLessThanOrEqual(calibration.effectiveOnsetBudgetMs);
+    ).toBeLessThanOrEqual(calibration.toleranceMs * 1e6);
+    expect(browserOnsetNs, `${expected.instrumentId}/${expected.file} exceeds its onset budget (ns)`)
+      .toBeLessThanOrEqual(calibration.effectiveOnsetBudgetMs * 1e6);
   }
 
   // Playback adapts every sampled percussion instrument, not just the small
@@ -256,35 +263,34 @@ test('browser decodeAudioData decodes every referenced sampled-instrument file',
       true,
       browser.maxAdaptiveCodecDelay,
     ) ?? 0;
-    const effectiveOnsetMs = Math.max(0, browser.leadingSilenceMs! - start * 1000);
     expect(
-      effectiveOnsetMs,
+      remainingOnsetNs(browser.leadingSilenceMs!, start),
       `${browser.instrumentId}/${browser.file} exceeds the runtime percussion-onset budget`,
-    ).toBeLessThanOrEqual(MAX_EFFECTIVE_PERCUSSION_ONSET_SECONDS * 1000 + 1e-6);
+    ).toBeLessThanOrEqual(MAX_EFFECTIVE_PERCUSSION_ONSET_SECONDS * 1e9);
   }
 
   // A manifest-level codec-delay allowance applies to every mapped file, so
   // prove the whole scope rather than only the representative calibration
   // note. This test is intentionally run in both Chromium and WebKit: their
-  // AAC timelines differ, and the adaptive trim must preserve either attack.
+  // AAC and MP3 timelines differ. Check every lossy file, even outside manifests
+  // with a custom AAC delay allowance, without relying on the runtime selector.
   const configuredAdaptiveSamples = results.filter(result =>
-    result.ok && result.maxAdaptiveCodecDelay !== undefined
+    result.ok && (result.maxAdaptiveCodecDelay !== undefined || /\.(mp3|m4a)$/i.test(result.file))
   );
   expect(configuredAdaptiveSamples.length).toBeGreaterThan(0);
   for (const browser of configuredAdaptiveSamples) {
     const adaptive = isDrumInstrument(`sampled:${browser.instrumentId}`)
-      || browser.file.toLowerCase().endsWith('.m4a');
+      || hasCodecPriming(browser.file);
     const start = compensatedSampleStartOffset(
       browser.startOffset,
       browser.leadingSilenceMs! / 1000,
       adaptive,
       browser.maxAdaptiveCodecDelay,
     ) ?? 0;
-    const effectiveOnsetMs = Math.max(0, browser.leadingSilenceMs! - start * 1000);
     expect(
-      effectiveOnsetMs,
+      remainingOnsetNs(browser.leadingSilenceMs!, start),
       `${browser.instrumentId}/${browser.file} exceeds its configured adaptive-onset budget`,
-    ).toBeLessThanOrEqual(MAX_EFFECTIVE_PERCUSSION_ONSET_SECONDS * 1000 + 1e-6);
+    ).toBeLessThanOrEqual(MAX_EFFECTIVE_PERCUSSION_ONSET_SECONDS * 1e9);
     expect(
       start * 1000,
       `${browser.instrumentId}/${browser.file} adaptive trim crosses its first audible frame`,
