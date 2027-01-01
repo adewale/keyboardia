@@ -8,7 +8,7 @@ these instruments are four semitones or less and at least two layers.
 
 | Instrument | Max semitones | Layers | Notes with a closer root | Added audio files |
 | --- | ---: | ---: | ---: | ---: |
-| Acoustic Guitar | 6 → 3 | 1 | 5 | 1 |
+| Acoustic Guitar | 6 → 3 | 1 → 2 | 5 | 17 |
 | Clean Guitar | 6 → 3 | 1 → 2 | 19 | 12 |
 | Kalimba | 6 → 3 | 1 | 10 | 2 |
 | Slap Bass | 4 | 1 → 2 | 0 | 7 |
@@ -26,19 +26,23 @@ extension. The loud E2 and C4 Slap Bass takes use playback corrections of
 −57 and −18 cents. The soft takes keep their native tuning. Two quiet
 Marimba takes were rebuilt to remove low-frequency rumble.
 
-The other 33 files are modeled roots. The offline builder translates resolved
-spectral peaks together across channels while retaining the original attack,
-unpitched sound and duration. A modeled root reduces playback-speed changes
-but adds no independent performance. At the ends of the range, this avoids
-slowing or speeding up the entire strike by six semitones. The remaining
-single-layer Martin guitar and Kenyan kalimba use recalibrated velocity
-filters. Their timbre changes with velocity, but their recorded layer count
-stays at one. The Martin HD28 in Discord-SFZ-GM-Bank at `7a9c478` has
-15 single-take recordings. The 15 VCSL Kenya files at `7f9e4b5` all use
-the same vl3_rr2 dynamic. The other regional sets use different instruments.
-No listening preference is inferred from these measurements.
+Another 33 files in that first pass were modeled roots. The offline
+builder translates resolved spectral peaks together across channels while
+retaining the original attack, unpitched sound and duration. A modeled
+root reduces playback-speed changes without adding an independent performance.
 
-## Single-layer dynamics
+The guitar now adds 15 quiet [CC0 steel-string recordings](../app/sample-pipeline/README.md#soft-steel-string-guitar)
+and one modeled low extension. Velocities 1–7 select the quiet take,
+8–39 blend both takes, and 40–127 retain the Martin selection. The filter
+calibration still probes the original recording at 40. The soft bank has
+a 2.1 second decay window with a 200 ms fade. Neither layer changes the
+playable range. Of the 31 previously single-layer roots, 15 still have one
+layer. The 12 kalimba roots lack verified alternate dynamics. The Kenyan
+VCSL recordings use the same vl3_rr2 dynamic, including alternate takes.
+For flute 96 and French horn 74 and 77, the candidate held notes fell silent
+early. See [the sustain check](../app/sample-pipeline/README.md#upper-wind-sustains).
+
+## Dynamics and adjacent keys
 
 Use `npm run analyze:velocity` to distinguish recorded dynamics from
 round-robin takes. For example, the acoustic snare has four velocity
@@ -58,11 +62,12 @@ npm run audit:velocity-bank -- --full-velocity --compare /tmp/single-before --ou
 
 Add the same `--browser chromium` or `--browser webkit` to both commands,
 using separate output directories per engine. A single key can be isolated
-with `--midi` and one bank ID. Filenames contain `-full-velocity`. Only
-single-layer keys qualify. Their moving low-pass filter changes waveform
-continuously, so each adjacent velocity must stay within 0.05 radians of
-its predecessor. The ordinary two-take crossfade test measures deviation
-from the shortest arc between the two endpoint recordings.
+with `--midi` and one bank ID. Filenames contain `-full-velocity`. Single takes and
+paired layers with one take on each side qualify. A moving low-pass filter
+changes waveform continuously, so each adjacent velocity outside a blend
+must stay within 0.05 radians of its predecessor. Inside the blend, check
+deviation from the shortest arc between the two endpoint recordings and
+reject cancellation between neighboring velocities.
 
 Full sweeps compare peak headroom and every adjacent-key pair in mono
 and stereo. The dry voices precede track gain and limiting. Some hard
@@ -71,13 +76,61 @@ full-scale crossings and still requires absolute headroom at 89 and 90.
 Adding `--check` requires every dry strike below full scale, which exposes
 those existing peaks. Use the master-output tests to assess the final mix.
 
-The expression receipt records gain corrections on 11 guitar roots and
-seven kalimba roots. Some neighboring notes still differ by 3 dB in the
-125 ms attack or the remaining body. For example, guitar MIDI 50 to 51
-has a roughly 3 dB louder attack and a 3.3 dB quieter body. The two
-differences span more than 6 dB. A shared gain cannot put both below
-3 dB. The same constraint applies at kalimba root pairs 63–66, 66–68,
-73–75 and 75–78. The original takes and envelopes are unchanged.
+### Reproduce the per-key comparison
+
+A recording played at a different rate can change its attack and decay by
+different amounts. For example the previous guitar MIDI 50 to 51 step was
+about 3 dB louder in the attack and 3.3 dB quieter in the body. A gain
+that acts identically on both windows cannot fix both jumps. The sampler
+applies one gain after the filter and layer mix on calibrated keys, only
+when the intended root is loaded. It holds the attack gain for 75 ms, then
+ramps linearly to the body gain at 175 ms. Both are cuts of less than 3 dB.
+Some instruments have one additional offset shared by both endpoints,
+interpolated in dB between velocities 32 and 112.
+
+Use the current tools for both sides. Supply the public banks from
+`6a16fb6` for the earlier side. Run from `app/` in Bash.
+
+```sh
+set -eu
+previous=/path/to/previous/app/public/instruments
+out=$(mktemp -d)
+banks=(clarinet flute french-horn slap-bass string-section piano marimba finger-bass)
+for engine in native chromium webkit; do
+  options=()
+  if [ "$engine" != native ]; then options+=(--browser "$engine"); fi
+  for state in before after; do
+    bank=(--bank-root "$previous")
+    if [ "$state" = after ]; then bank=(--compare "$out/before/$engine"); fi
+    opts=("${options[@]}" "${bank[@]}" --output "$out/$state/$engine")
+    npm run audit:velocity-bank -- "${opts[@]}" "${banks[@]}"
+    npm run audit:velocity-bank -- "${opts[@]}" --full-velocity acoustic-guitar kalimba
+  done
+done
+args=("$out/before" "$out/after" "${banks[@]}" acoustic-guitar kalimba)
+node --import tsx scripts/check-layer-calibration.ts --keys "${args[@]}" > "$out/verified.json"
+python3 scripts/test_key_balance_limits.py
+python3 scripts/key-balance-limits.py "${args[@]}" > "$out/limits.csv"
+```
+
+The checker compares every 650 ms mono and stereo measurement, the first
+125 ms in mono and the remaining 525 ms in mono. It rejects new 3 dB
+crossings, loss of headroom and increases in the mean or worst step beyond
+the 0.001 dB tolerance. Each reference strike records the first two
+energy-weighted moments of the ramp position. Those moments predict the
+measured gain in each window to within 0.001 dB whenever the source takes
+are unchanged. Guitar velocities below 40 use different takes. The full
+velocity, fade and adjacent-note checks still apply there.
+
+The Python tool requires NumPy and SciPy. It groups remaining crossings by
+source root pair and calculates a lower bound on the worst step attainable
+with this envelope. A run of adjacent notes can have a cumulative drop that
+exceeds the available end-to-end gain change. Different velocities or
+windows can also require incompatible changes on the same two keys. The
+tool uses a linear relaxation of the two gain curves to check that case.
+An inconclusive bound is marked unproven. These bounds apply only to the
+current gain policy. Other samples or changes to the envelope shape can
+produce different results.
 
 ## Reproduce the measurements
 
