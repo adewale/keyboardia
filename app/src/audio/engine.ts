@@ -406,15 +406,18 @@ export class AudioEngine {
     postMakeup: AudioNode;
     userOutput: AudioNode;
   } | null {
-    const toneTaps = this.toneEffects?.getCaptureTaps();
-    if (toneTaps) return toneTaps;
-    if (!this.masterGain || !this.compressor) return null;
+    if (!this.audioGraph || !this.masterGain || !this.compressor) return null;
+    // A recorder can arm on the native path while Tone is still starting.
+    // Only the graph terminal stays connected across a successful handoff.
+    const userOutput = this.audioGraph.getOutputInput(this.runtimeReadiness.getState().generation);
+    const toneTaps = this.effectsChainConnected && this.toneEffects?.getCaptureTaps();
+    if (toneTaps) return { ...toneTaps, userOutput };
     // The native fallback shares the calibrated post-compressor makeup trim;
     // without it Chromium's DynamicsCompressor adds about 1.86 dB at -20 dBFS.
     return {
       preCompressor: this.masterGain,
       postMakeup: this.makeupTrim ?? this.compressor,
-      userOutput: this.outputTrim ?? this.makeupTrim ?? this.compressor,
+      userOutput,
     };
   }
 

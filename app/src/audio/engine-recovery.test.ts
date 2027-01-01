@@ -11,6 +11,7 @@ vi.mock('tone', async (importOriginal) => {
   const actual = await importOriginal<typeof import('tone')>();
   return {
     ...actual,
+    connect: vi.fn(),
     start: vi.fn().mockResolvedValue(undefined),
     setContext: vi.fn((context: AudioContext) => {
       if (toneHarness.acceptSetContext) toneHarness.rawContext = context;
@@ -28,6 +29,8 @@ vi.mock('tone', async (importOriginal) => {
 
 import * as Tone from 'tone';
 import { AudioEngine, waitForLiveAudioClock } from './engine';
+import { AudioGraphOwner } from './audio-graph-owner';
+import { ToneEffectsChain } from './toneEffects';
 import { FakeAudioContext, makeSampleFetchStub } from './__fakes__/FakeWebAudio';
 import { SampledInstrument } from './sampled-instrument';
 
@@ -54,6 +57,52 @@ afterEach(() => {
 });
 
 describe('audio-context recovery', () => {
+  it.each([true, false])('keeps a capture armed on the output terminal across the asynchronous Tone handoff (connected %s)', async connected => {
+    const engine = new AudioEngine();
+    const context = new FakeAudioContext().asAudioContext();
+    const generation = engine.getRuntimeState().generation;
+    const graph = new AudioGraphOwner(context, generation, { shouldUseMediaElement: () => false });
+    const terminal = graph.getOutputInput(generation);
+    const masterGain = context.createGain();
+    const compressor = context.createGain();
+    const outputTrim = context.createGain();
+    masterGain.connect(compressor);
+    compressor.connect(outputTrim);
+    graph.connect(outputTrim, generation);
+    Object.assign(engine, {
+      audioContext: context, audioGraph: graph, masterGain, compressor, outputTrim,
+      ensurePreviewSynths: vi.fn().mockResolvedValue(undefined),
+    });
+    const toneInput = context.createGain();
+    const toneOutput = context.createGain();
+    if (!connected) vi.mocked(Tone.connect).mockImplementationOnce(() => { throw Error('Route unavailable'); });
+    let finish!: () => void;
+    vi.mocked(Tone.start).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    const initialize = vi.spyOn(ToneEffectsChain.prototype, 'initialize').mockImplementation(async destination => {
+      toneOutput.connect(destination);
+    });
+    vi.spyOn(ToneEffectsChain.prototype, 'getInput').mockReturnValue(toneInput as unknown as Tone.Gain);
+    vi.spyOn(ToneEffectsChain.prototype, 'getCaptureTaps').mockReturnValue({
+      preCompressor: toneInput, postMakeup: context.createGain(),
+    });
+    try {
+      const armed = engine.getMasterCaptureTaps()?.userOutput;
+      const starting = engine.initializeTone();
+      const startingTap = engine.getMasterCaptureTaps()?.userOutput;
+      finish();
+      await starting;
+      expect(initialize).toHaveBeenCalledWith(terminal);
+      expect(Tone.connect).toHaveBeenCalledWith(masterGain, toneInput);
+      expect(armed).toBe(terminal);
+      expect(startingTap).toBe(armed);
+      expect(engine.getMasterCaptureTaps()?.userOutput).toBe(armed);
+      expect(engine.getMasterCaptureTaps()?.preCompressor).toBe(connected ? toneInput : masterGain);
+    } finally {
+      vi.restoreAllMocks();
+      engine.dispose();
+    }
+  });
+
   it('distinguishes a live audio clock from a parked running context', async () => {
     let currentTime = 2;
     const liveContext = {
