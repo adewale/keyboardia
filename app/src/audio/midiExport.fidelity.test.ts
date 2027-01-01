@@ -797,6 +797,13 @@ describe('MIDI Program Changes', () => {
     expect(extractNoteEvents(midi).map(n => n.note)).toEqual([48, 36]);
   });
 
+  it('exports the three bell voices as GM 15 Tubular Bells', () => {
+    const tracks = ['synth:bell', 'tone:fm-bell', 'tone:am-bell'].map(sampleId =>
+      createTrack({ sampleId, steps: [true] }));
+    const midi = parseMidiData(exportToMidi(createState({ tracks }))._midiData);
+    expect(extractProgramChanges(midi).map(p => p.program)).toEqual([14, 14, 14]);
+  });
+
   it('includes program change for synth tracks', () => {
     const steps = Array(128).fill(false);
     steps[0] = true;

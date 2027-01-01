@@ -519,8 +519,9 @@ node --import tsx scripts/verify-midi-gm.ts /usr/share/sounds/sf2/TimGM6mb.sf2
 ```
 
 The renderer compares dry PCM for isolated attacks and rejects silence.
-Four key programs are pinned independently. The other references use the
-catalogue's declared patches. This checks delivery to a GM synth. It does
+The reference files use the published [instrument and drum tables](../docs/MIDI-MAPPINGS.md)
+independently of the encoder's maps. Add each new instrument to the
+appropriate table. This check measures delivery to a GM synth. It does
 not rank how realistic the patches sound.
 
 ---

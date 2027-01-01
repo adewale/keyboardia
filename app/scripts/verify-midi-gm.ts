@@ -9,19 +9,31 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { writeMidi, type MidiEvent } from 'midi-file';
 import { VALID_SAMPLE_IDS } from '../src/shared/instrument-catalog';
-import { DRUM_NOTE_MAP, encodeMidi, SYNTH_PROGRAM_MAP } from '../src/shared/midi-core';
+import { encodeMidi } from '../src/shared/midi-core';
 
 const [soundfont, synth = 'fluidsynth'] = process.argv.slice(2);
 if (!soundfont) throw new Error('Provide a local General MIDI SoundFont (.sf2) and optionally a FluidSynth path.');
 
-// Independent identity checks for the four missing patches. For the rest,
-// compare the emitted file to the patch chosen in the audited catalogue.
-const expectedPrograms: Record<string, number> = {
-  'sampled:clean-guitar': 27,
-  'sampled:finger-bass': 33,
-  'sampled:hammond-organ': 17,
-  'sampled:alto-sax': 66,
-};
+// Check against the published instrument tables, independently of both
+// the production map and the encoder's pitched/percussion classification.
+const spec = readFileSync(new URL('../../docs/MIDI-MAPPINGS.md', import.meta.url), 'utf8');
+const references = new Map<string, { program?: number; key: number }>();
+let drums = false;
+for (const line of spec.split('\n')) {
+  if (line.startsWith('## ')) drums = line.startsWith('## Drums ');
+  const row = line.match(/^\| (\d+) \| [^|]+ \| (.+) \|$/);
+  if (!row) continue;
+  const number = Number(row[1]);
+  for (const [, id] of row[2].matchAll(/`([^`]+)`/g)) {
+    if (!VALID_SAMPLE_IDS.has(id) || references.has(id)) throw new Error(`Unexpected mapping for ${id}.`);
+    references.set(id, drums
+      ? { key: number }
+      : { program: number, key: id === 'sampled:slap-bass' ? 48 : 60 });
+  }
+}
+for (const id of VALID_SAMPLE_IDS) {
+  if (!references.has(id)) throw new Error(`Missing GM reference for ${id}.`);
+}
 
 const dir = mkdtempSync(join(tmpdir(), 'keyboardia-gm-'));
 const midi = join(dir, 'note.mid');
@@ -61,14 +73,12 @@ function reference(program: number | undefined, noteNumber: number) {
 try {
   const failures: string[] = [];
   let checked = 0;
-  for (const sampleId of VALID_SAMPLE_IDS) {
+  for (const [sampleId, { program, key }] of references) {
     const track = {
       id: 'probe', name: 'Probe', sampleId, stepCount: 4, steps: [true, false, false, false],
       parameterLocks: [], volume: 1, muted: false, transpose: 0, gate: 100,
     };
     const { midiData } = encodeMidi({ tracks: [track], tempo: 120, swing: 0 });
-    const program = expectedPrograms[sampleId] ?? SYNTH_PROGRAM_MAP[sampleId];
-    const key = DRUM_NOTE_MAP[sampleId] ?? (sampleId === 'sampled:slap-bass' ? 48 : 60);
     try {
       const expected = render(reference(program, key));
       if (!render(midiData).equals(expected)) throw new Error('PCM differs from GM reference');
